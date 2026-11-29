@@ -1,7 +1,7 @@
 {
   "about": "Foundation's plan as a kanban. GitHub issues are where the team moves cards; this file is the local copy the app shows in Settings → Plan. `npm run plan:push` writes it to GitHub, `npm run plan:pull` reads the issues back. Columns: needs-you (waits on a person: a key, an install, a decision), backlog, next, doing, review (built, waiting to merge or to be checked by a person), done.",
   "repo": "joshleong/Foundation",
-  "syncedAt": "2026-11-27T21:22:32.551Z",
+  "syncedAt": "2026-11-29T23:23:27.447Z",
   "columns": [
     {
       "id": "needs-you",
@@ -419,7 +419,8 @@
       "milestone": "apps",
       "area": "connectors",
       "status": "backlog",
-      "body": "The second half of hyperform-projects. HyperForm issues client certificates from a machine CA (Settings → Machine access, or hyperform machines create / grant / issue), granted per project and service, with a CRL and a status endpoint. Next: an admin, at the server's computer, gives Foundation a certificate (sealed, like a bridge key; shown as set or missing), granted to the services it may read; the server reads a granted app over mTLS and can refresh a page card's kept picture without the built-in browser's session. Needs a person to issue the certificate on HyperForm."
+      "body": "The second half of hyperform-projects. HyperForm issues client certificates from a machine CA (Settings → Machine access, or hyperform machines create / grant / issue), granted per project and service, with a CRL and a status endpoint. Next: an admin, at the server's computer, gives Foundation a certificate (sealed, like a bridge key; shown as set or missing), granted to the services it may read; the server reads a granted app over mTLS and can refresh a page card's kept picture without the built-in browser's session. Needs a person to issue the certificate on HyperForm.",
+      "issue": 269
     },
     {
       "id": "themes-browser-sheets",
@@ -2728,7 +2729,8 @@
       "milestone": "company",
       "area": "connectors",
       "status": "review",
-      "body": "Josh, 2026-11-27: \"in Foundation we should be able to see FactoryForm in one of the sections and the digital twin ... create a grid for this\", and other apps start FactoryForm's local server and read an API with CAD and data to track the simulation. Built (SPEC 0.26): the factoryform-twin connector reads FactoryForm's factoryform.twin/1 (manifest, state, Control's task list) and follows /api/twin/v1/stream; FactoryForm's own card carries the twin too and its stations are the twin's; an older FactoryForm (no /api/twin/v1) and a down one are said. lay_factoryform_twin (and Ctrl/Cmd-K: Add FactoryForm's digital twin) lays a FactoryForm twin section: the floor twin and a station twin as frames, the simulated run card, the twin's stations in a table wired from it (provenance a column), the CAD downloads (floor glTF/DXF, each cell glTF, the posed cell while a run is on it), a note. A person's lay saves FACTORYFORM_URL's origin as an app so the frames keep their origin. Start FactoryForm on the run card: an admin, a person, at the server's computer (LOCAL_ONLY), not hosted, only a loopback FACTORYFORM_URL; runs npm run serve -- --detach in the sibling checkout (scripts/siblings.mjs); npm run services uses npm run serve too. Checked: apps/server/test/factorytwin.test.ts (7), the real FactoryForm twin API on :3312, Start end to end against a stand-in launcher, day and night at 1440 and 900 (docs/evidence/2026-11-27_factoryform-twin/). A person checks: Start against the real checkout (it may build FactoryForm's page first), and the twin section on the company grid after the :4410 server restarts."
+      "body": "Josh, 2026-11-27: \"in Foundation we should be able to see FactoryForm in one of the sections and the digital twin ... create a grid for this\", and other apps start FactoryForm's local server and read an API with CAD and data to track the simulation. Built (SPEC 0.26): the factoryform-twin connector reads FactoryForm's factoryform.twin/1 (manifest, state, Control's task list) and follows /api/twin/v1/stream; FactoryForm's own card carries the twin too and its stations are the twin's; an older FactoryForm (no /api/twin/v1) and a down one are said. lay_factoryform_twin (and Ctrl/Cmd-K: Add FactoryForm's digital twin) lays a FactoryForm twin section: the floor twin and a station twin as frames, the simulated run card, the twin's stations in a table wired from it (provenance a column), the CAD downloads (floor glTF/DXF, each cell glTF, the posed cell while a run is on it), a note. A person's lay saves FACTORYFORM_URL's origin as an app so the frames keep their origin. Start FactoryForm on the run card: an admin, a person, at the server's computer (LOCAL_ONLY), not hosted, only a loopback FACTORYFORM_URL; runs npm run serve -- --detach in the sibling checkout (scripts/siblings.mjs); npm run services uses npm run serve too. Checked: apps/server/test/factorytwin.test.ts (7), the real FactoryForm twin API on :3312, Start end to end against a stand-in launcher, day and night at 1440 and 900 (docs/evidence/2026-11-27_factoryform-twin/). A person checks: Start against the real checkout (it may build FactoryForm's page first), and the twin section on the company grid after the :4410 server restarts.",
+      "issue": 268
     }
   ]
 }
