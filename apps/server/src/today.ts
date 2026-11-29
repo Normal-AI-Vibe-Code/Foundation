@@ -33,6 +33,7 @@ import { logActivity } from "@foundation/protocol";
 import { listApps } from "./apps.ts";
 import { config } from "./config.ts";
 import { chatFocus } from "./chat.ts";
+import { hyperformState, lastRead, titleOf, type HyperFormState } from "./hyperform.ts";
 
 db.exec(`
 create table if not exists profiles (
@@ -90,6 +91,17 @@ export interface CompanyApp {
   glyph: string;
   /** whose sign-in stands in front of it ("hyperform": it opens in Foundation as a page of the server's browser, not a frame) */
   signIn?: "hyperform";
+  /** where it is in HyperForm's deploys, from this person's own HyperForm link (hyperform.ts); absent without one */
+  deploy?: AppDeploy;
+}
+
+export interface AppDeploy {
+  project: string;
+  service: string;
+  status: string | null;
+  lastDeploy: string | null;
+  deployedAt: number | null;
+  access: string | null;
 }
 
 /**
@@ -98,7 +110,7 @@ export interface CompanyApp {
  * where it is hosted (HyperForm), else the connector's address. An app with
  * none of them shows as "not linked".
  */
-export function companyApps(): CompanyApp[] {
+export function companyApps(userId?: string): CompanyApp[] {
   const fallback: Record<string, string> = {
     factoryform: config.connectors.factoryform,
     vision: config.connectors.vision,
@@ -128,7 +140,47 @@ export function companyApps(): CompanyApp[] {
     known.add(a.name.toLowerCase());
     base.push({ id: a.id, name: a.name, role: a.description ?? "", url: a.url, repo: a.repo, glyph: "◳", ...(onHyperForm(a.url) ? { signIn: "hyperform" as const } : {}) });
   }
-  return base;
+  return userId ? withHyperForm(base, userId) : base;
+}
+
+const hostOf = (url: string | null) => {
+  try {
+    return url ? new URL(url).host.toLowerCase() : "";
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * This person's HyperForm (their own link's last read, hyperform.ts): a row whose address HyperForm serves
+ * says where it is in its deploys, and what HyperForm hosts that the list doesn't name joins it, after the
+ * rows already on HyperForm. Without a link, or before a first read, the list is as it was.
+ */
+function withHyperForm(base: CompanyApp[], userId: string): CompanyApp[] {
+  const read = lastRead(userId);
+  if (!read) return base;
+  const out = [...base];
+  let after = out.reduce((n, a, i) => (a.signIn === "hyperform" ? i + 1 : n), 0);
+  for (const h of read.apps) {
+    const deploy: AppDeploy = { project: h.project, service: h.service, status: h.status, lastDeploy: h.lastDeploy, deployedAt: h.deployedAt, access: h.access };
+    const hit = out.find((a) => a.url && hostOf(a.url) === hostOf(h.url));
+    if (hit) {
+      hit.deploy ??= deploy;
+      continue;
+    }
+    const twins = read.apps.filter((x) => x.project === h.project).length;
+    out.splice(after++, 0, {
+      id: `hf-${h.project}-${h.service}`.replace(/[^a-z0-9-]/gi, "-").toLowerCase(),
+      name: twins > 1 ? `${titleOf(h.project)} · ${h.service}` : titleOf(h.project),
+      role: `On HyperForm${h.access === "public" ? " · public" : ""}`,
+      glyph: "◇",
+      url: h.url,
+      repo: null,
+      ...(onHyperForm(h.url) ? { signIn: "hyperform" as const } : {}),
+      deploy,
+    });
+  }
+  return out;
 }
 
 // ---------- profiles ----------
@@ -559,6 +611,8 @@ export interface TodayState {
   goals: Goal[];
   focus: FocusItem[];
   apps: CompanyApp[];
+  /** this person's link to HyperForm, and how old its last read is */
+  hyperform: HyperFormState;
   sources: { dataroom: { connected: boolean; note: string } };
   at: number;
 }
@@ -570,7 +624,8 @@ export function todayFor(user: UserInfo): TodayState {
     company: { goals: listCompanyGoals(), canSet: canSetCompanyGoals(user.id) },
     goals: listGoals(user.id),
     focus: focusFor(user),
-    apps: companyApps(),
+    apps: companyApps(user.id),
+    hyperform: hyperformState(user.id),
     sources: {
       // not built yet (SPEC §6 #19): say so rather than pretend
       dataroom: { connected: false, note: "The Airform Data Room isn't connected yet: its projects and goals will join yours here" },
@@ -595,7 +650,7 @@ export function todayDigest(t: TodayState) {
     `Focus today (${t.focus.length}):`,
     ...t.focus.map((f) => `- [${f.id}] (${f.kind}) ${f.title} — ${f.why} · board ${f.boardName}`),
     "",
-    `Apps: ${t.apps.map((a) => `${a.name}${a.url ? ` <${a.url}>${a.signIn === "hyperform" ? " (behind HyperForm's sign-in)" : ""}` : " (not linked)"}`).join(", ")}`,
+    `Apps: ${t.apps.map((a) => `${a.name}${a.url ? ` <${a.url}>${a.signIn === "hyperform" ? " (behind HyperForm's sign-in)" : ""}${a.deploy?.lastDeploy ? ` [last deploy ${a.deploy.lastDeploy}]` : ""}` : " (not linked)"}`).join(", ")}`,
     t.sources.dataroom.note,
   ];
   return lines.join("\n");

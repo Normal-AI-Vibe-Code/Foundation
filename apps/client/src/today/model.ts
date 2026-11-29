@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from "react";
 import type { AgentEvent } from "@foundation/protocol";
 import { api, ApiError, streamAgent } from "../lib/api";
+import type { AppDeploy, HyperFormState } from "./hyperformLogic";
 
 export interface FocusItem {
   id: string;
@@ -59,6 +60,8 @@ export interface CompanyApp {
   glyph: string;
   /** whose sign-in stands in front of it: "hyperform" opens in Foundation as a page of the server's browser */
   signIn?: "hyperform";
+  /** where it is in HyperForm's deploys, from the person's own HyperForm link */
+  deploy?: AppDeploy;
 }
 export interface TodayState {
   person: { name: string; email: string; first: string };
@@ -67,6 +70,8 @@ export interface TodayState {
   goals: Goal[];
   focus: FocusItem[];
   apps: CompanyApp[];
+  /** the person's link to HyperForm (absent from an older server) */
+  hyperform?: HyperFormState;
   sources: { dataroom: { connected: boolean; note: string } };
   at: number;
 }
@@ -120,6 +125,22 @@ export async function loadToday() {
     set({ today: await api<TodayState>("/api/today"), loadError: null });
   } catch (e) {
     set({ loadError: e instanceof ApiError ? e.message : "Foundation's server isn't answering" });
+  }
+}
+
+let readingHyperForm = false;
+/** read the person's HyperForm now and put its apps on Today (the server keeps the read; one at a time) */
+export async function readHyperForm() {
+  if (readingHyperForm) return;
+  readingHyperForm = true;
+  try {
+    const r = await api<{ apps: CompanyApp[]; hyperform: HyperFormState }>("/api/hyperform/refresh", { method: "POST" });
+    const t = s.today;
+    if (t) set({ today: { ...t, apps: r.apps, hyperform: r.hyperform } });
+  } catch {
+    await loadToday(); // what went wrong is kept with the link, and Today shows it
+  } finally {
+    readingHyperForm = false;
   }
 }
 

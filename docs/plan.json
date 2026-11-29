@@ -408,9 +408,18 @@
       "kind": "plan",
       "milestone": "apps",
       "area": "connectors",
-      "status": "next",
-      "body": "HyperForm has an MCP server, a CLI and machine certificates (its llms.txt). Next: a HyperForm connector that lists the projects it hosts (so Today's apps come from HyperForm instead of a hand-kept list, and a new app appears by itself), shows each one's last deployment, and uses a machine certificate so the server can read an app (and refresh a page card's picture) without a person's browser session. Needs a person to approve the connector's access on HyperForm (read only).",
+      "status": "review",
+      "body": "HyperForm has an MCP server with the standard MCP authorization (scopes read and write). Built 2026-11-29 (SPEC §0.10): each person links their own HyperForm, read only (Settings → Services or under Today's apps; a token granted more is revoked, not kept; tokens sealed; only list_projects, list_environments and list_deployments are ever called). Today's rows say where each app is in its deploys (deployed 2h ago, last deploy failed, building), and a project the hand-kept list doesn't name joins it, for that person. Checked in apps/server/test/hyperform.test.ts (9), apps/client/test/today-hyperform.test.ts (3) and in the browser against a stand-in HyperForm (docs/evidence/2026-11-29_hyperform-projects). Waits on a person: connect the real HyperForm once, Read only, and see Today. Not done: the machine certificate so the server reads an app without a person's session (hyperform-machine-cert).",
       "issue": 221
+    },
+    {
+      "id": "hyperform-machine-cert",
+      "title": "HyperForm: a machine certificate, so the server reads an app and refreshes a page card's picture without a person's session",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "connectors",
+      "status": "backlog",
+      "body": "The second half of hyperform-projects. HyperForm issues client certificates from a machine CA (Settings → Machine access, or hyperform machines create / grant / issue), granted per project and service, with a CRL and a status endpoint. Next: an admin, at the server's computer, gives Foundation a certificate (sealed, like a bridge key; shown as set or missing), granted to the services it may read; the server reads a granted app over mTLS and can refresh a page card's kept picture without the built-in browser's session. Needs a person to issue the certificate on HyperForm."
     },
     {
       "id": "themes-browser-sheets",

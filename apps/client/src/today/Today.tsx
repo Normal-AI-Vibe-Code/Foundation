@@ -16,7 +16,9 @@ import { listen, voiceAvailable, type Listening } from "../lib/voice";
 import { api } from "../lib/api";
 import { floorInsets, useUi } from "../state/ui";
 import { openAppOnGrid } from "../lib/openApp";
-import { ask, loadToday, restoreConversation, saveCompanyGoal, saveGoal, setHeard, stopAsking, useToday, wordsLevel, type CompanyApp, type CompanyGoal, type FocusItem, type Goal, type Mood } from "./model";
+import { ask, loadToday, readHyperForm, restoreConversation, saveCompanyGoal, saveGoal, setHeard, stopAsking, useToday, wordsLevel, type CompanyApp, type CompanyGoal, type FocusItem, type Goal, type Mood } from "./model";
+import { deployTone, deployWords, hyperformLine, shouldRead, type HyperFormState } from "./hyperformLogic";
+import { connectHyperForm } from "./hyperformConnect";
 import { goToPlace, plainPress } from "../lib/goPlace";
 import { goChat } from "../lib/place";
 import { useChat } from "../chat/model";
@@ -133,6 +135,10 @@ export function GoalRow({ goal, pointed, onDone }: { goal: Goal | CompanyGoal; p
 
 /** a company app as a row of the Today panel: its mark, its name, what it's for, whether it answers */
 export function AppRow({ app, status, pointed }: { app: CompanyApp; status?: "ok" | "warn" | "unknown"; pointed?: boolean }) {
+  // a connector that answers (or doesn't) says it first; else where HyperForm's deploys have it
+  const deployed = deployWords(app.deploy);
+  const tone = status && status !== "unknown" ? status : deployTone(app.deploy);
+  const dotTip = status && status !== "unknown" ? (status === "ok" ? "Live" : "Not answering") : tone === "bad" ? "Its last deploy on HyperForm didn't go through" : tone === "warn" ? "Deploying on HyperForm" : "Live on HyperForm";
   const body = (
     <>
       <span className="today-glyph" aria-hidden>
@@ -140,9 +146,12 @@ export function AppRow({ app, status, pointed }: { app: CompanyApp; status?: "ok
       </span>
       <span className="today-row-text">
         <span className="today-row-title">{app.name}</span>
-        <span className="today-row-why">{app.url ? app.role : `${app.role} · not linked yet`}</span>
+        <span className="today-row-why">
+          {app.url ? app.role : `${app.role} · not linked yet`}
+          {deployed && <span className="today-deploy" data-tone={deployTone(app.deploy)}> · {deployed}</span>}
+        </span>
       </span>
-      {app.url && status && status !== "unknown" ? <i className="today-dot" data-tone={status} title={status === "ok" ? "Live" : "Not answering"} /> : <span />}
+      {app.url && tone ? <i className="today-dot" data-tone={tone} title={dotTip} /> : <span />}
     </>
   );
   if (!app.url)
@@ -161,6 +170,49 @@ export function AppRow({ app, status, pointed }: { app: CompanyApp; status?: "ok
         ⤢
       </button>
     </span>
+  );
+}
+
+/** under the apps: the person's own HyperForm, read only — Connect, or how old the last read is and Read again */
+export function HyperFormLine({ state }: { state: HyperFormState }) {
+  const [busy, setBusy] = useState<"connect" | "read" | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const connect = async () => {
+    setErr(null);
+    setBusy("connect");
+    try {
+      if (await connectHyperForm(() => live.current)) await readHyperForm();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      if (live.current) setBusy(null);
+    }
+  };
+  const again = async () => {
+    setBusy("read");
+    await readHyperForm();
+    if (live.current) setBusy(null);
+  };
+  return (
+    <p className="today-source today-hyperform" data-connected={state.connected || undefined} data-bad={(state.connected && state.error) || err ? true : undefined}>
+      <span>{err ?? (busy === "connect" ? `Waiting for you to approve it on ${state.server}: choose Read only…` : busy === "read" ? `Reading your projects on ${state.server}…` : hyperformLine(state))}</span>
+      {state.connected ? (
+        <button type="button" className="today-link" onClick={again} disabled={busy !== null} data-tip="Reads your projects on HyperForm again, as you">
+          Read again
+        </button>
+      ) : (
+        <button type="button" className="today-link" onClick={connect} disabled={busy !== null} data-tip="Opens HyperForm's own page to approve. Foundation asks only to read (never to deploy), as you">
+          {busy === "connect" ? "Waiting…" : "Connect HyperForm"}
+        </button>
+      )}
+    </p>
   );
 }
 
@@ -226,6 +278,10 @@ export function Today({ user }: { user: UserInfo }) {
     const i = setInterval(() => document.hidden || void loadToday(), 60_000);
     return () => clearInterval(i);
   }, []);
+  // the person's HyperForm, read again on arrival when its last read is old (the server keeps it)
+  useEffect(() => {
+    if (shouldRead(t.today?.hyperform)) void readHyperForm();
+  }, [t.today?.hyperform?.connected, t.today?.hyperform?.readAt]);
   // which apps answer (the company's connectors), once on arrival
   useEffect(() => {
     void api<{ connectors: Array<{ id: string; state: { ok: boolean } }> }>("/api/company")
@@ -456,6 +512,7 @@ export function Today({ user }: { user: UserInfo }) {
         <section className="today-group">
           <h2 className="f-eyebrow">Apps</h2>
           {today?.apps.filter((a) => a.id !== "foundation").map((a) => <AppRow key={a.id} app={a} status={a.connector ? (status[a.connector] ?? "unknown") : undefined} pointed={pointed.has(a.id)} />)}
+          {today?.hyperform && <HyperFormLine state={today.hyperform} />}
         </section>
       </aside>
       </div>

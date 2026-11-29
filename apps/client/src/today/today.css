@@ -364,6 +364,45 @@
   background: var(--color-ok);
 }
 
+/* the person's HyperForm, under the apps: how old its read is, and one press to connect or read again */
+.today-hyperform {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+.today-source[data-bad]::before {
+  border: 0;
+  background: var(--color-warn);
+}
+.today-link {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: 600 var(--text-12) / 1.55 var(--font-sans);
+  color: var(--color-frost);
+  text-decoration: underline;
+  text-decoration-color: var(--color-line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: text-decoration-color var(--dur-quick) var(--ease-out-soft);
+}
+.today-link:hover:not(:disabled),
+.today-link:focus-visible {
+  text-decoration-color: currentColor;
+}
+.today-link:disabled {
+  color: var(--color-dim);
+  cursor: default;
+}
+.today-deploy[data-tone="bad"] {
+  color: var(--color-bad);
+}
+.today-dot[data-tone="bad"] {
+  background: var(--color-bad);
+}
+
 /* the agent's point: a violet ring while the Shiba talks about it */
 [data-pointed] {
   box-shadow:

@@ -32,6 +32,8 @@ import { CLIENT_DESCRIBE } from "../lib/version";
 import { parseDescribe, standing, type HistoryRelease } from "./history";
 import { longDate, releasesFrom, type ReleasePost } from "./releases";
 import { RendererTab } from "../rune/RendererTab";
+import { hyperformLine, type HyperFormState } from "../today/hyperformLogic";
+import { connectHyperForm, disconnectHyperForm } from "../today/hyperformConnect";
 import { ago, boardColumns, counts, issueUrl, PLAN, syncSentence, waitingWords, type CardKind, type Plan, type PlanCard, type PlanFilter } from "./plan";
 
 type Tab = "plan" | "services" | "places" | "renderer" | "releases";
@@ -764,6 +766,73 @@ function FlowformRow() {
   );
 }
 
+/**
+ * Your own link to HyperForm, read only: the projects it hosts for you show on Today, with their deploys.
+ * Connect opens HyperForm's approval page, where you choose Read only (Foundation won't keep more).
+ */
+function HyperFormRow() {
+  const [state, setState] = useState<HyperFormState | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const live = useRef(true);
+  const read = () => api<HyperFormState>("/api/hyperform").then((h) => (live.current && setState(h), h));
+  useEffect(() => {
+    live.current = true;
+    read().catch((e: Error) => setErr(e.message));
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const connect = async () => {
+    setErr(null);
+    setWaiting(true);
+    try {
+      if (await connectHyperForm(() => live.current)) await api("/api/hyperform/refresh", { method: "POST" }).catch(() => null);
+      await read();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      if (live.current) setWaiting(false);
+    }
+  };
+  const disconnect = async () => {
+    setErr(null);
+    try {
+      await disconnectHyperForm();
+      await read();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const on = Boolean(state?.connected);
+  return (
+    <div className="services-row">
+      <span className={`f-dot ${on && !state?.error ? "is-ok" : "is-warn"}`} />
+      <span className="services-name">HyperForm · your projects</span>
+      <span className="services-detail">
+        {!state ? "Asking the server…" : on ? `Read-only. ${hyperformLine(state)}` : waiting ? `Waiting for you to approve it on ${state.server}…` : "Not connected for you"}
+      </span>
+      <span className="services-act">
+        {on ? (
+          <button type="button" className="f-pill" onClick={disconnect} data-tip="Revokes Foundation's access at HyperForm and forgets it here">
+            Disconnect
+          </button>
+        ) : (
+          <button type="button" className="f-pill is-accent" onClick={connect} disabled={!state || waiting}>
+            {waiting ? "Waiting…" : "Connect HyperForm"}
+          </button>
+        )}
+      </span>
+      {!on && state && (
+        <span className="services-how">
+          Opens HyperForm's own page: choose Read only. Foundation reads the projects you can see there and their deploys (never deploys or changes anything), as you, and shows them on your Today.
+        </span>
+      )}
+      {err && <span className="services-how is-bad" role="alert">{err}</span>}
+    </div>
+  );
+}
+
 interface Integrations {
   slack: boolean;
   github: boolean | "cli";
@@ -794,6 +863,7 @@ export function ServicesTab() {
       {!s && !err && <div className="kb-col-empty" role="status">Asking the server…</div>}
       <div className="services-list">
         <FlowformRow />
+        <HyperFormRow />
         {rows.map((r) => (
           <div key={r.name} className="services-row">
             <span className={`f-dot ${r.on ? "is-ok" : "is-warn"}`} />

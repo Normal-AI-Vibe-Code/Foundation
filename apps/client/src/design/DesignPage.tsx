@@ -45,7 +45,8 @@ import { ExpandGlyph } from "../components/Fullscreen";
 import { TOOLS } from "../shell/Tools";
 import { pipeCrossings, polyline, route, routeSides, sideToward, type Side } from "../shell/wireGeometry";
 import { tunnelGeometry } from "../shell/wireGeometry";
-import { AppChip, AppRow, FocusRow, GoalRow, ShibaRoom } from "../today/Today";
+import { AppChip, AppRow, FocusRow, GoalRow, HyperFormLine, ShibaRoom } from "../today/Today";
+import type { HyperFormState } from "../today/hyperformLogic";
 import type { CompanyApp, CompanyGoal, FocusItem, Goal, Mood } from "../today/model";
 import { IS_NOTICE } from "../today/Today";
 import { NoticeList, todayNotices } from "../today/TodayNotices";
@@ -90,6 +91,14 @@ const SAMPLE_APPS: CompanyApp[] = [
   { id: "partform", name: "PartForm", role: "Every part and BOM", url: "#", glyph: "▤", signIn: "hyperform" },
   { id: "fleetform", name: "FleetForm", role: "The fleet", url: null, glyph: "⛬" },
 ];
+const HOUR = 3600_000;
+/** what a person with HyperForm linked sees: each row's deploys, and a project the list doesn't name */
+const SAMPLE_HYPERFORM_APPS: CompanyApp[] = [
+  { id: "deployform", name: "DeployForm", role: "Unit inventory and installs", url: "#", glyph: "⚑", signIn: "hyperform", deploy: { project: "deployform", service: "web", status: "active", lastDeploy: "active", deployedAt: Date.now() - 2 * HOUR, access: "members" } },
+  { id: "gantt", name: "Form Gantt", role: "Gantt charts, shared by group", url: "#", glyph: "▬", signIn: "hyperform", deploy: { project: "gnatt-chart", service: "web", status: "active", lastDeploy: "failed", deployedAt: Date.now() - 26 * HOUR, access: "project" } },
+  { id: "hf-metal-quotes-web", name: "Metal Quotes", role: "On HyperForm", url: "#", glyph: "◇", signIn: "hyperform", deploy: { project: "metal-quotes", service: "web", status: "building", lastDeploy: "building", deployedAt: null, access: "project" } },
+];
+const SAMPLE_HYPERFORM: HyperFormState = { connected: true, server: "dock.apps.normallab.co", readAt: Date.now() - 3 * 60_000, projects: 9, error: null };
 
 function TodayDemo() {
   const [mood, setMood] = useState<Mood>("idle");
@@ -144,6 +153,15 @@ function TodayDemo() {
           {SAMPLE_APPS.map((a, i) => (
             <AppRow key={a.id} app={a} status={i === 0 ? "ok" : i === 1 ? "warn" : undefined} />
           ))}
+          <HyperFormLine state={{ ...SAMPLE_HYPERFORM, connected: false, readAt: null, projects: 0 }} />
+        </section>
+        {/* with the person's HyperForm linked: where each app is in its deploys, and what the list didn't name */}
+        <section className="today-group" data-design-hyperform>
+          <h2 className="f-eyebrow">Apps · HyperForm linked</h2>
+          {SAMPLE_HYPERFORM_APPS.map((a) => (
+            <AppRow key={a.id} app={a} />
+          ))}
+          <HyperFormLine state={SAMPLE_HYPERFORM} />
         </section>
       </div>
       <nav className="today-chips design-today-chips">

@@ -49,7 +49,8 @@ import { huddleArchive, huddleForInvite, huddleRoutes, transcriptText, type NewH
 import { boardLink, channelHistory, channelInfo, inviteText, listChannels, postMessage, shareText, SlackError, slackStatus } from "./slack.ts";
 import { appendSection, boardMaps, huddleStateOf } from "@foundation/protocol";
 import { migrateAllBoards } from "./migrate.ts";
-import { saveCompanyGoal, saveGoal, setProfile, todayFor, type CompanyGoalInput, type GoalInput } from "./today.ts";
+import { companyApps, saveCompanyGoal, saveGoal, setProfile, todayFor, type CompanyGoalInput, type GoalInput } from "./today.ts";
+import { hyperformState, link as hyperformLink, readHyperForm, unlinkHyperForm } from "./hyperform.ts";
 import * as flowform from "./flowform.ts";
 import { approvePlace, bringFromPlace, listPlace, listPlaces, removePlace } from "./places.ts";
 import { beginLink, finishLink, flowformCall, flowformTools, landingPage, linkStatus, unlink } from "./flowformlink.ts";
@@ -241,6 +242,37 @@ r.get("/auth/flowform/link/callback", async (req, res) => {
     if (!(e instanceof HttpError)) console.error("flowform link:", (e as Error).message);
   }
   const page = landingPage(ok, message);
+  res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "content-length": Buffer.byteLength(page), "cache-control": "no-store", "referrer-policy": "no-referrer" });
+  res.end(page);
+});
+// a person's read-only link to HyperForm, and their projects on Today (hyperform.ts)
+r.get("/api/hyperform", (req) => hyperformState(requireUser(req).id));
+r.post("/api/hyperform/link", (req) => hyperformLink.beginLink(requirePerson(req, "Connecting HyperForm").id));
+r.post("/api/hyperform/unlink", async (req) => {
+  await unlinkHyperForm(requirePerson(req, "Disconnecting HyperForm").id);
+  return { ok: true };
+});
+// read now, as the person (never an agent's run: requirePerson), and answer with their Today's apps
+r.post("/api/hyperform/refresh", async (req) => {
+  const u = requirePerson(req, "Reading HyperForm");
+  if (!hyperformLink.linkStatus(u.id).connected) throw new HttpError(409, "HyperForm isn't connected for you yet. Connect it in Settings → Services.");
+  await readHyperForm(u.id).catch(() => null); // what went wrong is kept beside the last good read
+  return { apps: companyApps(u.id), hyperform: hyperformState(u.id) };
+});
+r.get("/auth/hyperform/link/callback", async (req, res) => {
+  // HyperForm sends the person's browser here. No session is needed: the state names who started it, once
+  let ok = true;
+  let message = "Your HyperForm projects will show on Today. You can close this window.";
+  try {
+    const refused = req.query.get("error");
+    if (refused) throw new HttpError(400, refused === "access_denied" ? "You didn't approve it on HyperForm, so nothing was connected." : `HyperForm said: ${req.query.get("error_description") ?? refused}`);
+    await hyperformLink.finishLink(req.query.get("code") ?? "", req.query.get("state") ?? "");
+  } catch (e) {
+    ok = false;
+    message = e instanceof HttpError ? e.message : "Something went wrong finishing the connection. Try again from Foundation.";
+    if (!(e instanceof HttpError)) console.error("hyperform link:", (e as Error).message);
+  }
+  const page = hyperformLink.landingPage(ok, message);
   res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "content-length": Buffer.byteLength(page), "cache-control": "no-store", "referrer-policy": "no-referrer" });
   res.end(page);
 });
@@ -1497,7 +1529,7 @@ function requestActor(req: Req): ScopeActor | null {
  * and preferences (their goals, profile and settings are theirs, not a board's). The board is the
  * route's :id, or ?board=, else the person's account role decides.
  */
-const READ_POSTS = [/^\/api\/agent$/, /^\/api\/agent\/runs\/[^/]+\/stop$/, /^\/api\/agent\/token$/, /^\/api\/boards\/[^/]+\/tools\//, /^\/api\/boards\/[^/]+\/people$/, /^\/api\/ws-ticket$/, /^\/api\/chat-session$/, /^\/api\/today\//, /^\/api\/prefs$/, /^\/api\/flowform\/(?!rooms\/[^/]+\/pull$|files\/[^/]+\/bring$)/, /^\/api\/chat\//];
+const READ_POSTS = [/^\/api\/agent$/, /^\/api\/agent\/runs\/[^/]+\/stop$/, /^\/api\/agent\/token$/, /^\/api\/boards\/[^/]+\/tools\//, /^\/api\/boards\/[^/]+\/people$/, /^\/api\/ws-ticket$/, /^\/api\/chat-session$/, /^\/api\/today\//, /^\/api\/hyperform\/(link|unlink|refresh)$/, /^\/api\/prefs$/, /^\/api\/flowform\/(?!rooms\/[^/]+\/pull$|files\/[^/]+\/bring$)/, /^\/api\/chat\//];
 function gateWrites(req: Req, path: string) {
   if (req.method === "GET" || req.method === "OPTIONS" || !path.startsWith("/api/")) return;
   if (READ_POSTS.some((p) => p.test(path))) return;
