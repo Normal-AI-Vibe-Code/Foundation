@@ -26,6 +26,9 @@ test("a row's dot and words follow its newest deploy", () => {
   assert.equal(deployWords(d({ status: "stopped", lastDeploy: "superseded" }), NOW), "stopped");
   assert.equal(deployWords(d({ deployedAt: null }), NOW), "", "live, but HyperForm didn't say when: nothing to add");
   assert.equal(deployTone(d({ lastDeploy: null, status: "crashed" })), "bad", "no deployments listed: the service's own state");
+  // the real HyperForm, 2026-11-29: an idle app's newest deployment reads "sleeping" (it wakes on its next request)
+  assert.equal(deployTone(d({ lastDeploy: "sleeping" })), "ok");
+  assert.equal(deployWords(d({ lastDeploy: "sleeping", deployedAt: NOW - 3 * 24 * H }), NOW), "deployed 3 days ago");
 });
 
 const h = (x: Partial<HyperFormState>): HyperFormState => ({ connected: true, server: "dock.apps.normallab.co", readAt: NOW - 3 * 60_000, projects: 9, error: null, ...x });

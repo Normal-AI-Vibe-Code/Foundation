@@ -152,35 +152,48 @@ const hostOf = (url: string | null) => {
 };
 
 /**
- * This person's HyperForm (their own link's last read, hyperform.ts): a row whose address HyperForm serves
- * says where it is in its deploys, and what HyperForm hosts that the list doesn't name joins it, after the
- * rows already on HyperForm. Without a link, or before a first read, the list is as it was.
+ * This person's HyperForm (their own link's last read, hyperform.ts), one row per project: a row whose address
+ * one of a project's services serves says where it is in its deploys, and that project adds nothing more (its
+ * APIs, dashboards and gateways aren't apps to open: read 2026-11-29, Airform has six services). A project the
+ * list doesn't name joins it as one row, after the rows already on HyperForm, by the service that is most likely
+ * its page. Without a link, or before a first read, the list is as it was.
  */
 function withHyperForm(base: CompanyApp[], userId: string): CompanyApp[] {
   const read = lastRead(userId);
   if (!read) return base;
   const out = [...base];
   let after = out.reduce((n, a, i) => (a.signIn === "hyperform" ? i + 1 : n), 0);
-  for (const h of read.apps) {
-    const deploy: AppDeploy = { project: h.project, service: h.service, status: h.status, lastDeploy: h.lastDeploy, deployedAt: h.deployedAt, access: h.access };
-    const hit = out.find((a) => a.url && hostOf(a.url) === hostOf(h.url));
-    if (hit) {
-      hit.deploy ??= deploy;
-      continue;
+  const deployOf = (h: (typeof read.apps)[number]): AppDeploy => ({ project: h.project, service: h.service, status: h.status, lastDeploy: h.lastDeploy, deployedAt: h.deployedAt, access: h.access });
+  const projects = new Map<string, typeof read.apps>();
+  for (const h of read.apps) projects.set(h.project, [...(projects.get(h.project) ?? []), h]);
+  for (const [project, services] of projects) {
+    let matched = false;
+    for (const h of services) {
+      const hit = out.find((a) => a.url && hostOf(a.url) === hostOf(h.url));
+      if (!hit) continue;
+      hit.deploy ??= deployOf(h);
+      matched = true;
     }
-    const twins = read.apps.filter((x) => x.project === h.project).length;
+    if (matched) continue;
+    const h = pageService(project, services);
     out.splice(after++, 0, {
-      id: `hf-${h.project}-${h.service}`.replace(/[^a-z0-9-]/gi, "-").toLowerCase(),
-      name: twins > 1 ? `${titleOf(h.project)} · ${h.service}` : titleOf(h.project),
+      id: `hf-${project}`.replace(/[^a-z0-9-]/gi, "-").toLowerCase(),
+      name: titleOf(project),
       role: `On HyperForm${h.access === "public" ? " · public" : ""}`,
       glyph: "◇",
       url: h.url,
       repo: null,
       ...(onHyperForm(h.url) ? { signIn: "hyperform" as const } : {}),
-      deploy,
+      deploy: deployOf(h),
     });
   }
   return out;
+}
+
+/** a project's page among its services: one named web, site or app, or after the project, else the first */
+function pageService<T extends { project: string; service: string }>(project: string, services: T[]): T {
+  const named = (re: RegExp) => services.find((s) => re.test(s.service));
+  return named(/^(web|www|site|app|frontend)$/i) ?? services.find((s) => s.service === project) ?? named(/web|site|app|frontend/i) ?? services[0];
 }
 
 // ---------- profiles ----------

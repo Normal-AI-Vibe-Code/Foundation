@@ -51,6 +51,7 @@ const TOOLS: Record<string, (a: Record<string, unknown>) => string> = {
       { name: "gnatt-chart", id: "p2", kind: "stack", environment: "production", orgId: "o1" },
       { name: "gnatt-chart", id: "p3", kind: "stack", environment: "dev", orgId: "o1" },
       { name: "form-figma", id: "p4", kind: "stack", environment: "production", orgId: "o1" },
+      { name: "metal-quotes", id: "p5", kind: "stack", environment: "production", orgId: "o1" },
     ]),
   list_environments: ({ project }) =>
     fenced("list_environments", {
@@ -66,7 +67,12 @@ const TOOLS: Record<string, (a: Record<string, unknown>) => string> = {
                   { name: "api", type: "git", status: "active", access: "public", url: "https://gnatt-chart-api.apps.normallab.co" },
                   { name: "db", type: "libsql", status: "active", access: "project" },
                 ]
-              : [
+              : project === "metal-quotes"
+                ? [
+                    { name: "grafana", type: "image", status: "active", access: "project", url: "https://metal-quotes-grafana.apps.normallab.co" },
+                    { name: "web", type: "git", status: "building", access: "project", url: "https://metal-quotes-web.apps.normallab.co" },
+                  ]
+                : [
                   // what a project's managers write is theirs: none of these is an address Foundation opens
                   { name: "files", type: "storage", status: "active", url: "javascript:alert(1)" },
                   { name: "plain", type: "git", status: "active", url: "http://form-figma.apps.normallab.co" },
@@ -226,8 +232,8 @@ test("reading: production's services with an https address, their deploys, and n
 
   assert.deepEqual([...new Set(seen.calls.map((c) => c.name))].sort(), ["list_deployments", "list_environments", "list_projects"], "only the reading tools");
   assert.equal(seen.calls.filter((c) => c.name === "list_environments" && c.args.project === "gnatt-chart").length, 1, "the dev environment (a fork) isn't read as a project of its own");
-  assert.equal(read.projects, 3);
-  assert.deepEqual(read.apps.map((a) => `${a.project}/${a.service}`), ["gnatt-chart/api", "gnatt-chart/web", "partform/web"], "form-figma's addresses (javascript:, http:, credentials) and the database are left out");
+  assert.equal(read.projects, 4);
+  assert.deepEqual(read.apps.map((a) => `${a.project}/${a.service}`), ["gnatt-chart/api", "gnatt-chart/web", "metal-quotes/grafana", "metal-quotes/web", "partform/web"], "form-figma's addresses (javascript:, http:, credentials) and the database are left out");
 
   const part = read.apps.find((a) => a.project === "partform")!;
   assert.equal(part.url, "https://partform.apps.normallab.co/");
@@ -240,7 +246,7 @@ test("reading: production's services with an https address, their deploys, and n
   assert.equal(web.deployedAt, 1764500000000);
   assert.equal(read.apps.find((a) => a.service === "api")!.deployedAt, null, "no deployments: no time");
 
-  assert.equal(hf.hyperformState(ada.id).projects, 3);
+  assert.equal(hf.hyperformState(ada.id).projects, 4);
   assert.ok(hf.hyperformState(ada.id).readAt! > Date.now() - 5000);
 });
 
@@ -255,14 +261,18 @@ test("Today: a row HyperForm serves says where it is in its deploys, what the li
   assert.equal(part.deploy?.project, "partform");
   const gantt = apps.find((a) => a.id === "gantt")!;
   assert.equal(gantt.deploy?.status, "failed", "Form Gantt is gnatt-chart's web service");
-  const api = apps.find((a) => a.id === "hf-gnatt-chart-api")!;
-  assert.ok(api, "a service the list doesn't name joins it");
-  assert.equal(api.name, "Gnatt Chart · api");
-  assert.equal(api.signIn, "hyperform");
-  assert.equal(api.role, "On HyperForm · public");
+  assert.ok(!apps.some((a) => a.id.startsWith("hf-gnatt-chart")), "gnatt-chart is on the list already (Form Gantt): its api adds no row");
+  const mq = apps.find((a) => a.id === "hf-metal-quotes")!;
+  assert.ok(mq, "a project the list doesn't name joins it, once");
+  assert.equal(apps.filter((a) => a.id.startsWith("hf-")).length, 1);
+  assert.equal(mq.name, "Metal Quotes");
+  assert.equal(mq.url, "https://metal-quotes-web.apps.normallab.co/", "by its web service, not its grafana");
+  assert.equal(mq.deploy?.status, "building");
+  assert.equal(mq.signIn, "hyperform");
+  assert.equal(mq.role, "On HyperForm");
   const lastHosted = apps.findLastIndex((a) => a.signIn === "hyperform");
-  assert.equal(apps.indexOf(api), lastHosted, "after the rows already on HyperForm");
-  assert.ok(apps.indexOf(api) < apps.findIndex((a) => a.id === "vision"));
+  assert.equal(apps.indexOf(mq), lastHosted, "after the rows already on HyperForm");
+  assert.ok(apps.indexOf(mq) < apps.findIndex((a) => a.id === "vision"));
 
   const base = today.companyApps();
   assert.equal(base.length, apps.length - 1);
@@ -271,7 +281,7 @@ test("Today: a row HyperForm serves says where it is in its deploys, what the li
 
   const t = today.todayFor(ada);
   assert.equal(t.hyperform.connected, true);
-  assert.equal(t.hyperform.projects, 3);
+  assert.equal(t.hyperform.projects, 4);
   assert.match(today.todayDigest(t), /PartForm <https:\/\/partform\.apps\.normallab\.co\/> \(behind HyperForm's sign-in\) \[last deploy active\]/);
   assert.equal(today.todayFor(kai).hyperform.connected, false);
 });
@@ -290,7 +300,7 @@ test("an access token HyperForm stops taking is refreshed, and the rotated refre
   for (const t of [...seen.access]) seen.access.delete(t); // HyperForm forgets every access token
   const before = seen.n;
   const read = await hf.readHyperForm(ada.id);
-  assert.equal(read.apps.length, 3);
+  assert.equal(read.apps.length, 5);
   assert.equal(seen.n, before + 1, "one refresh, not one per call");
   assert.ok(one("select 1 from hyperform_links where user_id = ?", ada.id));
 });
@@ -306,7 +316,7 @@ test("a read that fails keeps the last good one and says why", async () => {
     TOOLS.list_projects = was;
   }
   const s = hf.hyperformState(ada.id);
-  assert.equal(s.projects, 3, "the last good read stays");
+  assert.equal(s.projects, 4, "the last good read stays");
   assert.match(s.error ?? "", /down for maintenance/, "and the error is told beside it");
 });
 
