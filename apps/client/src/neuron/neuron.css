@@ -1,0 +1,680 @@
+/*
+ * The neuron view (neuron/NeuronFrame.tsx): a subject in the middle, its council over it, what flows in on the
+ * left and out on the right as lanes tinted by type (DESIGN §5.1.7), what could flow under them, its console
+ * along the bottom. On tokens only. It sits on the open paper, above the grid and under the floor's panes.
+ */
+
+.neuron {
+  position: fixed;
+  inset: 44px 0 0 0;
+  /* over the grid, its bottom bar and its council (60); under the floor's panes, ⌘K and toasts */
+  z-index: 62;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--color-void);
+  color: var(--color-frost);
+  font: 400 var(--text-13) / 1.45 var(--font-sans);
+  border-top: 1px solid var(--color-line);
+  container-type: inline-size;
+  container-name: neuron;
+  animation: neuron-in var(--dur-pane) var(--ease-settle) both;
+}
+.neuron.is-inline {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  height: 860px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pane);
+  overflow: hidden;
+  animation: none;
+}
+@keyframes neuron-in {
+  from {
+    opacity: 0;
+    scale: 0.985;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.neuron-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--h-bar);
+  padding: 0 var(--space-5);
+  border-bottom: 1px solid var(--color-line);
+}
+.neuron-crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.neuron-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-dim);
+}
+.neuron-crumb-btn {
+  border: 0;
+  background: none;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-card);
+  color: var(--color-mist);
+  font: 500 var(--text-13) / 1.2 var(--font-sans);
+  cursor: pointer;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.neuron-crumb-btn[aria-current="page"] {
+  color: var(--color-frost);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .neuron-crumb-btn:hover,
+  .neuron-card-chip:hover,
+  .neuron-end.is-press:hover {
+    background: var(--color-pulse-dim);
+  }
+}
+.neuron-head-what {
+  margin-left: auto;
+  color: var(--color-dim);
+  font-size: var(--text-12);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.neuron-close {
+  flex-shrink: 0;
+}
+.neuron :focus-visible {
+  outline: 2px solid var(--color-pulse);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .neuron :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+.neuron-gone {
+  margin: var(--space-7);
+  color: var(--color-mist);
+}
+
+.neuron-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  scroll-padding-block-start: var(--space-5);
+}
+.neuron-scroll > * {
+  flex: none;
+}
+.neuron-scroll > .neuron-body {
+  flex: 1 0 auto;
+}
+
+/* ---- the council over it ---- */
+.neuron-council {
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--space-5);
+}
+.neuron-council:empty {
+  display: none;
+}
+/* in the view's flow: room over the heads for a bar, not for the grid's tall run cards */
+.neuron-council .council.is-inline {
+  width: min(100%, 900px);
+  margin-top: 56px;
+  margin-bottom: 0;
+  /* they stand in the middle, over the subject, on a line of their own */
+  justify-content: center;
+}
+
+/* ---- in | the subject | out ---- */
+.neuron-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.8fr) minmax(0, 1fr);
+  align-items: start;
+  padding: var(--space-5) var(--space-5) var(--space-6);
+}
+.neuron-side {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+  padding-block: var(--space-5);
+}
+.neuron-core {
+  position: sticky;
+  top: var(--space-5);
+  min-width: 0;
+}
+.neuron-core-card {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-pane);
+  background: var(--color-raise);
+  box-shadow: var(--shadow-sheet);
+}
+.neuron-title {
+  margin: 0;
+  font: 600 var(--text-20) / 1.2 var(--font-display);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.neuron-what {
+  margin: 0;
+  color: var(--color-mist);
+  font-size: var(--text-12);
+  text-wrap: pretty;
+}
+.neuron-portrait {
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  outline: 1px solid var(--color-media-outline);
+  outline-offset: -1px;
+  background: var(--color-panel);
+}
+.neuron-portrait img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 260px;
+  object-fit: cover;
+  object-position: top left;
+}
+.neuron-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.neuron-card-chip,
+.neuron-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--h-pill);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-abyss);
+  color: var(--color-frost);
+  font: 500 var(--text-12) / 1.2 var(--font-sans);
+}
+.neuron-card-chip,
+.neuron-end.is-press {
+  cursor: pointer;
+}
+.neuron-card-chip > span,
+.neuron-end-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.neuron-end-where {
+  color: var(--color-dim);
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.neuron-glyph {
+  font-style: normal;
+  color: var(--color-mist);
+  flex-shrink: 0;
+}
+.neuron-more {
+  align-self: center;
+  color: var(--color-dim);
+  font-size: var(--text-12);
+}
+
+/* ---- a side's groups ---- */
+.neuron-group {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.neuron-side.is-in .neuron-group {
+  padding-left: var(--space-2);
+}
+.neuron-side.is-out .neuron-group > :not(.neuron-lanes) {
+  margin-left: var(--space-5);
+}
+.neuron-side.is-in .neuron-group > :not(.neuron-lanes) {
+  margin-right: var(--space-5);
+}
+.neuron-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.neuron-count {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-pulse-dim);
+  color: var(--color-mist);
+  letter-spacing: 0;
+  text-align: center;
+}
+.neuron-note {
+  margin-top: 0;
+  margin-bottom: 0;
+  color: var(--color-dim);
+  font-size: var(--text-12);
+  text-wrap: pretty;
+  max-width: 62ch;
+}
+.neuron-note.is-why {
+  color: var(--color-mist);
+  padding: var(--space-3) var(--space-4);
+  border-left: 2px solid var(--color-warn);
+  background: var(--color-panel);
+  border-radius: 0 var(--radius-card) var(--radius-card) 0;
+}
+
+/* ---- a lane: one wire across the subject's edge ---- */
+.neuron-lanes,
+.neuron-ports,
+.neuron-tables {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.neuron-lane {
+  --tone: var(--color-pulse);
+  display: grid;
+  grid-template-columns: auto minmax(48px, 1fr);
+  grid-template-areas: "end road" "says says";
+  align-items: center;
+  column-gap: 0;
+  row-gap: var(--space-2);
+  min-width: 0;
+}
+.neuron-lane.is-out {
+  grid-template-columns: minmax(48px, 1fr) auto;
+  grid-template-areas: "road end" "says says";
+}
+.neuron-lane > .neuron-end {
+  grid-area: end;
+  max-width: 24ch;
+  border-color: color-mix(in srgb, var(--tone) 55%, var(--color-line));
+}
+.neuron-lane-says {
+  grid-area: says;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  font-size: var(--text-12);
+  color: var(--color-mist);
+}
+.neuron-lane.is-out .neuron-lane-says {
+  padding-left: var(--space-5);
+}
+.neuron-lane.is-in .neuron-lane-says {
+  padding-right: var(--space-5);
+}
+.neuron-lane-says > b {
+  color: var(--color-frost);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.neuron-lane-peek {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.neuron-lane-into {
+  color: var(--color-dim);
+  flex-basis: 100%;
+}
+.neuron-lane.is-error .neuron-lane-peek {
+  color: var(--color-bad);
+}
+.neuron-type {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--radius-paper);
+  border: 1px solid color-mix(in srgb, var(--tone, var(--color-line-strong)) 60%, transparent);
+  color: var(--color-frost);
+  font: 500 var(--text-11) / 1.3 var(--font-code);
+  white-space: nowrap;
+}
+
+/* the road: a 9 px bed at 8% ink, a 2.6 px wire in the type's tone, packets while its source holds a value */
+.neuron-road {
+  grid-area: road;
+  position: relative;
+  height: 9px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-frost) 8%, transparent);
+}
+.neuron-lane.is-in .neuron-road {
+  border-radius: 0;
+  margin-left: -1px;
+}
+.neuron-road-line {
+  position: absolute;
+  inset: 3.2px 0;
+  background: var(--tone);
+  opacity: 0.38;
+}
+.neuron-lane.is-live .neuron-road-line,
+.neuron-lane.is-ok .neuron-road-line {
+  opacity: 0.85;
+}
+.neuron-lane.is-system .neuron-road-line {
+  opacity: 0.5;
+  background: repeating-linear-gradient(90deg, var(--tone) 0 6px, transparent 6px 12px);
+}
+.neuron-road-head {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.neuron-road-packets {
+  position: absolute;
+  top: 2.2px;
+  bottom: 2.2px;
+  left: -160px;
+  right: 0;
+  background: repeating-linear-gradient(90deg, var(--tone) 0 10px, transparent 10px 160px);
+  animation: neuron-packets 4s linear infinite;
+  will-change: translate;
+}
+@keyframes neuron-packets {
+  to {
+    translate: 160px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .neuron,
+  .neuron-road-packets {
+    animation: none;
+  }
+}
+
+/* ---- open ports ---- */
+.neuron-port {
+  --tone: var(--color-pulse);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  font-size: var(--text-12);
+}
+.neuron-port-dot {
+  align-self: center;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--tone);
+  flex-shrink: 0;
+}
+.neuron-port-of {
+  color: var(--color-dim);
+}
+
+/* ---- a system, and the lists it could give ---- */
+.neuron-system {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  min-width: 0;
+}
+.neuron-system-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+}
+.neuron-system-how {
+  color: var(--color-dim);
+  font-size: var(--text-12);
+}
+.neuron-outlet {
+  display: grid;
+  gap: var(--space-3);
+  justify-self: stretch;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-abyss);
+}
+.neuron-outlet.is-pulled {
+  border-style: solid;
+}
+.neuron-outlet > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+.neuron-outlet-size {
+  color: var(--color-dim);
+  font: 400 var(--text-12) / 1.3 var(--font-code);
+}
+.neuron-sample {
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-paper);
+  background: var(--color-raise);
+}
+.neuron-sample table {
+  border-collapse: collapse;
+  width: 100%;
+  font: 400 var(--text-11) / 1.4 var(--font-grid);
+}
+.neuron-sample th,
+.neuron-sample td {
+  padding: 3px 8px;
+  text-align: left;
+  white-space: nowrap;
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--color-line);
+}
+.neuron-sample th {
+  color: var(--color-mist);
+  font-weight: 600;
+}
+.neuron-sample tr:last-child td {
+  border-bottom: 0;
+}
+.neuron-presses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.neuron-table-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.neuron-address {
+  --tone: var(--color-agent);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.neuron-address code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: var(--radius-paper);
+  background: var(--color-panel);
+  font: 400 var(--text-12) / 1.4 var(--font-code);
+  user-select: all;
+}
+
+/* ---- its console ---- */
+.neuron-console {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 168px;
+  border-top: 1px solid var(--color-line-strong);
+  background: var(--color-panel);
+}
+.neuron-console-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+}
+.neuron-console-what {
+  color: var(--color-dim);
+  font-size: var(--text-12);
+  margin-right: auto;
+}
+.neuron-console-lines {
+  margin: 0;
+  padding: 0 var(--space-5) var(--space-4);
+  list-style: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 400 var(--text-12) / 1.6 var(--font-code);
+}
+.neuron-console-line {
+  display: grid;
+  grid-template-columns: 8ch minmax(0, 16ch) minmax(0, 1fr);
+  gap: var(--space-4);
+  color: var(--color-mist);
+}
+.neuron-console-line > time {
+  color: var(--color-dim);
+}
+.neuron-console-line > b {
+  font-weight: 500;
+  color: var(--color-frost);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.neuron-console-line.is-agent > b {
+  color: var(--color-agent);
+}
+.neuron-console-line.is-quiet {
+  display: block;
+  color: var(--color-dim);
+}
+.neuron-console-line.is-bad > span,
+.neuron-console-line.is-bad:only-child {
+  color: var(--color-bad);
+}
+
+/* ---- narrow: in, the subject, out, one under the other ---- */
+@container neuron (max-width: 860px) {
+  .neuron-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+  .neuron-core {
+    position: static;
+    order: -1;
+  }
+  .neuron-head-what {
+    display: none;
+  }
+  .neuron-side.is-out .neuron-group > :not(.neuron-lanes),
+  .neuron-side.is-in .neuron-group > :not(.neuron-lanes) {
+    margin-inline: 0;
+  }
+  .neuron-lane.is-out .neuron-lane-says,
+  .neuron-lane.is-in .neuron-lane-says {
+    padding-inline: 0;
+  }
+}
+
+/* ---- where it opens from: the first thing to press on a page that isn't live. It is sized by its card (container
+   units), so it reads with the whole section in view and doesn't shout when the card is small ---- */
+.host-page-still {
+  container-type: size;
+  container-name: host-still;
+}
+.host-page-first {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9em;
+  padding: 1.5em;
+  text-align: center;
+  font-size: clamp(13px, min(2.6cqw, 5cqh), 72px);
+  background: color-mix(in srgb, var(--color-void) 62%, transparent);
+  color: var(--color-frost);
+}
+.host-page-first-title {
+  margin: 0;
+  font: 600 1.5em / 1.2 var(--font-display);
+  text-wrap: balance;
+}
+.host-page-first-note {
+  margin: 0;
+  max-width: 44ch;
+  color: var(--color-frost);
+  font-size: 0.8em;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.host-page-first-presses {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6em;
+}
+.host-page-first .f-pill {
+  height: 2.5em;
+  padding: 0 1.1em;
+  font-size: 0.9em;
+  gap: 0.4em;
+}
+.host-page-first .host-page-note {
+  font-size: 0.75em;
+}

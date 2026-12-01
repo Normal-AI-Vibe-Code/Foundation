@@ -5,6 +5,7 @@
  * sources stream in after.
  */
 
+import { openNeuron } from "../neuron/open";
 import { goChat, goSettings, goToday } from "../lib/place";
 import { openCouncil } from "../lib/councilOpen";
 import { newCharacter, openCharacterStudio } from "../lib/characterStudio";
@@ -177,6 +178,8 @@ export function CommandBar() {
       { id: "council", glyph: "⚇", label: "Council: the agents on this grid", hint: "each agent as a character, in its cursor's colour", run: () => openCouncil({ kind: "board" }) },
       ...(sec && st.allSections[sec] ? [{ id: "council-section", glyph: "⚇", label: `Council: the agents in ${st.allSections[sec].name}`, hint: "who's at work in this section", run: () => openCouncil({ kind: "section", id: sec }) }] : []),
       // the timeline (timeline/): the grid's band, or one section's bar
+      { id: "neuron", glyph: "⌬", label: "Neuron view of this grid", hint: "what reaches it from outside, and how other programs reach it", run: () => openNeuron({ kind: "grid" }) },
+      ...(sec && st.allSections[sec] ? [{ id: "neuron-section", glyph: "⌬", label: `Neuron view of ${st.allSections[sec].name}`, hint: "its council, what flows in and out, what it could give", run: () => openNeuron({ kind: "section", id: sec }) }] : []),
       { id: "timeline", glyph: "◷", label: "Timeline", hint: "this grid's past: what changed, who was here, what was said", keys: "H", run: () => openGridTimeline() },
       ...(sec && st.sections[sec] ? [{ id: "timeline-section", glyph: "◷", label: `Timeline of ${st.sections[sec].name}`, hint: "scrub just this section", run: () => openSectionTimeline(sec) }] : []),
       { id: "character-studio", glyph: "☺", label: "Open the Character studio", hint: "inspiration → sheet → 3D model or mesh avatar, for the council", run: () => void openCharacterStudio() },

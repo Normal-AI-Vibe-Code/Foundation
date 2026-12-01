@@ -1,3 +1,4 @@
+import { NeuronLayer } from "../neuron/NeuronView";
 import { cardOf, fullscreenCard, installCardUse, modHeld } from "../lib/cardUse";
 /**
  * The Foundation shell: the whole app once you're signed in. The open place fills the paper edge
@@ -346,6 +347,8 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
       {/* the grid's timeline: a band at the floor's foot, the banner while looking back (timeline/TimelineBar.tsx) */}
       <TimelineLayer onGrid={onGrid && !isPageKind(space?.kind)} />
       <Council />
+      {/* the neuron view: a grid, section or card with what flows in and out of it (neuron/NeuronView.tsx) */}
+      {onGrid && <NeuronLayer />}
       <ContextMenuView />
       <CommandBar />
       <Present />

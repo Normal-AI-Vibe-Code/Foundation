@@ -19,7 +19,7 @@
  */
 
 import type * as Y from "yjs";
-import { appendSection, applyLens, boardMaps, putNote, recordsToRows, setTableCells, TABLE_PORT, uid, type FlowState, type LinkDoc, type MapDoc, type NoteDoc, type PanelDoc, type TableDoc } from "@foundation/protocol";
+import { appendSection, applyLens, boardMaps, putNote, recordList, recordLists, recordsToRows, setTableCells, TABLE_PORT, uid, type FlowState, type LinkDoc, type MapDoc, type NoteDoc, type PanelDoc, type TableDoc } from "@foundation/protocol";
 import { editBoard, getBoard, onBoardOpen, type Board } from "./boards.ts";
 import { connectorEvents, readConnector, type ConnectorState } from "./connectors.ts";
 import { deliver, sourceValue } from "./machineio.ts";
@@ -28,18 +28,15 @@ const ORIGIN = "flows";
 /** how often a wired connector is read again */
 export const CONNECTOR_REFRESH_MS = 60_000;
 
-/** what a connector puts on its out port: its main list as records, with where and when it came from */
-export function connectorValue(s: ConnectorState): { from: string; summary: string; at: number; rows: Array<Record<string, unknown>> } {
-  let rows: Array<Record<string, unknown>> = [];
-  const detail = s.detail as Record<string, unknown> | undefined;
+/**
+ * What a connector puts on a port: one of its system's lists as records, with where and when it came from. Its
+ * `out` port carries the main list; a port made for another of its lists (`Port.outlet`, outlets.ts: BomForm's
+ * undocumented critical parts, its costs) carries that one, and no rows while the system doesn't answer it.
+ */
+export function connectorValue(s: ConnectorState, outlet?: string): { from: string; summary: string; at: number; rows: Array<Record<string, unknown>> } {
+  if (outlet) return { from: s.name, summary: s.summary, at: s.checkedAt, rows: recordList(s.detail, outlet) ?? [] };
   // the main list: the first list of records the system gave (BomForm's cert programs, FactoryForm's stations …)
-  if (detail && typeof detail === "object")
-    for (const v of Object.values(detail)) {
-      if (Array.isArray(v) && v.length && v.every((x) => x && typeof x === "object" && !Array.isArray(x))) {
-        rows = (v as Array<Record<string, unknown>>).map((r) => Object.fromEntries(Object.entries(r).filter(([, x]) => x === null || typeof x !== "object")));
-        break;
-      }
-    }
+  let rows: Array<Record<string, unknown>> = recordLists(s.detail)[0]?.rows ?? [];
   if (!rows.length && s.lists?.length) rows = s.lists.flatMap((l) => l.items.map((i) => ({ list: l.title, text: i.text, tone: i.tone ?? "" })));
   if (!rows.length) rows = s.metrics.map((m) => ({ label: m.label, value: m.value }));
   return { from: s.name, summary: s.summary, at: s.checkedAt, rows };
@@ -147,6 +144,8 @@ export function fill(boardId: string): number {
 
 /** how connectors are read: the live systems, or a stand-in (tests) */
 let reader: (id: string, fresh: boolean) => Promise<ConnectorState> = readConnector;
+/** read a connector the way the flows do (the stand-in, in tests) */
+export const readConnectorForFlows = (id: string, fresh = false) => reader(id, fresh);
 export function setConnectorReader(fn: typeof reader | null) {
   reader = fn ?? readConnector;
 }
@@ -178,12 +177,20 @@ export async function feedConnectors(boardId: string, fresh = false): Promise<vo
       editBoard(boardId, ORIGIN, (d) => {
         const mm = boardMaps(d);
         const card = mm.objects.get(c.id) as PanelDoc | undefined;
-        const port = card && outPort(card);
-        if (!card || !port) return;
-        const value = connectorValue(state);
-        const was = card.outputs?.[port.id] as { rows?: unknown } | undefined;
-        if (was && JSON.stringify(was.rows) === JSON.stringify(value.rows)) return;
-        mm.objects.set(card.id, { ...card, outputs: { ...(card.outputs ?? {}), [port.id]: value } });
+        if (!card) return;
+        // each of its out ports that something reads: the main list on `out`, a named list on a port made for it
+        const wires = [...mm.links.values()].filter((l) => l.from.panel === card.id && readFor(mm.objects, l));
+        const outputs = { ...(card.outputs ?? {}) };
+        let changed = false;
+        for (const port of card.ports) {
+          if (port.dir !== "out" || !wires.some((l) => l.from.port === port.id)) continue;
+          const value = connectorValue(state, port.outlet);
+          const was = outputs[port.id] as { rows?: unknown } | undefined;
+          if (was && JSON.stringify(was.rows) === JSON.stringify(value.rows)) continue;
+          outputs[port.id] = value;
+          changed = true;
+        }
+        if (changed) mm.objects.set(card.id, { ...card, outputs });
       });
     }),
   );

@@ -72,6 +72,7 @@ import { describeMachines, proposeMachine, validImage } from "./machines.ts";
 import { askToRun, findMachineCard } from "./machineasks.ts";
 import { useDesktop, type DesktopAction, type DesktopResult } from "./machinedesktop.ts";
 import { agentBrowser } from "./hostbrowser.ts";
+import { cardOutlets, pullOutlet, refreshOutlets } from "./outlets.ts";
 import { describeIo, ensureMachinePorts, watchMachine } from "./machineio.ts";
 import { writeDigest } from "./digest.ts";
 import { flowformCall, flowformTools } from "./flowformlink.ts";
@@ -1113,6 +1114,42 @@ export const TOOLS: BoardTool[] = [
     schema: z.object({ connector: z.string().optional().describe("one id for detail: factoryform, factoryform-twin (the digital twin: stations, the simulated run, twin pages, CAD), bomform, vision, dataroom, creation") }),
     sends: COMPANY_SYSTEMS,
     run: async (_ctx, { connector }) => (connector ? readConnector(connector, true) : companySnapshot()),
+  }),
+  // ---------- what a card could give, pulled out into a table (outlets.ts) ----------
+  def({
+    name: "card_outlets",
+    description:
+      "What a card could give: the lists it can put on a port. A connector card (BomForm, FactoryForm …) gives each list its system answers now; an app's page shown by the built-in browser (PartForm) gives the tables on its live page, as the person who has it open sees them (so only while that page is live, for that person or, with their leave, their agent). Each outlet has an id, its columns, how many rows, and the first few; name one in `outlet` for all of its rows. pull_outlet puts one into a table. Reads only: it starts no browser and presses nothing.",
+    schema: z.object({ card: z.string().describe("the card's id (read_board lists them)"), outlet: z.string().optional().describe("one outlet's id: its rows in full come back too, as `rows`") }),
+    sends: COMPANY_SYSTEMS,
+    run: (ctx, { card, outlet }) => cardOutlets(ctx.boardId, card, { userId: ctx.userId, person: Boolean(ctx.person) }, outlet),
+  }),
+  def({
+    name: "pull_outlet",
+    description:
+      "Pull one of a card's lists (card_outlets gives their ids) out into a table: makes a port for it on the card, a table, and the wire between them, so the table follows the list from then on (its lens — filter, columns, limit — can be set with set_table_feed; taking the wire off stops it). The table goes in `section` when named, else beside the card. Pulling the same list again answers the table it already feeds. A page's rows are what its signed-in person sees: once pulled they are on the grid for everyone who can see it.",
+    schema: z.object({
+      card: z.string(),
+      outlet: z.string().describe("the outlet's id, from card_outlets"),
+      section: z.string().optional().describe("a section's id or name for the table (made if it isn't there)"),
+      request_id: z.string().optional(),
+    }),
+    write: true,
+    sends: COMPANY_SYSTEMS,
+    run: async (ctx, { card, outlet, section }) => {
+      const out = await pullOutlet(ctx.boardId, card, outlet, { userId: ctx.userId, person: Boolean(ctx.person) }, { origin: "agent", createdBy: madeBy(ctx) }, section ? (doc) => cardSection(doc, section) : undefined);
+      if (!out.already) touch(ctx, out.table, `pulled “${outlet}” out of a card into a table (${plural(out.rows, "row")})`);
+      return out;
+    },
+  }),
+  def({
+    name: "refresh_outlets",
+    description:
+      "Read a card's pulled lists again: a page card's tables as its live page shows them now (same leave as card_outlets), a connector past its cache. The tables wired to them follow. A list the page no longer shows keeps its last rows and is named in `missing`.",
+    schema: z.object({ card: z.string(), request_id: z.string().optional() }),
+    write: true,
+    sends: COMPANY_SYSTEMS,
+    run: (ctx, { card }) => refreshOutlets(ctx.boardId, card, { userId: ctx.userId, person: Boolean(ctx.person) }),
   }),
   def({
     name: "read_file",

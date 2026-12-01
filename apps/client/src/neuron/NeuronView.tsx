@@ -1,0 +1,329 @@
+/**
+ * The neuron view, live (2026-11-30): NeuronFrame drawn from the board in this window.
+ *
+ *   - the model is built from the store (sections, cards, wires) each time they change;
+ *   - the council is the place's own (the grid's, or the section's), in the view's flow;
+ *   - what a card could give is asked of the server (the board tool `card_outlets`), and pulling one is
+ *     `pull_outlet`: the same tools an agent has, through the same door, so a viewer is refused there too;
+ *   - the console is the place's timeline, read (never written) every few seconds while the view is open;
+ *   - the address for other programs is this server's own MCP endpoint.
+ *
+ * Nothing here starts a browser, spends money or reads a page by itself: a page card's tables are read only
+ * while its live page is open (hostbrowser.ts), and "Go live" is the person's press on the card.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { boardMaps, tableCellsOf, toCsv, type FlowRecord, type Outlet, type TimelineSlice } from "@foundation/protocol";
+import { api, SERVER } from "../lib/api";
+import { useFileSrc } from "../lib/fileSrc";
+import { closeCouncil, placeOf, answersBySeat, useCouncilLines, selectSeat, type CouncilScope } from "../lib/councilOpen";
+import { CouncilView, ghostsFor, peekAt, sayToCouncil, useCouncilSeats } from "../characters/Council";
+import { useRoster, type RosterCharacter } from "../characters/roster";
+import { allowPagesLive } from "../panels/HostPage";
+import { flowWork } from "../shell/flowWork";
+import { getState, requestSnap, setActiveObject, subscribe, type AnyObject } from "../state/store";
+import { floorInsets, setUi, toast, toggleTool, useUi } from "../state/ui";
+import { activeBoard } from "../sync/board";
+import { buildNeuron, mcpAddress, subjectKey, type NeuronLane, type NeuronObject, type NeuronSnapshot, type NeuronSubject } from "./model";
+import { NeuronFrame, type ConsoleLine, type NeuronCrumb, type OutletsState } from "./NeuronFrame";
+import { closeNeuron, openNeuron, useNeuronOpen } from "./open";
+
+const CONSOLE_MS = 6_000;
+const CONSOLE_BACK_MS = 24 * 3600_000;
+
+/** the board in this window as the model reads it */
+function snapshot(): NeuronSnapshot {
+  const st = getState();
+  const as = (kind: NeuronObject["kind"]) => (o: AnyObject) => ({ ...(o as unknown as NeuronObject), kind });
+  return {
+    board: activeBoard()?.boardId ?? "",
+    sections: st.allSections,
+    objects: [...Object.values(st.tables).map(as("table")), ...Object.values(st.maps).map(as("map")), ...Object.values(st.notes).map(as("note")), ...Object.values(st.media).map(as("media")), ...Object.values(st.panels).map(as("panel"))],
+    links: Object.values(st.links),
+  };
+}
+
+/** changes when the board's sections, cards or wires do (the store keeps each map's identity until it changes) */
+function useBoardTick(): unknown {
+  return useSyncExternalStore(subscribe, getState);
+}
+
+const tool = <T,>(board: string, name: string, input: Record<string, unknown>) => api<{ result: T }>(`/api/boards/${encodeURIComponent(board)}/tools/${name}`, { method: "POST", json: input }).then((r) => r.result);
+
+async function giveCsv(csv: string, name: string, how: "copy" | "download") {
+  if (how === "copy") {
+    await navigator.clipboard.writeText(csv);
+    toast(`${name}: copied as CSV`, "ok");
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${name.replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "") || "table"}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function NeuronLayer() {
+  const subject = useNeuronOpen();
+  const ui = useUi();
+  if (!subject || ui.presenting) return null;
+  return <NeuronLive key={subjectKey(subject)} subject={subject} />;
+}
+
+function NeuronLive({ subject }: { subject: NeuronSubject }) {
+  const ui = useUi();
+  const tick = useBoardTick();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const snap = useMemo(snapshot, [tick]);
+  const model = useMemo(() => buildNeuron(snap, subject), [snap, subject]);
+  const board = snap.board;
+  const canWrite = ui.role !== "viewer";
+
+  // the grid's own council steps aside: this view shows the place's council itself
+  useEffect(() => closeCouncil(), []);
+
+  // Esc closes it (a line being typed clears first, as everywhere)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest(".council-say")) return;
+      e.stopPropagation();
+      closeNeuron();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // ---- where it is: the grid, its section, the card
+  const crumbs = useMemo<NeuronCrumb[]>(() => {
+    const out: NeuronCrumb[] = [{ label: "Grid", subject: { kind: "grid" } }];
+    const secId = subject.kind === "section" ? subject.id : subject.kind === "card" ? snap.objects.find((o) => o.id === subject.id)?.sectionId : undefined;
+    const sec = secId ? snap.sections[secId] : undefined;
+    if (sec) out.push({ label: sec.name, subject: { kind: "section", id: sec.id } });
+    if (subject.kind === "card") out.push({ label: model.title, subject });
+    return out;
+  }, [subject, snap, model.title]);
+  const sectionId = crumbs.find((c) => c.subject.kind === "section")?.subject as { id: string } | undefined;
+
+  // ---- its council
+  const scope = useMemo<CouncilScope>(() => (sectionId ? { kind: "section", id: sectionId.id } : { kind: "board" }), [sectionId?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { seats, title } = useCouncilSeats(scope);
+  const kept = useCouncilLines(board || null, placeOf(scope));
+  const answers = useMemo(() => answersBySeat(kept.lines), [kept.lines]);
+  const roster = useRoster();
+  const ghostKey = seats.map((s) => s.character?.id ?? "").join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const ghost = useMemo(() => ghostsFor(roster, seats, 8).find((c): c is RosterCharacter => !!c), [roster, ghostKey]);
+  const sec = sectionId ? { id: sectionId.id, name: snap.sections[sectionId.id]?.name ?? "" } : null;
+
+  // ---- what its cards could give
+  const [outlets, setOutlets] = useState<Record<string, OutletsState>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const asking = model.systems.filter((s) => s.outlets).map((s) => s.card.id);
+  const askKey = asking.join("|");
+  const look = useCallback(
+    async (card: string) => {
+      if (!board) return;
+      setOutlets((o) => ({ ...o, [card]: { state: "loading", outlets: o[card]?.outlets ?? [] } }));
+      try {
+        const r = await tool<{ outlets: Outlet[]; why?: string }>(board, "card_outlets", { card });
+        setOutlets((o) => ({ ...o, [card]: { state: "ok", outlets: r.outlets, why: r.why } }));
+      } catch (e) {
+        setOutlets((o) => ({ ...o, [card]: { state: "ok", outlets: [], why: (e as Error).message } }));
+      }
+    },
+    [board],
+  );
+  useEffect(() => {
+    for (const id of asking) void look(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askKey, look]);
+
+  const go = useCallback((id: string) => {
+    closeNeuron();
+    setActiveObject(id);
+    requestSnap({ kind: "object", id });
+  }, []);
+
+  const pull = async (card: string, outlet: Outlet) => {
+    const key = `${card}:${outlet.id}`;
+    setBusy(key);
+    try {
+      const r = await tool<{ table: string; rows: number; already?: boolean }>(board, "pull_outlet", { card, outlet: outlet.id, request_id: `pull_${Date.now().toString(36)}` });
+      if (r.already) return go(r.table);
+      toast(`${outlet.name}: ${r.rows} row${r.rows === 1 ? "" : "s"} pulled into a table, wired from ${model.systems.find((s) => s.card.id === card)?.card.name ?? "its card"}`, "ok");
+      void look(card);
+    } catch (e) {
+      toast((e as Error).message, "bad");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const csv = async (card: string, outlet: Outlet, how: "copy" | "download") => {
+    const key = `${card}:${outlet.id}`;
+    setBusy(key);
+    try {
+      const r = await tool<{ rows?: FlowRecord[]; why?: string }>(board, "card_outlets", { card, outlet: outlet.id });
+      if (!r.rows) throw new Error(r.why ?? `${outlet.name} isn't there now.`);
+      await giveCsv(toCsv(r.rows, outlet.columns), outlet.name, how);
+    } catch (e) {
+      toast((e as Error).message, "bad");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const refresh = async (card: string) => {
+    try {
+      const r = await tool<{ refreshed: Array<{ outlet: string; rows: number }>; missing: string[]; why?: string }>(board, "refresh_outlets", { card, request_id: `refresh_${Date.now().toString(36)}` });
+      if (r.why) toast(r.why, "warn");
+      else toast(`${r.refreshed.map((x) => `${x.outlet}: ${x.rows} rows`).join(" · ") || "Nothing read"}${r.missing.length ? ` · not on the page now: ${r.missing.join(", ")}` : ""}`, r.missing.length ? "warn" : "ok");
+      void look(card);
+    } catch (e) {
+      toast((e as Error).message, "bad");
+    }
+  };
+  const tableCsv = async (id: string, how: "copy" | "download") => {
+    const doc = activeBoard()?.doc;
+    const t = getState().tables[id];
+    if (!doc || !t) return;
+    const cells = tableCellsOf(doc, id);
+    let rows = 0;
+    let cols = 0;
+    for (const k of Object.keys(cells)) {
+      const [c, r] = k.split(",").map(Number);
+      if (cells[k] !== "") {
+        cols = Math.max(cols, c + 1);
+        rows = Math.max(rows, r + 1);
+      }
+    }
+    if (!rows) return toast(`${t.name} is empty`, "warn");
+    const head = Array.from({ length: cols }, (_, c) => cells[`${c},0`] || `col${c + 1}`);
+    const recs = Array.from({ length: rows - 1 }, (_, r) => Object.fromEntries(head.map((h, c) => [h, cells[`${c},${r + 1}`] ?? ""])));
+    try {
+      await giveCsv(toCsv(recs, head), t.name, how);
+    } catch (e) {
+      toast((e as Error).message, "bad");
+    }
+  };
+
+  // ---- a lane's far end: the server's word on a fed table
+  const flowsTick = useSyncExternalStore(
+    (fn) => {
+      const doc = activeBoard()?.doc;
+      if (!doc) return () => {};
+      const m = boardMaps(doc).flows;
+      m.observe(fn);
+      return () => m.unobserve(fn);
+    },
+    () => {
+      const doc = activeBoard()?.doc;
+      return doc ? JSON.stringify(boardMaps(doc).flows.toJSON()) : "";
+    },
+  );
+  const work = useCallback(
+    (lane: NeuronLane) => {
+      const l = getState().links[lane.id];
+      return l ? flowWork(l, lane.value, flowsTick) : undefined;
+    },
+    [flowsTick],
+  );
+
+  // ---- its console: the place's timeline, read every few seconds
+  const [events, setEvents] = useState<{ state: "loading" | "ok" | "error"; lines: ConsoleLine[]; why?: string }>({ state: "loading", lines: [] });
+  const cardId = subject.kind === "card" ? subject.id : null;
+  useEffect(() => {
+    if (!board) return;
+    let live = true;
+    const read = async () => {
+      try {
+        const s = await api<TimelineSlice>(`/api/boards/${encodeURIComponent(board)}/timeline?from=${Date.now() - CONSOLE_BACK_MS}&limit=400${sectionId ? `&section=${encodeURIComponent(sectionId.id)}` : ""}`);
+        if (!live) return;
+        const lines = s.events
+          .filter((e) => !cardId || e.object === cardId)
+          .slice(-120)
+          .map((e): ConsoleLine => ({ id: e.id, at: e.at, who: e.actor.name, by: e.actor.kind, text: e.text, bad: e.data?.ok === false }));
+        setEvents({ state: "ok", lines });
+      } catch (e) {
+        if (live) setEvents((was) => ({ state: "error", lines: was.lines, why: (e as Error).message }));
+      }
+    };
+    void read();
+    const t = setInterval(() => document.visibilityState === "visible" && void read(), CONSOLE_MS);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [board, sectionId?.id, cardId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // newest last, and in view
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = root.current?.querySelector(".neuron-console-lines");
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [events.lines.length]);
+
+  // ---- its picture: a page card's kept picture (the subject's, or the one filling the section)
+  const pageCard = useMemo(() => {
+    const sys = model.systems.filter((s) => s.how === "page");
+    if (subject.kind === "card") return sys[0]?.card.id;
+    if (subject.kind === "section" && snap.sections[subject.id]?.host) return sys.find((s) => s.card.id === snap.sections[subject.id]?.host)?.card.id;
+    return undefined;
+  }, [model.systems, subject, snap.sections]);
+  const seenAt = pageCard ? (getState().panels[pageCard]?.seenAt ?? 0) : 0;
+  const picture = useFileSrc(pageCard && seenAt ? `/api/boards/${encodeURIComponent(board)}/pages/${encodeURIComponent(pageCard)}/picture?at=${seenAt}` : null, true);
+
+  const f = floorInsets(ui);
+  const origin = SERVER || (typeof window !== "undefined" ? window.location.origin : "");
+  return (
+    <div ref={root} style={{ display: "contents" }}>
+      <NeuronFrame
+        style={{ left: f.left, right: f.right }}
+        model={model}
+        crumbs={crumbs}
+        council={
+          <CouncilView
+            inline
+            title={title}
+            kind={scope.kind}
+            seats={seats}
+            ghost={ghost}
+            canAsk={canWrite}
+            answers={answers}
+            onSay={(text, to, all) => sayToCouncil(scope, text, to, all, sec)}
+            onAdd={() => setUi({ agents: true, agentsTab: "add" })}
+            onAbout={(s) => {
+              peekAt(null);
+              selectSeat(s.id, true);
+              setUi({ agentInfo: true });
+            }}
+            onPanel={() => setUi(ui.agents && ui.agentsTab === "council" ? { agents: false } : { agents: true, agentsTab: "council" })}
+            panelOpen={ui.agents && ui.agentsTab === "council"}
+          />
+        }
+        portrait={picture ? <img src={picture} alt={`${model.title}, as last seen`} draggable={false} /> : undefined}
+        outlets={outlets}
+        work={work}
+        console={events}
+        mcp={canWrite && origin && board ? { all: mcpAddress(origin, board), code: mcpAddress(origin, board, "code") } : null}
+        canWrite={canWrite}
+        busy={busy}
+        onClose={closeNeuron}
+        onSubject={openNeuron}
+        onGo={go}
+        onPull={pull}
+        onCsv={csv}
+        onRefresh={refresh}
+        onGoLive={(id) => {
+          allowPagesLive();
+          go(id);
+        }}
+        onTableCsv={tableCsv}
+        onCopy={(text, what) => void navigator.clipboard.writeText(text).then(() => toast(`${what} is on the clipboard`, "ok"))}
+        onTerminal={ui.role === "admin" ? () => ui.tool !== "terminal" && toggleTool("terminal") : undefined}
+      />
+    </div>
+  );
+}

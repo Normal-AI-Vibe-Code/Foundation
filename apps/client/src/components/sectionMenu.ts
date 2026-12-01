@@ -4,6 +4,7 @@
  * what Rune drew (GridViewport). One list, so the two can't drift.
  */
 
+import { openNeuron } from "../neuron/open";
 import { openCouncil } from "../lib/councilOpen";
 import { newCharacter } from "../lib/characterStudio";
 import { addCollection, addCharacterPipeline } from "../lib/collections";
@@ -143,6 +144,7 @@ export function sectionMenuItems(section: Section, pt: { x: number; y: number } 
       : isOpen
         ? [{ icon: "⤡", label: "Back up a level", action: () => levelUp() }]
         : [{ icon: "⤢", label: isGrid ? "Open its grid" : "Open as its own grid", action: () => (isGrid ? openLevel(section.id) : openAsGrid(section.id, host)) }]),
+    { icon: "⌬", label: "Neuron view: what flows in and out", action: () => openNeuron({ kind: "section", id: section.id }) },
     { icon: "←", label: "Insert section left", action: () => addSectionAdjacent(section.id, "left") },
     { icon: "→", label: "Insert section right", action: () => addSectionAdjacent(section.id, "right") },
     { icon: "↑", label: "Insert section above", action: () => addSectionAdjacent(section.id, "above") },

@@ -22,6 +22,7 @@ export * from "./timeline.ts";
 export * from "./avatars.ts";
 export * from "./localdev.ts";
 export * from "./flows.ts";
+export * from "./outlets.ts";
 
 // ---------- board document layout ----------
 
@@ -275,6 +276,8 @@ export interface Port {
   dir: "in" | "out";
   /** free-form type hint: "json", "bom", "cad", "image", "text", "number" */
   type?: string;
+  /** an out port made for one of its card's lists (outlets.ts): the list's id. The server fills it; absent on an ordinary port */
+  outlet?: string;
 }
 
 export interface PanelDoc extends ObjectBaseDoc {

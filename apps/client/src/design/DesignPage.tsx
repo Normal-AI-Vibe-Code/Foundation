@@ -190,6 +190,7 @@ import { KeysLine, MachineAskList, MachinePickerView, StartLine } from "../panel
 import { MachineTools } from "../panels/MachineTools";
 import { MachineHeadSpecimens } from "./MachineSpecimens";
 import { FlowSpecimens } from "./FlowSpecimens";
+import { NeuronDemo } from "./NeuronDemo";
 import { TwinSpecimens } from "./TwinSpecimens";
 import { AgentsMayLine, AgentUseLine, DesktopWell, ViewSwitch } from "../panels/MachineViewDesktop";
 import { IoLines } from "../panels/MachineViewIo";
@@ -706,6 +707,10 @@ function DesignSections() {
 
       <Section title="What flows along a wire" note="A port's card opens on the page's top layer, beside its pill, never under the next card: its name, type, a peek and a sample of the value (rows as a small table, a picture as a thumbnail, fields, text), and where it's wired. A wire with something on it carries a chip at a constant screen size: a peek, or what the card it feeds is doing, from real state only (the server's word on a fed table, a character stage's progress, a card running or failed); a spinner in the agent violet while it works. Pressing a wire opens its bar with the sample and Disconnect (⌫ too; ⌘Z puts it back). A table wired into shows its lens: where its rows come from, what passed, Rows where and Columns.">
         <FlowSpecimens />
+      </Section>
+
+      <Section title="Neuron view" note="A grid, a section or a card in the middle, with only what is true of the board now. Its council stands over it. What flows in comes from the left and what flows out leaves to the right: one lane per wire, tinted by the type of data on it, with packets moving only while its source holds a value, and the far card's real state in words. Under the lanes, what isn't wired yet: open ports, the systems its cards reach beyond Foundation, the lists those could give (each pulled into a table, or taken as CSV), a table's own rows as CSV, and the address other programs reach the grid at. A page that isn't live says so and offers Go live. Its console runs along the bottom: what happened here. Narrow, the subject comes first and the sides stack under it.">
+        <NeuronDemo />
       </Section>
 
       <Section title="FactoryForm's twin" note="FactoryForm's digital twin on a card (the factoryform-twin connector). Simulated run: the run FactoryForm plays, always marked Simulated (an outline, not a state colour), its state in words, the step, and a bar in the accent that glides between the stream's states; then station twins, open alerts and whether the twin page is current. CAD: the floor (glTF, DXF) and each station cell, a format tag and what it is. Not answering, or an older FactoryForm with no twin API, is said in the hatched well, with Start FactoryForm for an admin at the server's computer and who can start it for anyone else.">

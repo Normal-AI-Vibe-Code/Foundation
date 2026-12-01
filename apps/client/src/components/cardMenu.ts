@@ -14,6 +14,7 @@
  * A table's cells keep their own menu (rows, columns); this one is its header's and every other card's.
  */
 
+import { openNeuron } from "../neuron/open";
 import { isHostable, pageInBrowser } from "@foundation/protocol";
 import { toggleFullscreen } from "../lib/cardUse";
 import { openDetail } from "../lib/detail";
@@ -68,6 +69,7 @@ export function cardMenuItems(id: string, at?: { x: number; y: number }): MenuIt
   // someone, in ChatForm, about this card (chat/ping.ts): whom I pinged lately, who made it, who's here, who worked here
   items.push({ icon: "@", label: "Ping someone about this…", action: () => pingAboutCard(id, at?.x ?? window.innerWidth / 2 - 150, at?.y ?? 120) });
   items.push({ icon: "◎", label: "Frame it", action: () => requestSnap({ kind: "object", id }) });
+  items.push({ icon: "⌬", label: "Neuron view: what flows in and out", action: () => openNeuron({ kind: "card", id }) });
   items.push({ icon: "⤢", label: `Full screen  ${keys("mod+enter")}`, action: () => void toggleFullscreen(id) });
   if (!viewer && !hosted && !o.pinned && !("media" in o))
     items.push(o.folded ? { icon: "▢", label: "Restore", action: () => setObjectFolded(id, false) } : { icon: "▁", label: "Minimize", action: () => setObjectFolded(id, true) });

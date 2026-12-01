@@ -58,6 +58,10 @@ So the Form Industries grid's seeded wires (BomForm → FactoryForm, BomForm →
   - **The wire's bar**: the sample and Disconnect.
   - **The fed table's lens bar** (`components/TableFeed.tsx`).
 
+## A port per list (2026-11-30)
+
+A connector answers more than one list (BomForm: cert programs, undocumented critical parts, costs, submissions), and an app shown by the built-in browser has tables on its page. Each is an **outlet** (`packages/protocol/src/outlets.ts`, `apps/server/src/outlets.ts`): `card_outlets` lists them, and `pull_outlet` makes a port for one on the card (`Port.outlet` names the list), a table, and the wire between them. `feedConnectors` fills every wired out port of a connector, each with its own list (`connectorValue(state, port.outlet)`); the plain `out` port still carries the main one. A page's port is filled when it is pulled and on `refresh_outlets`, from the tables its live page shows to the person who has it open (`hostbrowser.ts` `readCardTables`). After that it is a flow like any other: the lens, the `flows` state, Disconnect and ⌘Z all apply. The neuron view (SPEC §0.27) is where a person sees and pulls them.
+
 ## Invariants this keeps
 
 - Reading a connector is reading company data the server already reads for the connector card. Nothing new leaves Foundation, nothing spends money, nothing third-party runs.
@@ -93,5 +97,4 @@ So the Form Industries grid's seeded wires (BomForm → FactoryForm, BomForm →
 
 - **A prompt as a lens.** "Pull out what matters from BomForm" in words would be a model call, and a model call spends money. So it has to run when a person presses it, never on every change, and its answer is written like the filter's. The filter lens is the deterministic half.
 - **Prompt → 3D character.** A note or text output wired into a character card's identity, with each paid stage still pressed by a person (`requirePerson` on the stage route). The chip already shows a character's stage generating with its progress.
-- **Connectors with more than one list.** BomForm also has critical parts and costs. A connector could offer a port per list, where today it offers its main one.
 - **Apps' inputs are still client-delivered.** A frame gets `foundation:input` only while someone has the board open. That's unchanged.

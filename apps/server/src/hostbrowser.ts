@@ -1541,6 +1541,118 @@ async function readPage(r: Run, tab: Tab) {
   };
 }
 
+// ---------------------------------------------------------------- the tables on a page card's live page (outlets.ts)
+
+/** a table read off a page: its heading if it has one, its columns, and its rows as cells' text */
+export interface PageTable {
+  title: string;
+  columns: string[];
+  rows: string[][];
+  /** how many rows the page says the table has, when it says (aria-rowcount): more than `rows` means it shows only some */
+  total?: number;
+}
+
+/**
+ * Runs in the page (an isolated world): every table the page shows (a <table>, or an ARIA table or grid), outermost
+ * only, with at least two columns and a row. Cells are their text, cut at 400 characters; at most `max` rows each.
+ * It reads; it presses nothing.
+ */
+const READ_TABLES = String.raw`(function (max) {
+  function text(el) {
+    return String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 400);
+  }
+  function shown(el) {
+    var r = el.getClientRects();
+    if (!r.length) return false;
+    var s = getComputedStyle(el);
+    return s.visibility !== "hidden" && s.display !== "none";
+  }
+  function titleOf(el) {
+    var c = el.querySelector("caption");
+    if (c && text(c)) return text(c);
+    var a = el.getAttribute("aria-label");
+    if (a) return a.trim().slice(0, 120);
+    var by = el.getAttribute("aria-labelledby");
+    var l = by && document.getElementById(by.split(" ")[0]);
+    if (l && text(l)) return text(l).slice(0, 120);
+    // the nearest heading before it
+    var hs = document.querySelectorAll("h1,h2,h3,h4,[role=heading]");
+    var best = "";
+    for (var i = 0; i < hs.length; i++) {
+      if (hs[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) { if (shown(hs[i]) && text(hs[i])) best = text(hs[i]).slice(0, 120); }
+      else break;
+    }
+    return best;
+  }
+  var out = [];
+  var seen = [];
+  var els = document.querySelectorAll("table,[role=table],[role=grid],[role=treegrid]");
+  for (var i = 0; i < els.length && out.length < 12; i++) {
+    var el = els[i];
+    if (!shown(el)) continue;
+    var inside = false;
+    for (var k = 0; k < seen.length; k++) if (seen[k].contains(el)) inside = true;
+    if (inside) continue;
+    var native = el.tagName === "TABLE";
+    var rowEls = native ? el.rows : el.querySelectorAll("[role=row]");
+    var head = null;
+    var rows = [];
+    for (var r = 0; r < rowEls.length && rows.length < max; r++) {
+      var row = rowEls[r];
+      if (!native && row.closest("[role=table],[role=grid],[role=treegrid]") !== el) continue;
+      var cellEls = native ? row.cells : row.querySelectorAll("[role=columnheader],[role=rowheader],[role=cell],[role=gridcell]");
+      if (!cellEls.length) continue;
+      var cells = [];
+      var heads = 0;
+      for (var c = 0; c < cellEls.length; c++) {
+        var ce = cellEls[c];
+        if (ce.tagName === "TH" || ce.getAttribute("role") === "columnheader") heads++;
+        cells.push(text(ce));
+      }
+      if (!head && (heads === cellEls.length || (native && row.parentElement && row.parentElement.tagName === "THEAD"))) { head = cells; continue; }
+      rows.push(cells);
+    }
+    var width = 0;
+    for (var w = 0; w < rows.length; w++) width = Math.max(width, rows[w].length);
+    if (head) width = Math.max(width, head.length);
+    if (width < 2 || !rows.length) continue;
+    var columns = [];
+    for (var j = 0; j < width; j++) columns.push(head && head[j] ? head[j] : "col" + (j + 1));
+    var total = Number(el.getAttribute("aria-rowcount"));
+    seen.push(el);
+    out.push({ title: titleOf(el), columns: columns, rows: rows, total: total > 0 ? total - (head ? 1 : 0) : undefined });
+  }
+  return { url: location.href, title: document.title, tables: out };
+})`;
+
+/**
+ * The tables on a page card's live page, for whoever may read that page: the admin who has it open (one of the
+ * sockets looking at this card is theirs), or an agent acting for the person who let agents use the browser. It
+ * starts nothing: with no browser, no such page open, or no leave, it answers a sentence saying what to do.
+ */
+export async function readCardTables(page: { board: string; card: string }, who: { userId: string; person: boolean }): Promise<{ url: string; title: string; tables: PageTable[] } | { why: string }> {
+  const r = run;
+  if (!r || r.over) return { why: "Its live page isn't open. Go live on the card first: the tables are read from the page as you see it." };
+  const tabs = [...r.tabs.values()].filter((t) => t.card?.board === page.board && t.card.card === page.card);
+  if (!tabs.length) return { why: "Its live page isn't open. Go live on the card first: the tables are read from the page as you see it." };
+  const socks = [...r.socks].filter((s) => s.page?.board === page.board && s.page.card === page.card);
+  if (who.person) {
+    if (!socks.some((s) => s.user.id === who.userId)) return { why: "The page is read for the person who has it open. Go live on the card yourself (an admin), then pull." };
+  } else if (!agentsMayBrowse() || r.agentsMay?.byId !== who.userId) return { why: NO_LEAVE };
+  // the tab its people are looking at (a tab the site opened from it counts), else the card's own
+  const looked = socks.map((s) => s.tab && r.tabs.get(s.tab)).find((t): t is Tab => Boolean(t && tabs.includes(t)));
+  const tab = looked ?? tabs.find((t) => t.home) ?? tabs[0];
+  const world = await r.cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: tab.frame, worldName: "foundation-tables" }, tab.session);
+  const v = await r.cdp.send<{ result: { value?: { url: string; title: string; tables: PageTable[] } }; exceptionDetails?: { text?: string } }>(
+    "Runtime.evaluate",
+    { expression: `${READ_TABLES}(${TABLE_MAX_ROWS})`, contextId: world.executionContextId, returnByValue: true },
+    tab.session,
+  );
+  if (!v.result?.value) return { why: `The page couldn't be read${v.exceptionDetails?.text ? ` (${v.exceptionDetails.text})` : ""}. It may still be loading: try again.` };
+  return v.result.value;
+}
+const TABLE_MAX_ROWS = 2000;
+
 // ---------------------------------------------------------------- for the tests, and a server stopping
 
 /** is the browser process running */

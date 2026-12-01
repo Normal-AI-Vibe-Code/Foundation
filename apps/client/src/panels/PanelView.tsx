@@ -10,6 +10,7 @@
  * once engaged (click), so panning the grid over them stays smooth.
  */
 
+import { openNeuron } from "../neuron/open";
 import { JobWhat, type JobShown } from "./JobWhat";
 import { PipelineBody } from "./PipelineView";
 import { CollectionBody } from "./CollectionView";
@@ -866,6 +867,9 @@ function ConnectorBody({ panel }: { panel: PanelMeta }) {
             Open ↗
           </button>
         )}
+        <button className="f-pill" onPointerDown={(e) => e.stopPropagation()} onClick={() => openNeuron({ kind: "card", id: panel.id })} data-tip="Its lists, each ready to pull into a table or take as CSV, and what is wired to it" data-connector-neuron>
+          What it gives
+        </button>
         {st && <span className="connector-checked">checked {checkedAgo(st.checkedAt)}</span>}
       </div>
     </div>

@@ -32,7 +32,9 @@ import { useFileSrc } from "../lib/fileSrc";
 import { keys } from "../lib/keys";
 import { modHeld, putInUse } from "../lib/cardUse";
 import { openExternal } from "../utils/media";
-import { updatePanel, type PanelMeta } from "../state/store";
+import { requestSnap, updatePanel, type PanelMeta } from "../state/store";
+import { openNeuron } from "../neuron/open";
+import "../neuron/neuron.css";
 import { useUi } from "../state/ui";
 import { activeBoard } from "../sync/board";
 
@@ -305,6 +307,43 @@ export function HostPage({ panel, near }: { panel: PanelMeta; near: boolean }) {
                 {panel.text && <div className="frame-poster-text">{panel.text}</div>}
               </div>
             )}
+            {/* the first thing to press (2026-11-30, Josh: "there should be some initial interaction"): in the middle of
+                the card, at any distance, not a pill in its corner that shows only up close */}
+            {(state === "closed" || (state === "idle" && (!allowed || !admin))) && (
+              <div className="host-page-first" data-host-page-first>
+                {!picture && <p className="host-page-first-title">{panel.name}</p>}
+                <p className="host-page-first-note">
+                  {admin
+                    ? `${seenAt ? "This is a picture of it" : "Nothing has been seen of it yet"}. Its live page runs in the browser on the server's computer, signed in as you are there.`
+                    : "Its live page runs in a browser on the server's computer, which an admin opens."}
+                </p>
+                <span className="host-page-first-presses">
+                  {admin && (
+                    <button
+                      type="button"
+                      className="f-pill is-accent"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => {
+                        goLive();
+                        if (!near) requestSnap({ kind: "object", id: panel.id });
+                      }}
+                      data-host-page-live
+                    >
+                      {state === "closed" ? "Go live again" : "Go live"}
+                    </button>
+                  )}
+                  <button type="button" className="f-pill" onPointerDown={(e) => e.stopPropagation()} onClick={() => openNeuron({ kind: "card", id: panel.id })} data-host-page-first-neuron>
+                    What flows in and out
+                  </button>
+                  {!admin && (
+                    <button type="button" className="f-pill" onPointerDown={(e) => e.stopPropagation()} onClick={() => void openExternal(url)}>
+                      Open in your browser ↗
+                    </button>
+                  )}
+                </span>
+                {b.why && <span className="host-page-note is-bad">{b.why}</span>}
+              </div>
+            )}
             <div className="host-page-foot">
               <span className="host-page-seen">
                 <b>{panel.name}</b>
@@ -312,25 +351,6 @@ export function HostPage({ panel, near }: { panel: PanelMeta; near: boolean }) {
               </span>
               {near && live && !painted && <span className="host-page-note">Opening the page…</span>}
               {near && state === "opening" && <span className="host-page-note">Starting the browser…</span>}
-              {near && admin && (state === "closed" || (!allowed && state === "idle")) && (
-                <button
-                  type="button"
-                  className="f-pill is-accent"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={goLive}
-                  data-tip="Run the live page in the browser on the server's computer. Pages you come near go live by themselves for the rest of this visit."
-                  data-host-page-live
-                >
-                  {state === "closed" ? "Go live again" : "Go live"}
-                </button>
-              )}
-              {near && state === "closed" && b.why && <span className="host-page-note is-bad">{b.why}</span>}
-              {near && state === "idle" && b.why && <span className="host-page-note is-bad">{b.why}</span>}
-              {near && !admin && (
-                <button type="button" className="f-pill" onPointerDown={(e) => e.stopPropagation()} onClick={() => void openExternal(url)} data-tip="The live page runs in a browser on the server's computer, which an admin opens. This opens it in yours.">
-                  Open in your browser ↗
-                </button>
-              )}
             </div>
           </div>
         )}

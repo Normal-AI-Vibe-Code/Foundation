@@ -4,6 +4,8 @@ import { CHAT_REMOTE } from "../chat/server";
 import { fetchFile } from "../lib/api";
 import { CouncilGlyph } from "../characters/CouncilGlyph";
 import { SectionCouncilChip } from "../characters/SectionCouncilChip";
+import { NeuronGlyph } from "../neuron/NeuronGlyph";
+import { openNeuron } from "../neuron/open";
 import { LocalSectionChip } from "../panels/LocalView";
 import { openCouncil, toggleCouncil } from "../lib/councilOpen";
 import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -483,6 +485,10 @@ export const SectionView = memo(function SectionView({
           <span className="section-rest">
             {localKey && <LocalSectionChip projectKey={localKey} />}
             <SectionCouncilChip sectionId={section.id} sectionName={section.name} />
+            <button type="button" className="sec-agents-chip sec-neuron-chip" data-tip={`Neuron view: what flows into and out of ${section.name}, and what it could give`} aria-label={`Neuron view of ${section.name}`} data-sec-neuron onClick={() => openNeuron({ kind: "section", id: section.id })}>
+              <NeuronGlyph size={13} />
+              In · out
+            </button>
             {(!host || childGrid) && (
               <button
                 type="button"
@@ -560,6 +566,7 @@ export const SectionView = memo(function SectionView({
           </div>
           <div className="sec-group sec-meta">
             <SectionClock sectionId={section.id} variant="tool" />
+            {tool("Neuron view: what flows in and out of it, and what it could give", <NeuronGlyph size={14} />, () => openNeuron({ kind: "section", id: section.id }), "sec-neuron")}
             {tool("Council: this section's agents. Talk to them, add more", <CouncilGlyph size={14} />, () => toggleCouncil({ kind: "section", id: section.id }), "sec-agent sec-council")}
             {canRemove && !isOpen && tool("Remove this section…", "✕", () => setConfirming(true), "sec-remove")}
           </div>
