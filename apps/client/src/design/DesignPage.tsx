@@ -709,7 +709,7 @@ function DesignSections() {
         <FlowSpecimens />
       </Section>
 
-      <Section title="Neuron view" note="A grid, a section or a card in the middle, with only what is true of the board now. Its council stands over it. What flows in comes from the left and what flows out leaves to the right: one lane per wire, tinted by the type of data on it, with packets moving only while its source holds a value, and the far card's real state in words. Under the lanes, what isn't wired yet: open ports, the systems its cards reach beyond Foundation, the lists those could give (each pulled into a table, or taken as CSV), a table's own rows as CSV, and the address other programs reach the grid at. A page that isn't live says so and offers Go live. Its console runs along the bottom: what happened here. Narrow, the subject comes first and the sides stack under it.">
+      <Section title="Neuron view" note="A stage. A grid, a section or a card is a column outlined down the middle: its council on top, the subject, its console at the foot. What feeds it floats in the field to its left, what it feeds or could feed in the field to its right, each a node with its tags and a look at what it carries. A thick road runs from each node to a port on the column's edge on the grid's own rules (square out, one long 45°, square in), tinted by the type of data; packets ride it only while its source holds a value, and a road that isn't wired yet is dots. Each road carries its label on its last straight run before the column. Pick a node up: it lifts, its road follows, and let go it glides on and settles inside its field. Under 1040 px the stage folds: the subject first, plain lists, no roads.">
         <NeuronDemo />
       </Section>
 

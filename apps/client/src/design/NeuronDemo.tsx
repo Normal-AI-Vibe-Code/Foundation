@@ -1,6 +1,6 @@
 /**
  * #/design: the neuron view (neuron/NeuronFrame.tsx) from a made-up section. No server, no board: every state a
- * side can be in is here. Wide: a section with wires in and out, a connector's lists ready to pull, a page whose
+ * side can be in is here. Wide: the stage (floating nodes, roads, the outlined column) for a section with wires in and out, a connector's lists ready to pull, a page whose
  * live page isn't open, a fed table, the address for other programs, and its console. Narrow: a card, stacked.
  */
 import type { Outlet } from "@foundation/protocol";
