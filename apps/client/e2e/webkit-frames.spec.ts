@@ -24,7 +24,9 @@ import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { CLIENT, person, settle, waitLive } from "./helpers";
 
-test.use({ browserName: "webkit" });
+const MAC_GPU = !!process.env.PERF_GPU && process.platform === "darwin";
+// on the Mac as the app draws: a real window at the Retina screen's 2× (headless at 1× held 60 where the window didn't)
+test.use({ browserName: "webkit", ...(MAC_GPU ? { headless: false, deviceScaleFactor: 2 } : {}) });
 
 const OUT = `../../docs/evidence/${process.env.PERF_OUT ?? `${new Date().toISOString().slice(0, 10)}_webkit-frames`}`;
 const MESHY = `http://127.0.0.1:${process.env.E2E_MESHY_PORT ?? "4445"}`;
@@ -39,14 +41,17 @@ type Result = { label: string; frames: number; fps: number; p50: number; p95: nu
 
 async function frames(page: Page, label: string, act: () => Promise<void>): Promise<Result> {
   await page.evaluate(() => {
-    const w = window as unknown as { __wf: number[]; __wfOn: boolean };
+    // each measure's loop has its own number: the last one's frame may still be pending when this starts, and it must
+    // stop rather than count into this one (it did: 120 and 179 fps from p50s of 17 ms, 2026-12-01)
+    const w = window as unknown as { __wf: number[]; __wfOn: number };
+    const me = (w.__wfOn = (w.__wfOn || 0) + 1);
     w.__wf = [];
-    w.__wfOn = true;
     let last = performance.now();
     const tick = (now: number) => {
+      if (w.__wfOn !== me) return;
       w.__wf.push(now - last);
       last = now;
-      if (w.__wfOn) requestAnimationFrame(tick);
+      requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
@@ -54,8 +59,8 @@ async function frames(page: Page, label: string, act: () => Promise<void>): Prom
   await act();
   const seconds = (Date.now() - t0) / 1000;
   const f = await page.evaluate(() => {
-    const w = window as unknown as { __wf: number[]; __wfOn: boolean };
-    w.__wfOn = false;
+    const w = window as unknown as { __wf: number[]; __wfOn: number };
+    w.__wfOn++;
     return w.__wf.slice(1);
   });
   const s = [...f].sort((a, b) => a - b);
@@ -125,7 +130,7 @@ test("WebKit holds 60 fps on a Character studio: at rest, panning, zooming, and 
   writeFileSync(`${OUT}/frames.json`, JSON.stringify({ browser: `${browser.browserType().name()} ${browser.version()}`, viewport: `${W}×${H}`, characters: CHARACTERS, pictures: PICTURES, results }, null, 2));
   for (const r of results) {
     expect(r.frames, `${r.label}: frames drawn`).toBeGreaterThan(20);
-    if (process.env.PERF_GPU && process.platform === "darwin") {
+    if (MAC_GPU) {
       expect(r.p95, `${r.label}: p95 frame`).toBeLessThanOrEqual(25);
       expect(r.longPct, `${r.label}: long frames (%)`).toBeLessThan(10);
     }
