@@ -1,13 +1,11 @@
-import { keys } from "../lib/keys";
 import { CHAT_MESSAGE_MIME, noteFromMessage, type DraggedMessage } from "../chat/chatDrop";
 import { CHAT_REMOTE } from "../chat/server";
 import { fetchFile } from "../lib/api";
-import { CouncilGlyph } from "../characters/CouncilGlyph";
 import { SectionCouncilChip } from "../characters/SectionCouncilChip";
 import { NeuronGlyph } from "../neuron/NeuronGlyph";
 import { openNeuron } from "../neuron/open";
 import { LocalSectionChip } from "../panels/LocalView";
-import { openCouncil, toggleCouncil } from "../lib/councilOpen";
+import { openCouncil } from "../lib/councilOpen";
 import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -16,16 +14,12 @@ import {
   SECTION_HEADER,
   Section,
   addNote,
-  startMachine,
-  startVm,
   addSectionAdjacent,
   getState,
   cellAtWorld,
   edgeAtWorld,
   moveSectionToEdge,
   type BoardEdge,
-  createMap,
-  createTable,
   effectivePos,
   gridSize,
   levelUp,
@@ -46,7 +40,6 @@ import {
   startSectionEase,
   setActiveSection,
   setSectionDragTarget,
-  setSectionHost,
   splitSection,
   useSection,
 } from "../state/store";
@@ -56,10 +49,9 @@ import { TableView } from "./TableView";
 const MapView = lazy(() => import("./MapView").then((m) => ({ default: m.MapView })));
 import { NoteView } from "./NoteView";
 import { MediaView } from "./MediaView";
-import { PANEL_GLYPH, PanelActions, PanelView } from "../panels/PanelView";
+import { PANEL_GLYPH, PanelView } from "../panels/PanelView";
 import { SlackMark } from "./SlackMark";
 import { SectionCrew } from "./SectionCrew";
-import { FullscreenButton } from "./Fullscreen";
 import { isHostable } from "@foundation/protocol";
 import { isPanel } from "../state/store";
 import { ingest, ingestDrop } from "../lib/ingest";
@@ -68,12 +60,13 @@ import { addChatPicker } from "../chat/gridChatPlace";
 import { SectionRewind } from "../panels/ReplayView";
 import { TimelinePast } from "../timeline/TimelinePast";
 import { SectionClock, SectionTimeline } from "../timeline/SectionTimeline";
-import { NoteRecorderHost, NoteTool } from "../notes/NoteRecorder";
-import { setUi, toast } from "../state/ui";
+import { NoteRecorderHost } from "../notes/NoteRecorder";
+import { toast } from "../state/ui";
 import { activeBoard } from "../sync/board";
 import { NOTE_PAGE_MIME, placeNote } from "../notes/noteSync";
 import { openContextMenu } from "./ContextMenu";
 import { sectionMenuItems } from "./sectionMenu";
+import { SectionTools } from "./SectionTools";
 import { cardMenuItems } from "./cardMenu";
 import { countRender } from "../state/renders";
 import { askGrid, gridOfSection, makeSectionAGrid, openAsGrid, putGridBack, staysBehind, useGridAsk } from "../lib/subgrid";
@@ -534,43 +527,17 @@ export const SectionView = memo(function SectionView({
         )}
 
         {/* the rest wait in the top-right corner until the pointer is on the section */}
+        {/* on a narrow section the ones it can spare fold into More (SectionTools.tsx) */}
         {!mini && (
-        <div className="section-tools" role="toolbar" aria-label={`${section.name} tools`}>
-          {/* the hosted app's own: repo, MCP, open */}
-          {host && (
-            <div className="sec-group">
-              <PanelActions panel={host} ask={false} />
-            </div>
-          )}
-          {/* add a primitive */}
-          <div className="sec-group">
-            {hostable && tool(`Let ${hostable.name} fill the section`, "◳", () => setSectionHost(section.id, hostable.id))}
-            {!host &&
-              tool("Open an app or link", "◳", () => {
-                setActiveSection(section.id);
-                setUi({ command: true });
-              }, "", keys("mod+L"))}
-            {tool("Add a table", "⊞", () => createTable(section.id))}
-            {tool("Add a map", "◍", () => createMap(section.id))}
-            {tool("Add a note", "¶", () => addNote(section.id))}
-            {/* a voice or video note (notes/): hidden from a viewer; it opens the recorder, not the microphone */}
-            <NoteTool sectionId={section.id} />
-            {tool("Upload an image or video", "⇪", () => fileRef.current?.click(), "", keys("mod+U"))}
-          </div>
-          {/* machines, and how the section's app is shown: as a card, or full screen (rightmost) */}
-          <div className="sec-group">
-            {tool("Start a machine here: Linux on Kiri or Docker", "▣", () => startMachine(section.id))}
-            {tool("Add a full operating system here: WildOS VM", <OsGlyph />, () => startVm(section.id))}
-            {host && tool(`Show ${host.name} as a card`, "◱", () => setSectionHost(section.id, null))}
-            {host && <FullscreenButton id={host.id} />}
-          </div>
-          <div className="sec-group sec-meta">
-            <SectionClock sectionId={section.id} variant="tool" />
-            {tool("Neuron view: what flows in and out of it, and what it could give", <NeuronGlyph size={14} />, () => openNeuron({ kind: "section", id: section.id }), "sec-neuron")}
-            {tool("Council: this section's agents. Talk to them, add more", <CouncilGlyph size={14} />, () => toggleCouncil({ kind: "section", id: section.id }), "sec-agent sec-council")}
-            {canRemove && !isOpen && tool("Remove this section…", "✕", () => setConfirming(true), "sec-remove")}
-          </div>
-        </div>
+          <SectionTools
+            section={section}
+            host={host}
+            hostable={hostable}
+            isOpen={isOpen}
+            canRemove={canRemove}
+            upload={() => fileRef.current?.click()}
+            onRemove={() => setConfirming(true)}
+          />
         )}
       </div>
 

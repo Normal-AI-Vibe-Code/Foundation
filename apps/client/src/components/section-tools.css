@@ -1,0 +1,220 @@
+/* A section's tools when the section is too narrow for them (SectionTools.tsx):
+   the spare ones fold into More, and More opens a sheet of tiles, each a picture
+   of what the tool makes and a sentence on it. DESIGN.md "Section header". */
+
+/* a hairline only between groups that hold something */
+.section-tools .sec-group + .sec-group {
+  border-left: none;
+}
+.section-tools .sec-group:not(:empty) ~ .sec-group:not(:empty) {
+  border-left: 1px solid var(--line);
+}
+/* while its sheet is open the bar stays, though the pointer is on the sheet */
+.section-tools.is-sheet {
+  opacity: 1;
+  translate: 0 0;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+.sec-tool.sec-more {
+  position: relative;
+  width: auto;
+  min-width: 26px;
+  padding: 0 5px 0 4px;
+  gap: 2px;
+}
+.sec-more-n {
+  font-size: var(--text-11);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
+}
+.sec-tool.sec-more.is-on {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--color-frost) 8%, transparent);
+}
+.sec-tool.sec-more.is-on .sec-more-n {
+  color: var(--ink-soft);
+}
+
+/* ---------- the sheet: on the screen, not scaled with the grid ---------- */
+
+.tool-sheet {
+  position: fixed;
+  z-index: 60;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3);
+  border-radius: var(--radius-pane);
+  border: 1px solid var(--line-strong);
+  background: var(--color-raise);
+  box-shadow: var(--shadow-pane);
+  color: var(--ink);
+  font-family: var(--font);
+  transform-origin: top right;
+  animation: tool-sheet-in var(--dur-pane) var(--ease-out-soft);
+}
+.tool-sheet.is-up {
+  transform-origin: bottom right;
+}
+@keyframes tool-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-sheet {
+    animation: none;
+  }
+}
+
+.tool-sheet-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 2px 6px var(--space-2);
+}
+.tool-sheet-eyebrow {
+  font-size: var(--text-11);
+  font-weight: 600;
+  letter-spacing: var(--track-eyebrow);
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-sheet-note {
+  font-size: var(--text-11);
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.tool-sheet-group + .tool-sheet-group {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.tool-sheet-label {
+  margin: 0;
+  padding: 2px 6px 6px;
+  font-size: var(--text-11);
+  font-weight: 600;
+  color: var(--ink-faint);
+}
+
+.tool-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 4px;
+}
+
+.tool-tile {
+  --tool-accent: var(--color-pulse);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--dur-press) var(--ease-out-soft);
+}
+.tool-tile.is-machines {
+  --tool-accent: var(--color-moss);
+}
+.tool-tile.is-see {
+  --tool-accent: var(--color-volt);
+}
+@media (hover: hover) {
+  .tool-tile:hover {
+    background: color-mix(in srgb, var(--color-frost) 6%, transparent);
+  }
+  .tool-tile:hover .tool-art {
+    border-color: var(--line-strong);
+  }
+}
+.tool-tile:focus-visible {
+  outline: 2px solid var(--select);
+  outline-offset: -1px;
+}
+.tool-tile:active {
+  transform: scale(0.98);
+}
+
+.tool-art {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 58px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--tool-accent) 7%, var(--color-panel));
+  transition: border-color var(--dur-quick) var(--ease-out-soft);
+}
+
+.tool-tile-words {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 2px;
+}
+.tool-tile-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-13);
+  font-weight: 600;
+  color: var(--ink);
+}
+.tool-tile-title kbd {
+  margin-left: auto;
+  font-family: var(--font);
+  font-size: var(--text-11);
+  font-weight: 500;
+  color: var(--ink-faint);
+  padding: 0 5px;
+  border-radius: var(--radius-paper);
+  border: 1px solid var(--line);
+}
+.tool-tile-desc {
+  font-size: var(--text-12);
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+/* its specimen on #/design: the same sheet, in the page's flow */
+.tool-sheet.is-static {
+  position: relative;
+  z-index: auto;
+  margin: 8px 0 0 auto;
+  max-width: 460px;
+  animation: none;
+}
+
+/* when every tool that can fold has, the name gives way last: it ellipsizes rather than run under the bar
+   (SectionTools measures its full width, so the tools fold first) */
+.section-header > .section-name {
+  flex: 0 1 auto;
+  min-width: 4ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.section-header > .section-coords,
+.section-header > .sec-layout,
+.section-header > .section-tools {
+  flex: none;
+}

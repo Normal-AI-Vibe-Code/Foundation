@@ -41,6 +41,8 @@ import { CouncilGlyph } from "../characters/CouncilGlyph";
 import { TrailSpecimen } from "../trail/TrailGrid";
 import type { TrailLane } from "../trail/model";
 import { FitGlyph, LayoutGlyph, OsGlyph } from "../components/SectionView";
+import { MoreGlyph, ToolSheetBody, sectionTools } from "../components/SectionTools";
+import type { Section } from "../state/store";
 import { ExpandGlyph } from "../components/Fullscreen";
 import { TOOLS } from "../shell/Tools";
 import { pipeCrossings, polyline, route, routeSides, sideToward, type Side } from "../shell/wireGeometry";
@@ -1081,6 +1083,40 @@ function DesignSections() {
               </div>
             </div>
             <div className="effect-label">A narrow section (under 760 wide): its shape folds into one button, pressed here</div>
+          </div>
+          <div className="oncall-cell">
+            <div className="section-card oncall-static oncall-section is-hover" style={{ width: 460, height: 64 }}>
+              <div className="section-header" style={{ height: 42 }}>
+                <span className="section-name">Notes</span>
+                <span className="section-coords">C1</span>
+                <div className="sec-layout">
+                  <span className="sec-tool sec-layout-more"><LayoutGlyph /></span>
+                </div>
+                <div className="section-tools is-sheet">
+                  <div className="sec-group">
+                    <span className="sec-tool">◳</span>
+                    <span className="sec-tool">⊞</span>
+                    <span className="sec-tool">¶</span>
+                    <span className="sec-tool">⇪</span>
+                  </div>
+                  <div className="sec-group">
+                    <span className="sec-tool sec-more is-on"><MoreGlyph /><span className="sec-more-n">5</span></span>
+                  </div>
+                  <div className="sec-group">
+                    <span className="sec-tool sec-agent"><CouncilGlyph size={14} /></span>
+                    <span className="sec-tool">✕</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="tool-sheet is-static" role="menu" aria-label="More tools for Notes">
+              <ToolSheetBody title="Notes" tools={DEMO_FOLDED} onPick={() => {}} />
+            </div>
+            <div className="effect-label">
+              The tools on the right, too narrow for all of them: the ones it can spare (lowest first: the OS VM, the machine, the neuron view, the map,
+              the voice note) fold into <b>⋯ 5</b>. Pressed, a sheet on the screen (not scaled with the grid) under it: each tool as a tile, a 76 × 58
+              picture of what it makes on its group's tint (add pulse, machines moss, see volt), its name and a sentence. Arrows move, Esc closes
+            </div>
           </div>
           <div className="oncall-cell">
             <div className="section-card oncall-static oncall-section" style={{ width: 420, height: 220 }}>
@@ -3489,3 +3525,6 @@ function TrailDemo() {
     </div>
   );
 }
+
+/** the sheet specimen: what a 460-wide section folds */
+const DEMO_FOLDED = sectionTools({ id: "demo", name: "Notes" } as Section, { host: null, hostable: null, viewer: false, upload() {} }).filter((t) => ["map", "voice", "machine", "os", "neuron"].includes(t.id));
