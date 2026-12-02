@@ -47,3 +47,21 @@ test("a server not started by the desktop app refuses the window's cookie writes
   assert.match(post(WINDOW) ?? "", /A page at http:\/\/localhost:31440 can't use your Foundation sign-in/);
   assert.equal(post(CLIENT), null, "the client's own page still can");
 });
+
+test("a server the app adopted (npm run dev) answers the window's bearer requests, and nothing riding the cookie", async () => {
+  const { desktopBearerAllowed } = await import("../src/origins.ts");
+  const req = (method: string, headers: Record<string, string>) => ({ method, headers }) as never;
+  // the preflight of an upload or a timeline read from the app's window: it will send its bearer
+  assert.equal(desktopBearerAllowed(WINDOW, req("OPTIONS", { "access-control-request-headers": "content-type, authorization" })), true);
+  assert.equal(desktopBearerAllowed("tauri://localhost", req("OPTIONS", { "access-control-request-headers": "Authorization" })), true);
+  // a preflight that won't carry a bearer rides the cookie: refused
+  assert.equal(desktopBearerAllowed(WINDOW, req("OPTIONS", { "access-control-request-headers": "content-type" })), false);
+  assert.equal(desktopBearerAllowed(WINDOW, req("OPTIONS", {})), false);
+  // the request itself: a bearer is that token's, never the cookie's
+  assert.equal(desktopBearerAllowed(WINDOW, req("POST", { authorization: "Bearer abc", cookie: "foundation_session=x" })), true);
+  assert.equal(desktopBearerAllowed(WINDOW, req("GET", { cookie: "foundation_session=x" })), false);
+  assert.equal(desktopBearerAllowed(WINDOW, req("GET", { authorization: "Basic abc", cookie: "foundation_session=x" })), false, "any other scheme falls back to the cookie");
+  // only the app's window
+  assert.equal(desktopBearerAllowed("http://localhost:5555", req("GET", { authorization: "Bearer abc" })), false);
+  assert.equal(desktopBearerAllowed("https://evil.example", req("OPTIONS", { "access-control-request-headers": "authorization" })), false);
+});

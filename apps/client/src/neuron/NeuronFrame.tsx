@@ -84,6 +84,8 @@ export interface NeuronFrameProps {
   /** a table inside the subject, as CSV */
   onTableCsv?: (table: string, how: "copy" | "download") => void;
   onCopy?: (text: string, what: string) => void;
+  /** make a key and put the command that adds this grid to Claude Code on the clipboard (code mode: one scripting tool) */
+  onConnect?: (codeMode: boolean) => void;
   onTerminal?: () => void;
   /** design page: in the page's flow, not over the window */
   inline?: boolean;
@@ -448,33 +450,57 @@ function nodesOf(p: NeuronFrameProps): NodeSpec[] {
     out.push({
       id: "mcp",
       side: "out",
-      cls: "is-maybe is-programs",
+      // not connected: the card is held back (see-through) until a person sets a client up
+      cls: "is-maybe is-programs is-off",
       tone: "var(--color-agent)",
       road: "maybe",
-      label: { type: "mcp", title: "other programs", says: "the grid's tools, over MCP" },
+      label: { type: "mcp", title: "other programs", says: "not connected yet" },
       body: (
         <>
           <span className="neuron-end">
             <i className="neuron-glyph" aria-hidden>
               ⌁
             </i>
-            <span className="neuron-end-name">Other programs</span>
+            <span className="neuron-end-name">Other programs, over MCP</span>
           </span>
-          <p className="neuron-note">{m.subject.kind === "grid" ? "Any MCP client reaches this grid's tools here, with a token from the agents panel." : "Any MCP client reaches the grid's tools here. It is the whole grid's address: a section or card has no narrower one yet."}</p>
-          <div className="neuron-address" data-neuron-mcp>
-            <Tag tone>mcp</Tag>
-            <code>{p.mcp.all}</code>
-            <button type="button" className="f-pill" onClick={() => p.onCopy?.(p.mcp!.all, "The MCP address")}>
-              Copy
-            </button>
-          </div>
-          <div className="neuron-address" data-neuron-code>
-            <Tag tone>code</Tag>
-            <code>{p.mcp.code}</code>
-            <button type="button" className="f-pill" onClick={() => p.onCopy?.(p.mcp!.code, "The code mode address")}>
-              Copy
-            </button>
-          </div>
+          <Tags>
+            <span className="neuron-state" data-neuron-mcp-state>
+              <i aria-hidden /> Not connected yet
+            </span>
+          </Tags>
+          <p className="neuron-note">
+            Let Claude Code, Cursor or any MCP client use {m.subject.kind === "grid" ? "this grid's" : "the whole grid's"} tools, as you.
+            {m.subject.kind !== "grid" && " A section or card has no narrower address yet."}
+          </p>
+          <ol className="neuron-steps">
+            <li>
+              <span>Copy the command. It makes you a key that lasts 7 days.</span>
+              {p.onConnect && (
+                <span className="neuron-presses">
+                  <button type="button" className="f-pill" onClick={() => p.onConnect!(false)} data-neuron-connect="tools" data-tip="A key, and the command that adds this grid to Claude Code, on the clipboard">
+                    Copy for Claude Code
+                  </button>
+                  <button type="button" className="f-pill" onClick={() => p.onConnect!(true)} data-neuron-connect="code" data-tip="The same, in code mode: one tool that runs a script against the grid's tools">
+                    Code mode
+                  </button>
+                </span>
+              )}
+            </li>
+            <li>
+              <span>Paste it in a terminal and start Claude Code. The grid's tools are there.</span>
+            </li>
+            <li>
+              <span>
+                Another client: give it this address, and the key as <code className="neuron-inline-code">Authorization: Bearer</code>.
+              </span>
+              <div className="neuron-address" data-neuron-mcp>
+                <code>{p.mcp.all}</code>
+                <button type="button" className="f-pill" onClick={() => p.onCopy?.(p.mcp!.all, "The MCP address")}>
+                  Copy
+                </button>
+              </div>
+            </li>
+          </ol>
         </>
       ),
     });
@@ -718,11 +744,14 @@ export function NeuronFrame(p: NeuronFrameProps) {
     d.last = { t: now, x: e.clientX, y: e.clientY };
     s.sx.set(d.x0 + dx);
     s.sy.set(d.y0 + dy);
+    // a held card leans into its motion, at most 2.5° (DESIGN §1.5)
+    nodeEls.current.get(d.id)?.style.setProperty("--lean", `${Math.max(-2.5, Math.min(2.5, d.v.x / 600)).toFixed(2)}deg`);
   };
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
     setHeld(null);
+    if (d) nodeEls.current.get(d.id)?.style.setProperty("--lean", "0deg");
     const s = d && sims.current.get(d.id);
     const f = d && s && geo.current?.fields[s.side];
     if (!d || !s || !f || !d.moved) return;

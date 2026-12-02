@@ -20,13 +20,15 @@ import { closeCouncil, placeOf, answersBySeat, useCouncilLines, selectSeat, type
 import { CouncilView, ghostsFor, peekAt, sayToCouncil, useCouncilSeats } from "../characters/Council";
 import { useRoster, type RosterCharacter } from "../characters/roster";
 import { allowPagesLive } from "../panels/HostPage";
+import { mcpCommand, mintAgentToken } from "../lib/claudeAgents";
 import { flowWork } from "../shell/flowWork";
 import { getState, requestSnap, setActiveObject, subscribe, type AnyObject } from "../state/store";
 import { floorInsets, setUi, toast, toggleTool, useUi } from "../state/ui";
 import { activeBoard } from "../sync/board";
 import { buildNeuron, mcpAddress, subjectKey, type NeuronLane, type NeuronObject, type NeuronSnapshot, type NeuronSubject } from "./model";
 import { NeuronFrame, type ConsoleLine, type NeuronCrumb, type OutletsState } from "./NeuronFrame";
-import { closeNeuron, openNeuron, useNeuronOpen } from "./open";
+import { closeNeuron, finishClose, openNeuron, useNeuronState } from "./open";
+import { useNeuronZoom } from "./zoom";
 
 const CONSOLE_MS = 6_000;
 const CONSOLE_BACK_MS = 24 * 3600_000;
@@ -67,13 +69,13 @@ async function giveCsv(csv: string, name: string, how: "copy" | "download") {
 }
 
 export function NeuronLayer() {
-  const subject = useNeuronOpen();
+  const open = useNeuronState();
   const ui = useUi();
-  if (!subject || ui.presenting) return null;
-  return <NeuronLive key={subjectKey(subject)} subject={subject} />;
+  if (!open || ui.presenting) return null;
+  return <NeuronLive key={subjectKey(open.subject)} subject={open.subject} from={open.from} leaving={open.leaving} />;
 }
 
-function NeuronLive({ subject }: { subject: NeuronSubject }) {
+function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: "grid" | "view"; leaving: boolean }) {
   const ui = useUi();
   const tick = useBoardTick();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -260,6 +262,8 @@ function NeuronLive({ subject }: { subject: NeuronSubject }) {
   }, [board, sectionId?.id, cardId]); // eslint-disable-line react-hooks/exhaustive-deps
   // newest last, and in view
   const root = useRef<HTMLDivElement>(null);
+  // it opens out of the grid and folds back into it (zoom.ts)
+  useNeuronZoom({ root, subject, from, leaving, done: finishClose });
   useEffect(() => {
     const el = root.current?.querySelector(".neuron-console-lines");
     if (el) el.scrollTop = el.scrollHeight;
@@ -322,6 +326,12 @@ function NeuronLive({ subject }: { subject: NeuronSubject }) {
         }}
         onTableCsv={tableCsv}
         onCopy={(text, what) => void navigator.clipboard.writeText(text).then(() => toast(`${what} is on the clipboard`, "ok"))}
+        onConnect={(codeMode) =>
+          void mintAgentToken()
+            .then(({ token, mcp }) => navigator.clipboard.writeText(mcpCommand(mcp, board, token, codeMode)))
+            .then(() => toast("The command is on the clipboard: paste it in a terminal, then start Claude Code", "ok"))
+            .catch((e) => toast(`Couldn't make the command: ${(e as Error).message}`, "bad"))
+        }
         onTerminal={ui.role === "admin" ? () => ui.tool !== "terminal" && toggleTool("terminal") : undefined}
       />
     </div>

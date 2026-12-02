@@ -91,6 +91,23 @@ export const isNetworkHost = (req: IncomingMessage) => networkNames.hosts.has(St
 export const originAllowedFor = (origin: string, req: IncomingMessage) =>
   originAllowed(origin) || (isNetworkHost(req) && (networkNames.origins.has(origin) || DESKTOP_PAGE_ORIGINS.includes(origin)));
 
+/**
+ * The desktop app adopts a server it finds already answering on :4410 (`npm run dev` started first;
+ * local_server.rs), and that server didn't start for it, so its window isn't on the list. The window
+ * signs in with a bearer it keeps itself, and a request with `Authorization: Bearer` is that token's
+ * and never the cookie's (auth.ts tokenFrom), so answering the window's bearer requests lends no other
+ * program on this computer anybody's sign-in. Uploads and the timeline (fetches) then work there as the
+ * socket already did. The preflight carries no header values, only that it will send `authorization`.
+ */
+export function desktopBearerAllowed(origin: string, req: IncomingMessage): boolean {
+  if (!DESKTOP_PAGE_ORIGINS.includes(origin)) return false;
+  if (String(req.method ?? "").toUpperCase() === "OPTIONS") {
+    const asked = String(req.headers["access-control-request-headers"] ?? "").toLowerCase();
+    return asked.split(",").some((h) => h.trim() === "authorization");
+  }
+  return String(req.headers.authorization ?? "").startsWith("Bearer ");
+}
+
 const defaultPort = (protocol: string) => (protocol === "https:" ? "443" : "80");
 
 function hostOf(url: string): { host: string; port: string } | null {

@@ -37,6 +37,7 @@ import { IS_MAC, keys } from "../lib/keys";
 import { renderNote } from "../notes/blocks";
 import { NoteBlocks } from "../notes/BlockUi";
 import { openExternal } from "../utils/media";
+import { useSlackSection } from "./SlackMark";
 
 // ---------- formatted text → markdown ----------
 
@@ -598,6 +599,26 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
   /** the card the toolbar is drawn into, under its foot (outside the body, which clips); none: in place, as before */
   const [card, setCard] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => setCard(el.current?.closest<HTMLElement>(".frame-card") ?? null), []);
+  /**
+   * A note Foundation keeps for a Slack channel (the Slack board: its section follows the channel) is read far more
+   * than written (2026-12-01, Josh: "Slack card should not show formatting until you roll over it"): its toolbar
+   * waits for the pointer on the card, even with the caret in it, and goes when the pointer leaves.
+   */
+  const slack = useSlackSection(note.sectionId);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!slack || !card) return;
+    const on = () => setOver(true);
+    const off = () => setOver(false);
+    card.addEventListener("pointerenter", on);
+    card.addEventListener("pointerleave", off);
+    setOver(card.matches(":hover"));
+    return () => {
+      card.removeEventListener("pointerenter", on);
+      card.removeEventListener("pointerleave", off);
+    };
+  }, [slack, card]);
+  const barShown = focused && canWrite && (!slack || over);
   /** where the caret was in the text, for a toolbar control that takes the focus (the style picker, the link field) */
   const range = useRef<Range | null>(null);
   const restore = () => {
@@ -792,7 +813,7 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
       {portalTo(
         card,
         <AnimatePresence>
-          {focused && canWrite && (
+          {barShown && (
             <motion.div
               key="bar"
               className={`rich-bar-slot${card ? " is-under" : ""}`}

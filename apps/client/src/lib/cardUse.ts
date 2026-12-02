@@ -21,6 +21,7 @@
 
 import { getUi, setUi } from "../state/ui";
 import { IS_MAC } from "./keys";
+import { closeImage, imageOpen, isViewable, openImage } from "../components/ImageView";
 
 /** the platform's modifier: ⌘ on a Mac (⌃-click is the right button there), Ctrl elsewhere */
 export const modHeld = (e: { ctrlKey: boolean; metaKey: boolean }) => (IS_MAC ? e.metaKey : e.ctrlKey);
@@ -59,6 +60,12 @@ export function fullscreenCard(): string | null {
 }
 
 export async function toggleFullscreen(id: string) {
+  // a picture or a video zooms in out of its card instead, and fills the window (components/ImageView.tsx)
+  if (isViewable(id)) {
+    if (imageOpen()) closeImage();
+    else openImage(id);
+    return;
+  }
   if (fullscreenCard() === id) {
     await document.exitFullscreen().catch(() => {});
     return;

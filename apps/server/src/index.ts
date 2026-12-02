@@ -81,7 +81,7 @@ import { addMachineStep, functionWiring, installExamples, readFunctions, runFunc
 import { addDesktop, setAgentsMay, stopDesktopInstall } from "./machinedesktop.ts";
 import { startMachineIo, tryOut } from "./machineio.ts";
 import { listPrefsOf, prefsOf, setPref } from "./prefs.ts";
-import { cookieOriginRefusal, hostRefusal, originAllowed, originAllowedFor } from "./origins.ts";
+import { cookieOriginRefusal, desktopBearerAllowed, hostRefusal, originAllowed, originAllowedFor } from "./origins.ts";
 import { attachNetwork, isLocalRequest, networkFront, networkRoutes, networkUpgradeRefusal, signInDoors } from "./network.ts";
 import { serveClient } from "./clientfiles.ts";
 import { whereaboutsFor } from "./whereabouts.ts";
@@ -1553,7 +1553,7 @@ const server = createServer(async (rawReq, res: ServerResponse) => {
   // exactly the client (FOUNDATION_CLIENT_URL), the desktop app's window (http://localhost:31440, tauri://localhost)
   // and FOUNDATION_CORS_ORIGINS. The app on a hosted server sends a bearer (Authorization), so preflights are kept 10 minutes
   const origin = req.headers.origin;
-  if (origin && originAllowedFor(origin, req)) {
+  if (origin && (originAllowedFor(origin, req) || desktopBearerAllowed(origin, req))) {
     res.setHeader("access-control-allow-origin", origin);
     res.setHeader("access-control-allow-credentials", "true");
     res.setHeader("access-control-allow-headers", "content-type, authorization, range, mcp-session-id, mcp-protocol-version");

@@ -130,13 +130,19 @@ test("1 · an image is picked up anywhere on it; full screen is top right; no �
   await ada.mouse.move(c2.x, c2.y, { steps: 4 });
   await settle(ada, 500);
   const btn = await mid(ada, `.obj-slot[data-obj-id="${PIC}"] .frame-corner .fs-open`);
+  // a picture zooms in out of its card and fills the window (components/ImageView.tsx); Back returns the grid as it was
+  const camBefore = await ada.locator(".world").evaluate((e) => (e as HTMLElement).style.transform);
   await click(ada, btn.x, btn.y);
-  await expect(ada.locator(".fs-bar")).toBeVisible();
+  await expect(ada.locator(`.image-view[data-image-view="${PIC}"]`)).toBeVisible();
   await settle(ada, 600);
+  const pic = (await ada.locator(".image-view-pic").boundingBox())!;
+  const vp = ada.viewportSize()!;
+  expect(Math.max(pic.width / (vp.width - 48), pic.height / (vp.height - 56 - 48)), "it fills the window").toBeGreaterThan(0.98);
   await ada.screenshot({ path: `${SHOTS}/02_image-full-screen-night.png` });
-  await ada.locator(".fs-bar button", { hasText: "Back to the grid" }).click();
-  await expect(ada.locator(".fs-bar")).toHaveCount(0);
+  await ada.locator("[data-image-back]").click();
+  await expect(ada.locator(".image-view")).toHaveCount(0);
   await settle(ada, 600);
+  expect(await ada.locator(".world").evaluate((e) => (e as HTMLElement).style.transform), "the grid's view is the one left").toBe(camBefore);
 });
 
 test("2 · Delete and the menu remove it; ⌘Z brings it back, ⇧⌘Z and Ctrl+Y take it again; a move is one step", async () => {

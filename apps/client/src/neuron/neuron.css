@@ -338,64 +338,120 @@
   cursor: grabbing;
   z-index: 5;
 }
+/* a slip of raised paper, as a card on the grid is: a hairline, the card radius, a lift with its top edge caught
+   by the light. No colour of its own: the type's tone is on its road and its label, never on the card */
 .neuron-node-body {
   display: grid;
   gap: var(--space-3);
   justify-items: start;
   min-width: 0;
   padding: var(--space-4);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-pane);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
   background: var(--color-raise);
-  box-shadow: var(--shadow-sheet);
+  box-shadow: var(--shadow-lift);
   animation: neuron-node-in 520ms var(--ease-settle) both;
-  animation-delay: calc(var(--i, 0) * 55ms + 60ms);
-  /* picked up it lifts; let go it sits back, on a spring's curve */
+  animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 60ms);
+  /* picked up it lifts and leans into its motion; let go it sits back, on a spring's curve */
+  rotate: var(--lean, 0deg);
   transition:
     scale var(--dur-quick) var(--ease-spring),
-    box-shadow var(--dur-quick) var(--ease-out-soft);
+    rotate var(--dur-lift) var(--ease-settle),
+    box-shadow var(--dur-quick) var(--ease-out-soft),
+    opacity var(--dur-quick) var(--ease-out-soft);
 }
-/* a stripe of its type's tone on the side its road leaves from */
-.neuron-field.is-in .neuron-node-body {
-  border-right: 3px solid var(--tone);
-}
-.neuron-field.is-out .neuron-node-body {
-  border-left: 3px solid var(--tone);
-}
+/* what it could give, not what it gives: the same paper, lying flatter */
 .neuron-node.is-maybe .neuron-node-body,
 .neuron-node.is-port .neuron-node-body,
 .neuron-node.is-system .neuron-node-body {
-  border-style: dashed;
-  background: var(--color-abyss);
-  box-shadow: none;
-}
-.neuron-field.is-in .neuron-node.is-system .neuron-node-body,
-.neuron-field.is-in .neuron-node.is-port .neuron-node-body {
-  border-right-style: solid;
-}
-.neuron-field.is-out .neuron-node.is-maybe .neuron-node-body,
-.neuron-field.is-out .neuron-node.is-port .neuron-node-body {
-  border-left-style: solid;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-sheet);
 }
 .neuron-node.is-pulled .neuron-node-body {
-  border-style: solid;
+  background: var(--color-raise);
+  box-shadow: var(--shadow-lift);
 }
 .neuron-node.is-hot .neuron-node-body {
-  border-color: color-mix(in srgb, var(--tone) 70%, var(--color-line-strong));
+  border-color: var(--color-line-strong);
+  box-shadow: var(--shadow-pane);
 }
 .neuron-node.is-held .neuron-node-body {
-  scale: 1.035;
+  scale: 1.025;
   box-shadow: var(--shadow-pane);
+}
+/* not switched on yet (the MCP card): see-through until a hand comes to it */
+.neuron-node.is-off .neuron-node-body {
+  opacity: 0.5;
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--color-line-strong);
+  box-shadow: none;
+}
+.neuron-node.is-off:is(.is-hot, :focus-within) .neuron-node-body {
+  opacity: 1;
 }
 @keyframes neuron-node-in {
   from {
     opacity: 0;
-    scale: 0.9;
+    scale: 0.94;
+    translate: 0 8px;
   }
-  to {
-    opacity: 1;
-    scale: 1;
-  }
+}
+.neuron-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-mist);
+  font: 500 var(--text-11) / 1.4 var(--font-sans);
+}
+.neuron-state > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--color-dim);
+}
+.neuron-steps {
+  display: grid;
+  gap: var(--space-3);
+  justify-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.neuron-steps > li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  color: var(--color-mist);
+  font-size: var(--text-12);
+  line-height: 1.4;
+  user-select: text;
+}
+.neuron-steps > li::before {
+  content: counter(step);
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--color-line-strong);
+  color: var(--color-frost);
+  font: 600 var(--text-11) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.neuron-steps > li > :not(:first-child) {
+  grid-column: 2;
+}
+.neuron-inline-code {
+  padding: 0 4px;
+  border-radius: var(--radius-paper);
+  background: var(--color-panel);
+  color: var(--color-frost);
+  font: 400 var(--text-11) / 1.4 var(--font-code);
 }
 .neuron-node .neuron-end {
   border: 0;
@@ -439,7 +495,7 @@
 }
 .neuron-tag.is-type {
   background: none;
-  border: 1px solid color-mix(in srgb, var(--tone, var(--color-line-strong)) 65%, transparent);
+  border: 1px solid var(--color-line-strong);
   color: var(--color-frost);
   font-family: var(--font-code);
 }
@@ -510,7 +566,6 @@
   gap: var(--space-3);
 }
 .neuron-address {
-  --tone: var(--color-agent);
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -556,7 +611,7 @@
   stroke-width: 18;
   stroke-dasharray: 1;
   animation: neuron-road-draw 760ms var(--ease-out-soft) both;
-  animation-delay: calc(var(--i, 0) * 55ms + 160ms);
+  animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 160ms);
   transition: stroke-width var(--dur-quick) var(--ease-spring);
 }
 .neuron-road.is-live .neuron-road-bed {
@@ -575,7 +630,7 @@
 .neuron-road.is-idle .neuron-road-core {
   stroke-dasharray: 1;
   animation: neuron-road-draw 760ms var(--ease-out-soft) both;
-  animation-delay: calc(var(--i, 0) * 55ms + 160ms);
+  animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 160ms);
 }
 .neuron-road.is-live .neuron-road-core {
   opacity: 0.9;
@@ -586,7 +641,7 @@
   stroke-width: 3.4;
   opacity: 0.7;
   animation: neuron-fade-in 600ms var(--ease-out-soft) both;
-  animation-delay: calc(var(--i, 0) * 55ms + 420ms);
+  animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 420ms);
 }
 /* packets: only while its source holds a value */
 .neuron-road-packets {
@@ -597,14 +652,14 @@
     neuron-fade-in 400ms var(--ease-out-soft) both,
     neuron-packets 2.8s linear infinite;
   animation-delay:
-    calc(var(--i, 0) * 55ms + 860ms),
+    calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 860ms),
     calc(var(--i, 0) * -410ms);
 }
 .neuron-road-port,
 .neuron-road-end {
   fill: var(--tone);
   animation: neuron-fade-in 400ms var(--ease-out-soft) both;
-  animation-delay: calc(var(--i, 0) * 55ms + 700ms);
+  animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 700ms);
 }
 .neuron-road.is-maybe .neuron-road-port,
 .neuron-road.is-maybe .neuron-road-end {
@@ -654,7 +709,7 @@
   /* above its road */
   translate: 0 calc(-100% - 12px);
   animation: neuron-fade-in 500ms var(--ease-out-soft) both;
-  animation-delay: calc(var(--i, 0) * 55ms + 620ms);
+  animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 620ms);
   transition: opacity var(--dur-quick) var(--ease-out-soft);
 }
 .neuron-label.is-in {
@@ -884,4 +939,20 @@
 }
 .host-page-first .host-page-note {
   font-size: 0.75em;
+}
+
+/* ---- out of the grid and back (zoom.ts): the subject's slip in flight, and the build waiting on it ---- */
+.neuron.is-zoom-in {
+  /* the nodes rise and the roads draw in once the subject has settled into the column */
+  --enter: 420ms;
+  animation: none;
+}
+.neuron-ghost {
+  /* a copy of the subject as it looks on the grid, moved and scaled whole */
+  position: fixed;
+  z-index: 63;
+  pointer-events: none;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+  overflow: visible;
 }

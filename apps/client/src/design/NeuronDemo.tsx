@@ -92,7 +92,7 @@ export function NeuronDemo() {
           outlets={OUTLETS}
           work={(l) => (l.id === "l4" ? { kind: "ok", text: "2 of 2 rows → Stations" } : l.id === "l1" ? { kind: "working", text: "FactoryForm is working…" } : undefined)}
           console={{ state: "ok", lines: LINES }}
-          mcp={MCP}
+          mcp={MCP} onConnect={none}
           canWrite
           busy="bom:costs"
           onClose={none}
@@ -131,7 +131,7 @@ export function NeuronDemo() {
         <div style={{ width: 400 }}>
           <div className="design-note">The grid, 400 px · its console can't be read</div>
           <div data-design-neuron="grid">
-            <NeuronFrame inline model={buildNeuron(SNAP, { kind: "grid" })} crumbs={[{ label: "Grid", subject: { kind: "grid" } }]} outlets={{ bom: { state: "loading", outlets: [] }, part: OUTLETS.part }} console={{ state: "error", lines: [], why: "Can't reach the Foundation server" }} mcp={MCP} canWrite onCopy={none} onGoLive={none} />
+            <NeuronFrame inline model={buildNeuron(SNAP, { kind: "grid" })} crumbs={[{ label: "Grid", subject: { kind: "grid" } }]} outlets={{ bom: { state: "loading", outlets: [] }, part: OUTLETS.part }} console={{ state: "error", lines: [], why: "Can't reach the Foundation server" }} mcp={MCP} onConnect={none} canWrite onCopy={none} onGoLive={none} />
           </div>
         </div>
       </div>

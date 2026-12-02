@@ -205,7 +205,14 @@ test("2 · a section's header opens it: council, a wire as a lane, open ports, C
   await expect.poll(() => ada.evaluate(() => navigator.clipboard.readText())).toBe('part,qty,vendor\r\nbolt M6,40,Fastco\r\n"bracket, bent",2,Bendit\r\nmotor 48V,6,Volta\r\n');
   // the address for other programs is this grid's
   await expect(view.locator("[data-neuron-mcp] code")).toHaveText(new RegExp(`/mcp\\?board=${board}$`));
-  await expect(view.locator("[data-neuron-code] code")).toHaveText(new RegExp(`/mcp\\?board=${board}&mode=code$`));
+  // how to connect, in steps, and held back (see-through) while nothing is connected
+  await expect(view.locator("[data-neuron-mcp-state]")).toHaveText(/Not connected yet/);
+  await expect(view.locator('[data-neuron-connect="tools"]')).toBeVisible();
+  await expect(view.locator('[data-neuron-connect="code"]')).toBeVisible();
+  await expect(view.locator(".neuron-steps > li")).toHaveCount(3);
+  expect(await view.locator('[data-neuron-node="mcp"] .neuron-node-body').evaluate((e) => Number(getComputedStyle(e).opacity))).toBeLessThan(0.7);
+  // the cards are paper, not colour: no stripe of a type's tone on any of them
+  expect(await view.locator(".neuron-node-body").evaluateAll((els) => els.filter((e) => parseFloat(getComputedStyle(e).borderLeftWidth) > 1 || parseFloat(getComputedStyle(e).borderRightWidth) > 1).length)).toBe(0);
   // the console: what happened in this section
   await expect(view.locator(".neuron-console-line").first()).toBeVisible();
   expect(await spills(ada, ".neuron:not(.is-inline)")).toEqual([]);
@@ -221,9 +228,11 @@ test("2 · a section's header opens it: council, a wire as a lane, open ports, C
   await view.locator(".neuron-crumb-btn", { hasText: "Supply" }).click();
   await expect(view).toHaveAttribute("data-neuron", "section");
 
-  // Esc puts it away, and the grid is as it was
+  // Esc puts it away: it folds back into the grid, and the grid is as it was (no copy left, no transform)
   await ada.keyboard.press("Escape");
   await expect(view).toHaveCount(0);
+  await expect(ada.locator(".neuron-ghost")).toHaveCount(0);
+  await expect.poll(() => ada.locator(".grid-viewport").evaluate((e) => [getComputedStyle(e).transform, getComputedStyle(e).opacity, e.getAnimations().length].join(" "))).toBe("none 1 0");
   await expect(ada.locator(`.section-card[data-section-id="${SEC}"]`)).toBeVisible();
 
   // the grid's: everything is inside it; what reaches it from outside, and how other programs reach it

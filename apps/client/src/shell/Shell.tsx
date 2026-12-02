@@ -1,4 +1,5 @@
 import { NeuronLayer } from "../neuron/NeuronView";
+import { ImageViewLayer } from "../components/ImageView";
 import { cardOf, fullscreenCard, installCardUse, modHeld } from "../lib/cardUse";
 /**
  * The Foundation shell: the whole app once you're signed in. The open place fills the paper edge
@@ -349,6 +350,8 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
       <Council />
       {/* the neuron view: a grid, section or card with what flows in and out of it (neuron/NeuronView.tsx) */}
       {onGrid && <NeuronLayer />}
+      {/* a picture or a video, full: it zooms in out of its card (components/ImageView.tsx) */}
+      {onGrid && <ImageViewLayer />}
       <ContextMenuView />
       <CommandBar />
       <Present />
