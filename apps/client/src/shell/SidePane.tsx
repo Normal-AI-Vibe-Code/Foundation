@@ -235,7 +235,7 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
                 <SideChats place={place} />
               </section>
             ) : ui.spacesView === "notes" ? (
-              <section className="pane-group" aria-label="Notes">
+              <section className="pane-group is-notes" aria-label="Notes">
                 <div className="pane-eyebrow">Pages</div>
                 {childrenOf(null, notes).map((b) => row(b, 0, true))}
                 {notes.length === 0 && (

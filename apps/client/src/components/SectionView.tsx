@@ -14,7 +14,6 @@ import {
   SECTION_HEADER,
   Section,
   addNote,
-  addSectionAdjacent,
   getState,
   cellAtWorld,
   edgeAtWorld,
@@ -56,6 +55,8 @@ import { isHostable } from "@foundation/protocol";
 import { isPanel } from "../state/store";
 import { ingest, ingestDrop } from "../lib/ingest";
 import { SectionEmpty } from "../panels/SectionEmpty";
+import { SectionStartPicker, addSectionAs, startAt, type AddSide } from "./SectionStartPicker";
+import { sectionStartKind, useSectionStartDefault, type SectionStart } from "../lib/sectionStart";
 import { addChatPicker } from "../chat/gridChatPlace";
 import { SectionRewind } from "../panels/ReplayView";
 import { TimelinePast } from "../timeline/TimelinePast";
@@ -797,7 +798,7 @@ function MiniGrid({
 /** a pinned card sits at its section body's own corner */
 const PIN_POS = { x: 0, y: 0 };
 
-const ADD_EDGES: Array<{ side: "right" | "below" | "left" | "above"; label: string }> = [
+const ADD_EDGES: Array<{ side: AddSide; label: string }> = [
   { side: "right", label: "Add a section to the right" },
   { side: "below", label: "Add a section below" },
   { side: "left", label: "Add a section to the left" },
@@ -810,46 +811,142 @@ const ADD_EDGES: Array<{ side: "right" | "below" | "left" | "above"; label: stri
  * the double-click window and a second click cancels it (the double-click then
  * zooms as it would on empty paper, GridViewport). The button answers the
  * press at once (it squeezes and rings), so the wait doesn't read as lag.
+ * The section starts as the person's default (lib/sectionStart.ts); a press
+ * dragged out of the + (or held) opens the picker of what it can start as.
  */
 export const ADD_DELAY_MS = 300;
+/** how far a press moves, or how long it's held, before it opens the picker */
+const PICK_DRAG_PX = 6;
+const PICK_HOLD_MS = 420;
 const addSpring = { type: "spring", stiffness: 500, damping: 22 } as const;
-function AddSectionButton({ sectionId, side, label }: { sectionId: string; side: "right" | "below" | "left" | "above"; label: string }) {
+function AddSectionButton({ sectionId, side, label }: { sectionId: string; side: AddSide; label: string }) {
   const pending = useRef<number | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const press = useRef<{ x: number; y: number; pointerId: number; hold: number } | null>(null);
+  const swallowClick = useRef(false);
   const [armed, setArmed] = useState(false);
+  const [picker, setPicker] = useState<{ held: boolean } | null>(null);
+  const [hover, setHover] = useState<SectionStart | null>(null);
+  const def = useSectionStartDefault();
   useEffect(() => () => {
     if (pending.current) window.clearTimeout(pending.current);
+    if (press.current) window.clearTimeout(press.current.hold);
   }, []);
+  const add = (start: SectionStart) => addSectionAs(sectionId, side, start);
+  const openPicker = () => {
+    const p = press.current;
+    if (!p) return;
+    window.clearTimeout(p.hold);
+    if (pending.current) window.clearTimeout(pending.current);
+    pending.current = null;
+    setArmed(false);
+    setPicker({ held: true });
+    try {
+      btn.current?.setPointerCapture(p.pointerId);
+    } catch {
+      /* synthetic */
+    }
+  };
+  const tip = `${label} · starts as ${sectionStartKind(def).title.toLowerCase()} · drag for more`;
   return (
-    <motion.button
-      className={`add-btn add-section-${side}${armed ? " is-armed" : ""}`}
-      whileHover={{ scale: 1.15 }}
-      whileTap={{ scale: 0.8 }}
-      transition={addSpring}
-      data-tip={label}
-      aria-label={label}
-      onClick={(e) => {
-        if (pending.current) window.clearTimeout(pending.current);
-        pending.current = null;
-        // the second click of a double-click: not an add
-        if (e.detail > 1) {
-          setArmed(false);
-          return;
-        }
-        // keyboard presses (detail 0) are deliberate: add at once
-        if (e.detail === 0) {
-          addSectionAdjacent(sectionId, side);
-          return;
-        }
-        setArmed(true);
-        pending.current = window.setTimeout(() => {
+    <>
+      <motion.button
+        ref={btn}
+        className={`add-btn add-section-${side}${armed ? " is-armed" : ""}${picker ? " is-picking" : ""}`}
+        whileHover={{ scale: 1.15 }}
+        whileTap={{ scale: 0.8 }}
+        transition={addSpring}
+        data-tip={picker ? undefined : tip}
+        aria-label={tip}
+        aria-haspopup="menu"
+        aria-expanded={!!picker}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          press.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, hold: window.setTimeout(openPicker, PICK_HOLD_MS) };
+        }}
+        onPointerMove={(e) => {
+          const p = press.current;
+          if (!p) return;
+          if (!picker) {
+            if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > PICK_DRAG_PX) openPicker();
+            return;
+          }
+          if (picker.held) setHover(startAt(e.clientX, e.clientY));
+        }}
+        onPointerUp={(e) => {
+          const p = press.current;
+          press.current = null;
+          if (p) window.clearTimeout(p.hold);
+          if (!picker?.held) return;
+          // the press that opened the picker: let go on a tile adds that; anywhere else leaves the picker open
+          swallowClick.current = true;
+          const at = startAt(e.clientX, e.clientY);
+          setHover(null);
+          if (at) {
+            setPicker(null);
+            add(at);
+          } else setPicker({ held: false });
+        }}
+        onPointerCancel={() => {
+          if (press.current) window.clearTimeout(press.current.hold);
+          press.current = null;
+          setHover(null);
+          if (picker) setPicker({ held: false });
+        }}
+        onClick={(e) => {
+          if (swallowClick.current) {
+            swallowClick.current = false;
+            return;
+          }
+          if (picker) {
+            setPicker(null);
+            return;
+          }
+          if (pending.current) window.clearTimeout(pending.current);
           pending.current = null;
-          setArmed(false);
-          addSectionAdjacent(sectionId, side);
-        }, ADD_DELAY_MS);
-      }}
-    >
-      +
-    </motion.button>
+          // the second click of a double-click: not an add
+          if (e.detail > 1) {
+            setArmed(false);
+            return;
+          }
+          // keyboard presses (detail 0) are deliberate: add at once
+          if (e.detail === 0) {
+            add(def);
+            return;
+          }
+          setArmed(true);
+          pending.current = window.setTimeout(() => {
+            pending.current = null;
+            setArmed(false);
+            add(def);
+          }, ADD_DELAY_MS);
+        }}
+        onContextMenu={(e) => {
+          // a right-click opens the picker too
+          e.preventDefault();
+          e.stopPropagation();
+          setPicker({ held: false });
+        }}
+      >
+        +
+      </motion.button>
+      {picker && (
+        <SectionStartPicker
+          anchor={btn}
+          side={side}
+          hover={picker.held ? hover : null}
+          onPick={(start) => {
+            setPicker(null);
+            add(start);
+          }}
+          onClose={(refocus) => {
+            setPicker(null);
+            setHover(null);
+            if (refocus) btn.current?.focus();
+          }}
+        />
+      )}
+    </>
   );
 }
 

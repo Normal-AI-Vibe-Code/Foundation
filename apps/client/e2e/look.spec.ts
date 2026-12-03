@@ -174,8 +174,10 @@ test("the day/night orb is right of you, at the foot's other end", async () => {
   await admin.locator(".pane-fold").click();
 });
 
-test("a section a person adds starts with a table pinned to it: on the section's paper, at its exact width, out of the flow", async () => {
+test("a section a person adds as a table has it pinned: on the section's paper, at its exact width, out of the flow", async () => {
   const id = await admin.evaluate(async () => (await (await fetch("/api/boards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Sheets", kind: "grid" }) })).json()).id as string);
+  // a new section starts empty unless the person made the table their default (section-start.spec.ts)
+  await admin.evaluate(() => localStorage.setItem("foundation-section-start", "table"));
   await admin.goto(`/?board=${id}#/board`);
   await waitLive(admin);
   await settle(admin, 800);

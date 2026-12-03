@@ -13,6 +13,7 @@
 import { useSyncExternalStore } from "react";
 import { isHostable, type HuddleState, type LinkDoc, type MediaDoc, type NoteSize, type PanelDoc, type TableFeed } from "@foundation/protocol";
 import { workbook } from "../engine/workbook";
+import { sectionStartDefault, type SectionStart } from "../lib/sectionStart";
 
 let idCounter = 0;
 export function uid(prefix: string): string {
@@ -1266,6 +1267,7 @@ export function splitSection(sectionId: string, dir: "h" | "v") {
 export function addSectionAdjacent(
   sectionId: string,
   dir: "right" | "below" | "left" | "above",
+  start: SectionStart = "empty",
 ) {
   const s = state.sections[sectionId];
   if (!s) return;
@@ -1313,7 +1315,7 @@ export function addSectionAdjacent(
     activeSectionId: fresh.id,
     snapRequest: { kind: "section", id: fresh.id, nonce: Math.random() },
   });
-  startWithSheet(fresh.id);
+  startSection(fresh.id, start);
   return fresh.id;
 }
 
@@ -1542,8 +1544,8 @@ export function moveSectionToEdge(id: string, edge: BoardEdge) {
   set({ grid, sections, activeSectionId: id });
 }
 
-/** create a fresh section in an uncovered grid cell */
-export function createSectionAt(c: number, r: number) {
+/** create a fresh section in an uncovered grid cell, started as the person's default (lib/sectionStart.ts) */
+export function createSectionAt(c: number, r: number, start: SectionStart = sectionStartDefault()) {
   if (sectionCovering(c, r)) return;
   sectionCount++;
   const fresh: Section = {
@@ -1559,7 +1561,7 @@ export function createSectionAt(c: number, r: number) {
     activeSectionId: fresh.id,
     snapRequest: { kind: "section", id: fresh.id, nonce: Math.random() },
   });
-  startWithSheet(fresh.id);
+  startSection(fresh.id, start);
 }
 
 /**
@@ -1572,6 +1574,17 @@ export function createSectionAt(c: number, r: number) {
 function startWithSheet(sectionId: string) {
   const t = createTable(sectionId, undefined, undefined, { quiet: true });
   setObjectPinned(t.id, true);
+}
+
+/**
+ * Start a fresh section as one of the primitives (lib/sectionStart.ts, 2026-12-02): empty (the default until the
+ * person picks another), the sheet above, a note or a map. "app" leaves it empty here: the + that made it opens
+ * the command bar (SectionView). The camera goes to the section either way.
+ */
+export function startSection(sectionId: string, start: SectionStart) {
+  if (start === "table") startWithSheet(sectionId);
+  else if (start === "note") addNote(sectionId, undefined, { focus: false });
+  else if (start === "map") createMap(sectionId);
   set({ activeSectionId: sectionId, focusLevel: "section", activeObjectId: null, snapRequest: { kind: "section", id: sectionId, nonce: Math.random() } });
 }
 
@@ -2396,6 +2409,7 @@ export function inputValue(panelId: string, portId: string): unknown {
 
 /** a new named section at the right of the active one (⌘K → New section) */
 export function appendSectionLocal(name: string) {
-  addSectionAdjacent(state.activeSectionId, "right");
+  const start = sectionStartDefault();
+  addSectionAdjacent(state.activeSectionId, "right", start === "app" ? "empty" : start);
   renameSection(state.activeSectionId, name);
 }

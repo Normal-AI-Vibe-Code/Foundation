@@ -25,7 +25,7 @@ import { OsGlyph } from "./SectionView";
 import "./section-tools.css";
 
 type Group = "add" | "machines" | "see";
-export type ToolArtKind = "app" | "fill" | "table" | "map" | "note" | "voice" | "upload" | "machine" | "os" | "card" | "neuron";
+export type ToolArtKind = "empty" | "app" | "fill" | "table" | "map" | "note" | "voice" | "upload" | "machine" | "os" | "card" | "neuron";
 
 export interface SecTool {
   id: string;
@@ -375,6 +375,13 @@ export function ToolArt({ kind }: { kind: ToolArtKind }) {
   const accent = "var(--tool-accent)";
   const inner = (() => {
     switch (kind) {
+      case "empty":
+        return (
+          <>
+            <rect x="8" y="8" width="48" height="33" rx="4" fill="none" stroke="var(--ink-faint)" strokeDasharray="3 3" />
+            <path d="M32 19v11M26.5 24.5h11" stroke={accent} strokeWidth="2" strokeLinecap="round" />
+          </>
+        );
       case "app":
       case "fill":
         return (

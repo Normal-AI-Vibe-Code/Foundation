@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { childrenOf, type BoardRow } from "../lib/grids";
 import { useUi } from "../state/ui";
 import { SpaceGlyph } from "../shell/SpaceGlyph";
+import { PageGlyph } from "../components/NoteView";
 import { openGridNote, useGridNotes, type GridNote } from "./gridNotes";
 import "./blocks.css";
 
@@ -19,6 +20,15 @@ export function GridNotesTree({ grids, current, live }: { grids: BoardRow[]; cur
   const all = useGridNotes(live);
   const [open, setOpen] = useState<Set<string>>(() => new Set(current ? [current] : []));
   const [shut, setShut] = useState<Set<string>>(() => new Set());
+  /** sections folded shut, by grid and path: they start open */
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  const foldSection = (key: string) =>
+    setFolded((s) => {
+      const n = new Set(s);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
 
   /** how many notes a grid holds, with the grids inside it */
   const counts = useMemo(() => {
@@ -61,7 +71,7 @@ export function GridNotesTree({ grids, current, live }: { grids: BoardRow[]; cur
         data-tip={n.ref ? `${n.name} · a page, on ${g.name} as a card · opens the page` : `${n.name} · on ${g.name}${n.sectionPath ? ` › ${n.sectionPath}` : ""}${n.preview ? ` · ${n.preview}` : ""}`}
       >
         <span className="pane-glyph" aria-hidden>
-          {n.ref ? "▤" : "¶"}
+          {n.ref ? "▤" : <PageGlyph />}
         </span>
         <span className="pane-label" title={n.name}>
           {n.name || "A note"}
@@ -101,16 +111,35 @@ export function GridNotesTree({ grids, current, live }: { grids: BoardRow[]; cur
         {on && (
           <>
             {childrenOf(g.id, grids).map((k) => gridNode(k, depth + 1))}
-            {bySection.map(([path, notes]) => (
-              <div key={path} className="grid-note-section" role="group" aria-label={path || g.name}>
-                {path && (
-                  <div className="grid-note-where" style={{ ["--depth" as string]: depth + 1 } as React.CSSProperties} title={`${g.name} › ${path}`}>
-                    {path}
-                  </div>
-                )}
-                {notes.map((n) => noteRow(g, n, depth + 1))}
-              </div>
-            ))}
+            {bySection.map(([path, notes]) => {
+              const key = `${g.id}|${path}`;
+              const sectionOpen = !path || !folded.has(key);
+              const name = path.split(" › ").pop() || path;
+              return (
+                <div key={path} className="grid-note-section" role="group" aria-label={path || g.name}>
+                  {path && (
+                    <div className="grid-note-where" style={{ ["--depth" as string]: depth + 1 } as React.CSSProperties}>
+                      <button
+                        type="button"
+                        className="grid-note-where-btn"
+                        aria-expanded={sectionOpen}
+                        aria-label={sectionOpen ? `Fold the notes in ${path}` : `Unfold the notes in ${path}`}
+                        data-tip={`${g.name} › ${path} · ${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
+                        onClick={() => foldSection(key)}
+                      >
+                        <span className={`grid-caret${sectionOpen ? " is-open" : ""}`} aria-hidden>
+                          ›
+                        </span>
+                        <span className="grid-note-where-name">{name}</span>
+                        <span className="grid-note-where-rule" aria-hidden />
+                        {!sectionOpen && <span className="pane-when">{notes.length}</span>}
+                      </button>
+                    </div>
+                  )}
+                  {sectionOpen && notes.map((n) => noteRow(g, n, path ? depth + 2 : depth + 1))}
+                </div>
+              );
+            })}
           </>
         )}
       </div>

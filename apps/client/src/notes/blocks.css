@@ -260,15 +260,55 @@
 .note-page-gone { padding: 6px 18px; border-bottom: 1px solid var(--line); font-size: var(--text-12); }
 
 /* the side menu's Notes: every grid's notes under the grid and the section they are in (notes/GridNotesTree.tsx) */
-.side-pane .grid-notes-eyebrow { margin-top: var(--space-4); }
-.side-pane .grid-note-where {
-  padding: 6px var(--space-3) 2px calc(var(--space-4) + var(--depth, 0) * 16px + 26px);
-  color: var(--color-dim);
-  font: 500 var(--text-11) / 1.3 var(--font-sans);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.side-pane .grid-notes-eyebrow { margin-top: var(--space-5); }
+/* Notes (Pages and On grids) sit a gutter in from the pane's edge, the fold caret in a column of its own
+   (2026-12-02, Josh: "a little more padding for pages and ongrids, and the expansion arrow") */
+.side-pane .pane-group.is-notes { --notes-inset: var(--space-3); }
+.side-pane .is-notes .pane-eyebrow { padding: 0 var(--space-4) 0 calc(var(--notes-inset) + var(--space-4)); }
+.side-pane .is-notes .pane-empty { padding-left: calc(var(--notes-inset) + var(--space-4)); padding-right: var(--space-5); }
+.side-pane .is-notes .space-row .space-open {
+  padding-left: calc(var(--notes-inset) + var(--space-5) + var(--depth, 0) * 16px);
+  padding-right: calc(var(--notes-inset) + var(--space-3));
 }
+.side-pane .is-notes .space-row > .grid-caret {
+  left: calc(var(--notes-inset) + var(--depth, 0) * 16px);
+  width: var(--space-5);
+}
+/* a section's name above its notes: a caret that folds them, the name, and a hairline out to the edge */
+.side-pane .grid-note-where { padding: var(--space-3) 0 var(--space-1); }
+.side-pane .grid-note-where-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 24px;
+  padding: 0 calc(var(--notes-inset, 0px) + var(--space-4)) 0 calc(var(--notes-inset, 0px) + var(--depth, 0) * 16px);
+  border: 0;
+  background: transparent;
+  color: var(--color-dim);
+  font: 600 var(--text-11) / 1 var(--font-sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+  cursor: pointer;
+}
+.side-pane .grid-note-where-btn .grid-caret {
+  position: static;
+  width: var(--space-5);
+  height: 24px;
+  margin: 0 calc(var(--space-2) * -1) 0 0;
+  line-height: 24px;
+  font-size: var(--text-13);
+  text-transform: none;
+}
+.side-pane .grid-note-where-name { flex: none; max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.side-pane .grid-note-where-rule { flex: 1; min-width: var(--space-4); height: 1px; background: var(--color-line); }
+@media (hover: hover) {
+  .side-pane .grid-note-where-btn:hover { color: var(--color-frost); }
+  .side-pane .grid-note-where-btn:hover .grid-note-where-rule { background: var(--color-line-strong); }
+}
+.side-pane .grid-note-where-btn:focus-visible { outline: 2px solid var(--color-pulse); outline-offset: -2px; border-radius: var(--radius-paper); }
+.side-pane .grid-note-row .pane-glyph { display: inline-flex; justify-content: center; }
 .side-pane .grid-note-row .pane-row { font-weight: 400; color: var(--color-mist); }
 .side-pane .grid-note-row .pane-row.is-current { color: var(--color-frost); }
 /* a grid note open full size: its path starts with its grid */

@@ -42,6 +42,7 @@ import { TrailSpecimen } from "../trail/TrailGrid";
 import type { TrailLane } from "../trail/model";
 import { FitGlyph, LayoutGlyph, OsGlyph } from "../components/SectionView";
 import { MoreGlyph, ToolSheetBody, sectionTools } from "../components/SectionTools";
+import { SectionStartBody } from "../components/SectionStartPicker";
 import type { Section } from "../state/store";
 import { ExpandGlyph } from "../components/Fullscreen";
 import { TOOLS } from "../shell/Tools";
@@ -1116,6 +1117,15 @@ function DesignSections() {
               The tools on the right, too narrow for all of them: the ones it can spare (lowest first: the OS VM, the machine, the neuron view, the map,
               the voice note) fold into <b>⋯ 5</b>. Pressed, a sheet on the screen (not scaled with the grid) under it: each tool as a tile, a 76 × 58
               picture of what it makes on its group's tint (add pulse, machines moss, see volt), its name and a sentence. Arrows move, Esc closes
+            </div>
+          </div>
+          <div className="oncall-cell">
+            <div className="tool-sheet section-start-sheet is-static" role="menu" aria-label="Start the new section as">
+              <SectionStartBody hover="note" onPick={() => {}} />
+            </div>
+            <div className="effect-label">
+              What a new section starts as: a press on a section's + adds one as your default (empty until you choose); a press dragged out of the +
+              (held, or right-clicked) opens these tiles beside it. Over one, its sentence below; let go on one to add it; ★ makes it the default
             </div>
           </div>
           <div className="oncall-cell">

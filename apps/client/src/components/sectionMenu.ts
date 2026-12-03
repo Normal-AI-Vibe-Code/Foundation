@@ -12,6 +12,8 @@ import { api } from "../lib/api";
 import { activeBoard } from "../sync/board";
 import { getUi, toast } from "../state/ui";
 import { openNoteRecorder } from "../notes/open";
+import { addSectionAs } from "./SectionStartPicker";
+import { sectionStartDefault } from "../lib/sectionStart";
 import {
   CONTENT_PAD,
   SECTION_HEADER,
@@ -21,7 +23,6 @@ import {
   addPanel,
   startMachine,
   startVm,
-  addSectionAdjacent,
   createMap,
   createTable,
   getState,
@@ -145,10 +146,10 @@ export function sectionMenuItems(section: Section, pt: { x: number; y: number } 
         ? [{ icon: "⤡", label: "Back up a level", action: () => levelUp() }]
         : [{ icon: "⤢", label: isGrid ? "Open its grid" : "Open as its own grid", action: () => (isGrid ? openLevel(section.id) : openAsGrid(section.id, host)) }]),
     { icon: "⌬", label: "Neuron view: what flows in and out", action: () => openNeuron({ kind: "section", id: section.id }) },
-    { icon: "←", label: "Insert section left", action: () => addSectionAdjacent(section.id, "left") },
-    { icon: "→", label: "Insert section right", action: () => addSectionAdjacent(section.id, "right") },
-    { icon: "↑", label: "Insert section above", action: () => addSectionAdjacent(section.id, "above") },
-    { icon: "↓", label: "Insert section below", action: () => addSectionAdjacent(section.id, "below") },
+    { icon: "←", label: "Insert section left", action: () => addSectionAs(section.id, "left", sectionStartDefault()) },
+    { icon: "→", label: "Insert section right", action: () => addSectionAs(section.id, "right", sectionStartDefault()) },
+    { icon: "↑", label: "Insert section above", action: () => addSectionAs(section.id, "above", sectionStartDefault()) },
+    { icon: "↓", label: "Insert section below", action: () => addSectionAs(section.id, "below", sectionStartDefault()) },
     { icon: "◫", label: "Split column", action: () => splitSection(section.id, "h") },
     { icon: "⬓", label: "Split row", action: () => splitSection(section.id, "v") },
     ...(host

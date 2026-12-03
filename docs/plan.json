@@ -2791,6 +2791,15 @@
       "status": "review",
       "body": "Josh, 2026-11-24. Every note is written as formatted text with the toolbar and kept as markdown; the card's bar has Markdown (turns the card to its markdown and back) and Background (takes the paper away); the toolbar has the text size (five steps, the whole note's). The section menu has one Note. Existing notes of both kinds open as this note with nothing rewritten, and a note is not rewritten by a click. add_note takes text_size and background. Checked in two browsers (e2e/section-agents.spec.ts and four more), day and night on #/design; evidence in docs/evidence/2026-11-24_one-note. A person checks: write in a note, set it large, take its background away and turn it to markdown, in the desktop app; and an old markdown note of your own still reads as you wrote it. Not done: Rune still opens a plain note as markdown in its own field (SPEC 7).",
       "issue": 243
+    },
+    {
+      "id": "section-start-picker",
+      "title": "A new section starts empty; drag out of + to pick what it starts as and make it the default. Notes side menu: gutter, foldable section headers, note icon",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-12-02: \"When I add a section it shouldn't default to a table as the primitive, or if I click and drag I should be able to go through a UI of primitives I can make the default, with roll over text\", and the left panel's Notes: more padding for Pages and On grids and the expansion arrow, better delineation and an expansion arrow for the section title above the notes, a notes icon instead of ¶. Built: lib/sectionStart.ts (empty, table, note, map, app or link; the default per computer, empty until chosen); components/SectionStartPicker.tsx (a press dragged 6 px out of a +, held 420 ms or right-clicked: five illustrated tiles, a strip that says what the tile under the pointer makes, ★ to make it the default; let go on a tile adds that). notes/GridNotesTree.tsx: section names fold with their own caret and a hairline, the note-page glyph, an 8 px gutter. Checked: e2e/section-start.spec.ts (2) in a real browser, day and night evidence in docs/evidence/2026-12-02_section-start/; client typecheck and unit tests. A person checks: the feel of the drag on the desktop app; not checked under Rune."
     }
   ]
 }
