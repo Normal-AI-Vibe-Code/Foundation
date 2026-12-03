@@ -97,6 +97,17 @@ export const config = {
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean),
   },
+  /**
+   * Gitea servers whose repositories an app card may name (the neuron view's source, gitsource.ts): hosts or
+   * origins, comma-separated. Unset: none, so a card's address never makes the server fetch an arbitrary host.
+   */
+  gitea: {
+    hosts: env("FOUNDATION_GITEA_HOSTS")
+      .split(",")
+      .map((s) => s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, ""))
+      .filter(Boolean),
+    token: env("GITEA_TOKEN"),
+  },
   /** live company apps (connectors) */
   connectors: {
     factoryform: env("FACTORYFORM_URL", "http://127.0.0.1:3001"),

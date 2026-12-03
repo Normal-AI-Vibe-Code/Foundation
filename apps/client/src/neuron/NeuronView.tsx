@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { boardMaps, tableCellsOf, toCsv, type FlowRecord, type Outlet, type TimelineSlice } from "@foundation/protocol";
+import { boardMaps, tableCellsOf, toCsv, type FlowRecord, type Outlet, type TimelineEvent, type TimelineSlice } from "@foundation/protocol";
 import { api, SERVER } from "../lib/api";
 import { useFileSrc } from "../lib/fileSrc";
 import { closeCouncil, placeOf, answersBySeat, useCouncilLines, selectSeat, type CouncilScope } from "../lib/councilOpen";
@@ -22,16 +22,19 @@ import { useRoster, type RosterCharacter } from "../characters/roster";
 import { allowPagesLive } from "../panels/HostPage";
 import { mcpCommand, mintAgentToken } from "../lib/claudeAgents";
 import { flowWork } from "../shell/flowWork";
-import { getState, requestSnap, setActiveObject, subscribe, type AnyObject } from "../state/store";
+import { getState, putLink, removeLink, requestSnap, setActiveObject, subscribe, type AnyObject } from "../state/store";
 import { floorInsets, setUi, toast, toggleTool, useUi } from "../state/ui";
 import { activeBoard } from "../sync/board";
-import { buildNeuron, mcpAddress, subjectKey, type NeuronLane, type NeuronObject, type NeuronSnapshot, type NeuronSubject } from "./model";
-import { NeuronFrame, type ConsoleLine, type NeuronCrumb, type OutletsState } from "./NeuronFrame";
+import { revertTo, wireHistory, type WireEntry, type WireStep } from "./history";
+import { buildNeuron, mcpAddress, sectionTree, subjectKey, type NeuronLane, type NeuronObject, type NeuronSnapshot, type NeuronSubject } from "./model";
+import { NeuronFrame, type ConsoleLine, type NeuronCrumb, type OutletsState, type SourceState, type SourceView } from "./NeuronFrame";
 import { closeNeuron, finishClose, openNeuron, useNeuronState } from "./open";
 import { useNeuronZoom } from "./zoom";
 
 const CONSOLE_MS = 6_000;
 const CONSOLE_BACK_MS = 24 * 3600_000;
+/** how far back the connections' history reads */
+const WIRES_BACK_MS = 90 * 24 * 3600_000;
 
 /** the board in this window as the model reads it */
 function snapshot(): NeuronSnapshot {
@@ -260,6 +263,87 @@ function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: 
       clearInterval(t);
     };
   }, [board, sectionId?.id, cardId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- its connections over time: the grid's wire events, read with the console, the ones touching it kept
+  const [wireEvents, setWireEvents] = useState<{ state: "loading" | "ok" | "error"; events: TimelineEvent[]; why?: string }>({ state: "loading", events: [] });
+  const consoleTick = events.lines.length ? events.lines[events.lines.length - 1].id : "";
+  const [wireTick, setWireTick] = useState(0);
+  useEffect(() => {
+    if (!board) return;
+    let live = true;
+    api<{ events: TimelineEvent[] }>(`/api/boards/${encodeURIComponent(board)}/timeline?kind=wire&from=${Date.now() - WIRES_BACK_MS}&limit=600`)
+      .then((s) => live && setWireEvents({ state: "ok", events: s.events }))
+      .catch((e) => live && setWireEvents((was) => ({ state: "error", events: was.events, why: (e as Error).message })));
+    return () => {
+      live = false;
+    };
+  }, [board, consoleTick, wireTick]);
+  const boardSync = activeBoard();
+  const undoTick = useSyncExternalStore(
+    (fn) => boardSync?.subscribe(fn) ?? (() => {}),
+    () => `${boardSync?.canUndoWire ? 1 : 0}${boardSync?.canRedoWire ? 1 : 0}`,
+  );
+  const inside = useMemo(() => {
+    if (subject.kind === "grid") return null;
+    const ids = new Set(model.cards.map((c) => c.id));
+    if (subject.kind === "section") for (const id of sectionTree(snap.sections, subject.id)) ids.add(id);
+    return ids;
+  }, [subject, model.cards, snap.sections]);
+  const history = useMemo(() => {
+    const names = (id: string) => snap.objects.find((o) => o.id === id)?.name ?? snap.sections[id]?.name;
+    const links = Object.fromEntries(snap.links.map((l) => [l.id, l]));
+    return wireHistory(wireEvents.events, links, inside, names);
+  }, [wireEvents.events, snap, inside]);
+  const later = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  useEffect(() => () => later.current.forEach(clearTimeout), []);
+  /** after a change to the wires, read the history again as the server keeps it (it keeps changes in bursts) */
+  const reread = () => {
+    later.current.forEach(clearTimeout);
+    later.current = [1200, 3500, 8000].map((ms) => setTimeout(() => setWireTick((n) => n + 1), ms));
+  };
+  const apply = (steps: WireStep[]) => {
+    activeBoard()?.gridStep();
+    for (const st of steps) {
+      if (st.kind === "remove") removeLink(st.id);
+      else putLink(st.link);
+    }
+    activeBoard()?.gridStep();
+    reread();
+  };
+  const revert = (e: WireEntry) => {
+    if (!e.undo) return;
+    apply([e.undo]);
+    toast(e.undo.kind === "remove" ? `Disconnected ${e.text}` : `Reconnected ${e.text}`, "ok");
+  };
+  const revertBack = (e: WireEntry) => {
+    const links = Object.fromEntries(Object.values(getState().links).map((l) => [l.id, l]));
+    const steps = revertTo(history, e.id, links);
+    if (!steps.length) return toast("The wires are already as they were then", "ok");
+    apply(steps);
+    toast(`${steps.length} wire${steps.length === 1 ? "" : "s"} put back as they were just after ${e.did === "connected" ? "connecting" : "disconnecting"} ${e.text}`, "ok");
+  };
+
+  // ---- where the code of each app in it lives: GitHub, Gitea, or a folder This computer's grid watches
+  const repoCards = useMemo(
+    () => (subject.kind === "grid" ? [] : snap.objects.filter((o) => o.kind === "panel" && (o as { repo?: string }).repo && model.cards.some((c) => c.id === o.id)).slice(0, 4)),
+    [snap.objects, model.cards, subject.kind],
+  );
+  const repoKey = repoCards.map((o) => `${o.id}=${(o as { repo?: string }).repo}`).join("|");
+  const [sources, setSources] = useState<Record<string, { state: "loading" | "ok"; source?: SourceView; why?: string }>>({});
+  useEffect(() => {
+    if (!board) return;
+    let live = true;
+    for (const o of repoCards) {
+      setSources((was) => ({ ...was, [o.id]: { state: "loading", source: was[o.id]?.source } }));
+      api<{ source?: SourceView; why?: string }>(`/api/boards/${encodeURIComponent(board)}/source?card=${encodeURIComponent(o.id)}`)
+        .then((r) => live && setSources((was) => ({ ...was, [o.id]: { state: "ok", source: r.source, why: r.why } })))
+        .catch((e) => live && setSources((was) => ({ ...was, [o.id]: { state: "ok", why: (e as Error).message } })));
+    }
+    return () => {
+      live = false;
+    };
+  }, [board, repoKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sourceList: SourceState[] = repoCards.map((o) => ({ card: o.id, name: o.name, state: sources[o.id]?.state ?? "loading", source: sources[o.id]?.source, why: sources[o.id]?.why }));
+
   // newest last, and in view
   const root = useRef<HTMLDivElement>(null);
   // it opens out of the grid and folds back into it (zoom.ts)
@@ -333,6 +417,16 @@ function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: 
             .catch((e) => toast(`Couldn't make the command: ${(e as Error).message}`, "bad"))
         }
         onTerminal={ui.role === "admin" ? () => ui.tool !== "terminal" && toggleTool("terminal") : undefined}
+        sources={sourceList}
+        history={{ state: wireEvents.state, entries: history, why: wireEvents.why, canUndo: undoTick[0] === "1", canRedo: undoTick[1] === "1" }}
+        onRevert={revert}
+        onRevertTo={revertBack}
+        onUndoWire={() => {
+          if (activeBoard()?.undoWire()) reread();
+        }}
+        onRedoWire={() => {
+          if (activeBoard()?.redoWire()) reread();
+        }}
       />
     </div>
   );

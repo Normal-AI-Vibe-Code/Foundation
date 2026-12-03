@@ -23,13 +23,15 @@
  */
 
 import "./neuron.css";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Outlet } from "@foundation/protocol";
 import { toneOf } from "../shell/ports";
 import { peek, ValueSample } from "../shell/flowPeek";
 import { Spring, type SpringConfig } from "../physics/spring";
 import type { NeuronEnd, NeuronLane, NeuronModel, NeuronSubject, NeuronSystem } from "./model";
+import type { WireEntry } from "./history";
 import { clampTo, fieldBottom, floatNodes, portYs, roadPoints, roundedPath, type P } from "./roads";
+import { vehicleOf, VEHICLE_SHAPES } from "./vehicles";
 
 export interface OutletsState {
   state: "loading" | "ok";
@@ -48,6 +50,31 @@ export interface ConsoleLine {
   by: "person" | "agent" | "system";
   text: string;
   bad?: boolean;
+}
+/** where an app's code lives (the server's gitsource.ts) */
+export interface SourceView {
+  kind: "github" | "gitea" | "local";
+  name: string;
+  url: string;
+  branch?: string;
+  ahead?: number;
+  dirty?: number;
+  commits: Array<{ sha: string; message: string; author?: string; at: number; url?: string }>;
+}
+export interface SourceState {
+  card: string;
+  /** the card's name */
+  name: string;
+  state: "loading" | "ok";
+  source?: SourceView;
+  why?: string;
+}
+export interface WireHistoryState {
+  state: "loading" | "ok" | "error";
+  entries: WireEntry[];
+  why?: string;
+  canUndo: boolean;
+  canRedo: boolean;
 }
 export interface NeuronCrumb {
   label: string;
@@ -87,6 +114,15 @@ export interface NeuronFrameProps {
   /** make a key and put the command that adds this grid to Claude Code on the clipboard (code mode: one scripting tool) */
   onConnect?: (codeMode: boolean) => void;
   onTerminal?: () => void;
+  /** where the code of each app in it lives: GitHub, Gitea, or a folder on this computer */
+  sources?: SourceState[];
+  /** the wires touching it, made and taken off, with what putting each back would take */
+  history?: WireHistoryState;
+  onRevert?: (entry: WireEntry) => void;
+  /** take back every change to its wires after this one */
+  onRevertTo?: (entry: WireEntry) => void;
+  onUndoWire?: () => void;
+  onRedoWire?: () => void;
   /** design page: in the page's flow, not over the window */
   inline?: boolean;
   /** where the floor leaves it room (the panes either side) */
@@ -134,18 +170,58 @@ const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 
 /** under this the stage folds into plain lists */
 const NARROW = 1040;
 /** kept clear beside the column: a road's straight lead, where its label rides */
-const RESERVE = 172;
-const LEAD = 150;
+const RESERVE = 190;
+const LEAD = 168;
 /** how far apart roads meet the column: room for a two-line label over each */
 const PITCH = 56;
 const FIELD_TOP = 44;
 const NODE_GAP = 18;
 /** where a road leaves a node: level with its title */
 const ATTACH = 21;
+/** the road's width (its bed), and how far a vehicle pulls off it to show what it carries */
+const ROAD_W = 12;
+const PULL = 22;
+/** a label rides this far from where the road meets the column */
+const TEXT_IN = 16;
 /** a node glides on after it's let go, on a spring a little loose so it settles rather than stops */
 const NODE_SPRING: SpringConfig = { stiffness: 210, damping: 24, mass: 1, restDelta: 0.05, restSpeed: 0.05 };
 
 type RoadKind = "live" | "idle" | "maybe";
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/**
+ * A road's words, fitted to its straight lead so they never climb its bends onto a neighbour's: the full words are
+ * set, measured once, and cut with an ellipsis where they'd run past `room`. The type keeps its own tone.
+ */
+function fitWords(tp: SVGTextPathElement, words: { type?: string; text: string }, room: number) {
+  const text = tp.parentNode as SVGTextElement | null;
+  const put = (type: string, rest: string) => {
+    tp.textContent = "";
+    if (type) {
+      const t = document.createElementNS(SVG_NS, "tspan");
+      t.setAttribute("class", "neuron-road-text-type");
+      t.textContent = type;
+      tp.appendChild(t);
+    }
+    tp.appendChild(document.createTextNode(rest));
+    // the measure leaves out letter-spacing (the caps' tracking): add it per character
+    const track = text ? parseFloat(getComputedStyle(text).letterSpacing) || 0 : 0;
+    return (text?.getComputedTextLength?.() ?? 0) + track * (type.length + rest.length);
+  };
+  const cutTo = (type: string, rest: string, w: number) => {
+    const all = type.length + rest.length;
+    const n = Math.floor((all * room) / w) - 1 - type.length;
+    return n >= 3 ? put(type, `${rest.slice(0, n).trimEnd()}…`) : Infinity;
+  };
+  const type = words.type && words.text ? `${words.type} · ` : "";
+  const w = put(type, words.text);
+  if (!w || w <= room) return;
+  // cut the words, keeping the type; where even that won't fit, the words alone; where nothing fits, nothing
+  if (type && cutTo(type, words.text, w) <= room) return;
+  const w2 = put("", words.text);
+  if (w2 <= room || cutTo("", words.text, w2) <= room) return;
+  put("", "");
+}
 interface NodeSpec {
   id: string;
   side: "in" | "out";
@@ -508,6 +584,129 @@ function nodesOf(p: NeuronFrameProps): NodeSpec[] {
   return out;
 }
 
+const SOURCE_WORD: Record<SourceView["kind"], string> = { github: "GitHub", gitea: "Gitea", local: "This computer" };
+const ago = (at: number) => {
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+};
+
+/** where the code of each app in it lives: its repository's branch and its last commits */
+function Sources({ list }: { list: SourceState[] }) {
+  return (
+    <section className="neuron-record neuron-source" aria-label="Where its code lives" data-neuron-source>
+      <header className="neuron-record-head">
+        <span className="f-eyebrow">Source</span>
+        <span className="neuron-record-what">where its code lives</span>
+      </header>
+      {list.map((s) => (
+        <div key={s.card} className="neuron-repo" data-neuron-repo={s.card} data-neuron-repo-kind={s.source?.kind ?? (s.state === "loading" ? "loading" : "none")}>
+          <div className="neuron-repo-head">
+            <span className={`neuron-repo-kind is-${s.source?.kind ?? "none"}`}>{s.source ? SOURCE_WORD[s.source.kind] : s.state === "loading" ? "…" : "—"}</span>
+            {s.source ? (
+              s.source.kind === "local" ? (
+                <span className="neuron-repo-name" title={s.source.url}>
+                  {s.source.name}
+                </span>
+              ) : (
+                <a className="neuron-repo-name" href={s.source.url} target="_blank" rel="noreferrer">
+                  {s.source.name}
+                </a>
+              )
+            ) : (
+              <span className="neuron-repo-name">{s.name}</span>
+            )}
+            {s.source?.branch && (
+              <span className="neuron-repo-branch" data-tip={s.source.kind === "local" ? "The branch checked out there" : "Its default branch"}>
+                ⎇ {s.source.branch}
+              </span>
+            )}
+            {!!s.source?.ahead && <span className="neuron-repo-flag">{s.source.ahead} not pushed</span>}
+            {!!s.source?.dirty && <span className="neuron-repo-flag">{s.source.dirty} changed</span>}
+          </div>
+          {s.state === "loading" && <p className="neuron-note">Reading its repository…</p>}
+          {s.why && <p className="neuron-note is-why">{s.why}</p>}
+          {s.source && s.source.commits.length > 0 && (
+            <ol className="neuron-commits" aria-label={`The last commits to ${s.source.name}`}>
+              {s.source.commits.slice(0, 5).map((c, i) => (
+                <li key={`${c.sha}${i}`} className="neuron-commit">
+                  <i className="neuron-commit-dot" aria-hidden />
+                  {c.url ? (
+                    <a className="neuron-commit-sha" href={c.url} target="_blank" rel="noreferrer">
+                      {c.sha}
+                    </a>
+                  ) : (
+                    <code className="neuron-commit-sha">{c.sha}</code>
+                  )}
+                  <span className="neuron-commit-msg">{c.message}</span>
+                  <span className="neuron-commit-when">{c.at ? ago(c.at) : ""}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** the wires touching it, made and taken off: each can be put back, and the putting back taken back */
+function History({ h, canWrite, onRevert, onRevertTo, onUndo, onRedo }: { h: WireHistoryState; canWrite: boolean; onRevert?: (e: WireEntry) => void; onRevertTo?: (e: WireEntry) => void; onUndo?: () => void; onRedo?: () => void }) {
+  const list = h.entries.slice(-12).reverse();
+  return (
+    <section className="neuron-record neuron-history" aria-label="Its connections, over time" data-neuron-history>
+      <header className="neuron-record-head">
+        <span className="f-eyebrow">Connections</span>
+        <span className="neuron-record-what">made and taken off</span>
+        {canWrite && (
+          <span className="neuron-history-steps">
+            <button type="button" className="top-btn" disabled={!h.canUndo} onClick={onUndo} aria-label="Undo your last change to a wire" data-tip="Undo your last change to a wire" data-neuron-wire-undo>
+              ↶
+            </button>
+            <button type="button" className="top-btn" disabled={!h.canRedo} onClick={onRedo} aria-label="Redo it" data-tip="Redo it" data-neuron-wire-redo>
+              ↷
+            </button>
+          </span>
+        )}
+      </header>
+      {h.state === "loading" && <p className="neuron-note">Reading its history…</p>}
+      {h.state === "error" && <p className="neuron-note is-why">{h.why ?? "Its history couldn't be read."}</p>}
+      {h.state === "ok" && list.length === 0 && <p className="neuron-note">No wire has been made or taken off here yet.</p>}
+      {list.length > 0 && (
+        <ol className="neuron-wires">
+          {list.map((e, i) => (
+            <li key={e.id} className={`neuron-wire is-${e.did}`} data-neuron-wire={e.wire} data-neuron-did={e.did}>
+              <i className="neuron-wire-mark" aria-hidden>
+                {e.did === "connected" ? "+" : "−"}
+              </i>
+              <span className="neuron-wire-text">
+                <b>{e.text}</b>
+                <span>
+                  {e.did} by {e.who} · {ago(e.at)}
+                </span>
+              </span>
+              {canWrite && (
+                <span className="neuron-wire-acts">
+                  <button type="button" className="f-pill" disabled={!e.undo} onClick={() => onRevert?.(e)} data-tip={e.undo ? (e.undo.kind === "remove" ? "Take this wire off" : "Put this wire back") : e.why} data-neuron-revert>
+                    {e.did === "connected" ? "Disconnect" : "Reconnect"}
+                  </button>
+                  {i > 0 && (
+                    <button type="button" className="f-pill" onClick={() => onRevertTo?.(e)} data-tip="Put every wire here back as it was just after this" data-neuron-revert-to>
+                      Back to here
+                    </button>
+                  )}
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 interface Sim {
   sx: Spring;
   sy: Spring;
@@ -545,13 +744,18 @@ export function NeuronFrame(p: NeuronFrameProps) {
   const fieldEls = useRef<Record<"in" | "out", HTMLDivElement | null>>({ in: null, out: null });
   const nodeEls = useRef(new Map<string, HTMLElement>());
   const roadEls = useRef(new Map<string, SVGGElement>());
-  const labelEls = useRef(new Map<string, HTMLElement>());
   const sims = useRef(new Map<string, Sim>());
   const geo = useRef<Geo | null>(null);
   const order = useRef<Record<"in" | "out", string[]>>({ in: [], out: [] });
   order.current = { in: ins.map((n) => n.id), out: outs.map((n) => n.id) };
   const [narrow, setNarrow] = useState(false);
   const [hot, setHot] = useState<string | null>(null);
+  const hotRef = useRef<string | null>(null);
+  /** each road's words, for fitting them to its lead in draw() */
+  const wordsOf = useRef(new Map<string, { type?: string; title: string; says?: string; key: string }>());
+  hotRef.current = hot;
+  const callout = useRef<HTMLDivElement>(null);
+  const uid = useId().replace(/[^\w-]/g, "");
   const [held, setHeld] = useState<string | null>(null);
   const frame = useRef(0);
 
@@ -572,8 +776,13 @@ export function NeuronFrame(p: NeuronFrameProps) {
         const pts =
           side === "in"
             ? roadPoints({ x: f.x + s.sx.value + s.w, y }, { x: g.colL, y: port }, { leadOut: 18, leadIn: LEAD })
-            : roadPoints({ x: g.colR, y: port }, { x: f.x + s.sx.value, y }, { leadOut: LEAD, leadIn: 18 });
+            : // an in-road mirrored: its long straight lead (where its words ride) beside the column, travelling out
+              roadPoints({ x: -(f.x + s.sx.value), y }, { x: -g.colR, y: port }, { leadOut: 18, leadIn: LEAD })
+                .map((q) => ({ x: -q.x, y: q.y }))
+                .reverse();
         const d = roundedPath(pts, 22);
+        // the straight run beside the column, where its words ride
+        const leadRun = side === "in" ? Math.hypot(pts[pts.length - 1].x - pts[pts.length - 2].x, pts[pts.length - 1].y - pts[pts.length - 2].y) : Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         const road = roadEls.current.get(id);
         if (road) {
           for (const path of road.querySelectorAll("path")) path.setAttribute("d", d);
@@ -584,11 +793,37 @@ export function NeuronFrame(p: NeuronFrameProps) {
           dot?.setAttribute("cx", String(side === "in" ? f.x + s.sx.value + s.w : f.x + s.sx.value));
           dot?.setAttribute("cy", String(y));
         }
-        const label = labelEls.current.get(id);
-        if (label) {
-          label.style.top = `${port}px`;
-          if (side === "in") label.style.right = `${g.w - g.colL + 14}px`;
-          else label.style.left = `${g.colR + 14}px`;
+        // its words ride the road itself, ending where it meets the column (in) or starting there (out)
+        const core = road?.querySelector<SVGPathElement>(".neuron-road-core");
+        const total = core?.getTotalLength?.() ?? 0;
+        if (road && core && total) {
+          // a road drawn in on pathLength=1 reads its offsets on that scale
+          const unit = core.hasAttribute("pathLength") ? Number(core.getAttribute("pathLength")) / total : 1;
+          const off = (side === "in" ? Math.max(0, total - TEXT_IN) : TEXT_IN) * unit;
+          for (const tp of road.querySelectorAll("textPath")) tp.setAttribute("startOffset", off.toFixed(5));
+          // fitted again only when its lead's room changes (in 8 px steps), not on every frame of a drag
+          // (the bend's rounding takes 22 px of the run; under 56 px there's no room for words: the callout says them)
+          const room = Math.floor((leadRun - 22 - TEXT_IN - 6) / 8) * 8;
+          const spec = wordsOf.current.get(id);
+          if (spec && road.dataset.room !== `${room}|${spec.key}`) {
+            road.dataset.room = `${room}|${spec.key}`;
+            const [top, says] = road.querySelectorAll<SVGTextPathElement>("textPath");
+            const fits = room >= 56;
+            road.classList.toggle("is-wordless", !fits);
+            if (top) fitWords(top, { type: spec.type, text: fits ? spec.title : "" }, room);
+            if (says) fitWords(says, { text: fits ? (spec.says ?? "") : "" }, room);
+          }
+          // under the pointer, one of its vehicles pulls off to the side of the lead and says what it carries
+          if (hotRef.current === id) {
+            const at = side === "in" ? Math.max(0, total - LEAD * 0.62) : Math.min(total, LEAD * 0.62);
+            const pt = core.getPointAtLength(at);
+            road.querySelector(".neuron-parked")?.setAttribute("transform", `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
+            const call = callout.current;
+            if (call) {
+              call.style.left = `${pt.x}px`;
+              call.style.top = `${pt.y - PULL - 10}px`;
+            }
+          }
         }
       });
     }
@@ -711,6 +946,10 @@ export function NeuronFrame(p: NeuronFrameProps) {
       ro.disconnect();
     };
   }, [measure, ids, narrow]);
+  // the parked vehicle and its callout go where the hot road's lead is now
+  useLayoutEffect(() => {
+    if (hot) draw();
+  }, [hot, draw]);
   useEffect(
     () => () => {
       cancelAnimationFrame(frame.current);
@@ -815,7 +1054,9 @@ export function NeuronFrame(p: NeuronFrameProps) {
     </div>
   );
 
-  const roads = nodes.map((n, i) => ({ id: n.id, tone: n.tone, road: n.road, side: n.side, i, label: n.label }));
+  const roads = nodes.map((n, i) => ({ id: n.id, tone: n.tone, road: n.road, side: n.side, i, label: n.label, vehicle: vehicleOf(n.label.type) }));
+  const hotRoad = hot ? roads.find((r) => r.id === hot) : undefined;
+  wordsOf.current = new Map(roads.map((r) => [r.id, { type: r.label.type, title: r.label.title, says: r.label.says, key: `${r.label.type ?? ""}|${r.label.title}|${r.label.says ?? ""}` }]));
 
   return (
     <div className={`neuron${p.inline ? " is-inline" : ""}`} role={p.inline ? "group" : "dialog"} aria-modal={p.inline ? undefined : true} aria-label={`Neuron view of ${m.title}`} data-neuron={m.subject.kind} style={p.style} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
@@ -844,18 +1085,70 @@ export function NeuronFrame(p: NeuronFrameProps) {
       ) : (
         <div className="neuron-scroll" onScroll={onScroll}>
           <div ref={stage} className={`neuron-stage${narrow ? " is-narrow" : ""}${hot ? " has-hot" : ""}${held ? " has-held" : ""}`} data-neuron-stage={narrow ? "folded" : "open"}>
-            {/* the roads: under the nodes, over the paper */}
+            {/* the roads: under the nodes, over the paper. Vehicles run on the live ones, under each road's deck */}
             {!narrow && (
               <svg className="neuron-roads" aria-hidden>
-                {roads.map((r) => (
-                  <g key={r.id} ref={refOf(roadEls, r.id)} className={`neuron-road is-${r.road} is-${r.side}${hot === r.id ? " is-hot" : ""}${held === r.id ? " is-held" : ""}`} style={{ "--tone": r.tone, "--i": r.i } as React.CSSProperties} data-road={r.id}>
-                    <path className="neuron-road-bed" pathLength={1} />
-                    <path className="neuron-road-core" pathLength={r.road === "maybe" ? undefined : 1} />
-                    {r.road === "live" && <path className="neuron-road-packets" />}
-                    <rect className="neuron-road-port" width={6} height={22} rx={3} />
-                    <circle className="neuron-road-end" r={4} />
-                  </g>
-                ))}
+                <defs>
+                  {/* the vehicles' shapes, one per kind of data: drawn once, used by every road */}
+                  {Object.entries(VEHICLE_SHAPES).map(([k, d]) => (
+                    <path key={k} id={`${uid}-v-${k}`} className={`neuron-vehicle-shape is-${k}`} d={d} />
+                  ))}
+                </defs>
+                {roads.map((r) => {
+                  const core = `${uid}-c${r.i}`;
+                  const mask = `${uid}-m${r.i}`;
+                  const isHot = hot === r.id;
+                  return (
+                    <g
+                      key={r.id}
+                      ref={refOf(roadEls, r.id)}
+                      className={`neuron-road is-${r.road} is-${r.side}${isHot ? " is-hot" : ""}${held === r.id ? " is-held" : ""}${r.label.bad ? " is-bad" : ""}`}
+                      style={{ "--tone": r.tone, "--i": r.i } as React.CSSProperties}
+                      data-road={r.id}
+                      data-vehicle={r.vehicle}
+                    >
+                      {/* the road's own width, as a mask: its vehicles show only on it, and vanish into its ends */}
+                      <mask id={mask} maskUnits="userSpaceOnUse" x="-10000" y="-10000" width="40000" height="40000">
+                        <path className="neuron-road-mask" />
+                      </mask>
+                      <path className="neuron-road-bed" pathLength={1} />
+                      {r.road === "live" && (
+                        <g className="neuron-road-traffic" mask={`url(#${mask})`}>
+                          {[0, 1, 2].map((k) => (
+                            <g key={k} className="neuron-vehicle">
+                              <use href={`#${uid}-v-${r.vehicle}`} />
+                              <animateMotion dur="4.2s" begin={`${(-k * 1.4 - r.i * 0.53).toFixed(2)}s`} repeatCount="indefinite" rotate="auto">
+                                <mpath href={`#${core}`} />
+                              </animateMotion>
+                            </g>
+                          ))}
+                        </g>
+                      )}
+                      {/* its deck: a glaze over the traffic, so the vehicles run under the road's surface */}
+                      <path className="neuron-road-deck" />
+                      <path id={core} className="neuron-road-core" pathLength={r.road === "maybe" ? undefined : 1} />
+                      <path className="neuron-road-hit" onPointerEnter={() => setHot(r.id)} onPointerLeave={() => setHot((h) => (h === r.id ? null : h))} />
+                      {/* its words: set and fitted to its lead by draw() (fitWords); the full words are the callout's */}
+                      <g className="neuron-road-text" data-neuron-label={r.id} data-words={`${r.label.type ? `${r.label.type} · ` : ""}${r.label.title}${r.label.says ? ` — ${r.label.says}` : ""}`}>
+                        <text className="neuron-road-text-top" dy={-(ROAD_W / 2 + 5)}>
+                          <textPath href={`#${core}`} textAnchor={r.side === "in" ? "end" : "start"} />
+                        </text>
+                        <text className="neuron-road-text-says" dy={ROAD_W / 2 + 13}>
+                          <textPath href={`#${core}`} textAnchor={r.side === "in" ? "end" : "start"} />
+                        </text>
+                      </g>
+                      <rect className="neuron-road-port" width={5} height={16} rx={2.5} />
+                      <circle className="neuron-road-end" r={3.5} />
+                      {isHot && (
+                        <g className="neuron-parked">
+                          <g className="neuron-parked-car">
+                            <use href={`#${uid}-v-${r.vehicle}`} />
+                          </g>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
               </svg>
             )}
 
@@ -900,6 +1193,8 @@ export function NeuronFrame(p: NeuronFrameProps) {
                     </span>
                   )}
                 </div>
+                {(p.sources?.length ?? 0) > 0 && <Sources list={p.sources!} />}
+                {p.history && <History h={p.history} canWrite={!!p.canWrite} onRevert={p.onRevert} onRevertTo={p.onRevertTo} onUndo={p.onUndoWire} onRedo={p.onRedoWire} />}
               </div>
               {p.console && p.console.state !== "off" && (
                 <div ref={consoleEl} className="neuron-console" data-neuron-console>
@@ -931,30 +1226,21 @@ export function NeuronFrame(p: NeuronFrameProps) {
 
             {field("out", outs)}
 
-            {/* each road's label, riding its last straight run before the column */}
-            {!narrow &&
-              roads.map((r) => (
-                <div
-                  key={r.id}
-                  ref={refOf(labelEls, r.id)}
-                  className={`neuron-label is-${r.side} is-${r.road}${r.label.bad ? " is-bad" : ""}${hot === r.id ? " is-hot" : ""}`}
-                  style={{ "--tone": r.tone, "--i": r.i } as React.CSSProperties}
-                  data-neuron-label={r.id}
-                  onPointerEnter={() => setHot(r.id)}
-                  onPointerLeave={() => setHot((h) => (h === r.id ? null : h))}
-                >
-                  <span className="neuron-label-top">
-                    {r.label.type && <span className="neuron-label-type">{r.label.type}</span>}
-                    <b>{r.label.title}</b>
+            {/* under the pointer: what the vehicle pulled off its road carries, in full */}
+            {!narrow && hotRoad && (
+              <div ref={callout} className={`neuron-callout is-${hotRoad.side}${hotRoad.label.bad ? " is-bad" : ""}`} style={{ "--tone": hotRoad.tone } as React.CSSProperties} data-neuron-callout={hotRoad.id} role="status">
+                <span className="neuron-callout-top">
+                  <span className="neuron-callout-type">{hotRoad.label.type ?? "—"}</span>
+                  <b>{hotRoad.label.title}</b>
+                </span>
+                {hotRoad.label.says && (
+                  <span className="neuron-callout-says">
+                    {hotRoad.label.busy && <i className="f-dot is-live" aria-hidden />}
+                    {hotRoad.label.says}
                   </span>
-                  {r.label.says && (
-                    <span className="neuron-label-says">
-                      {r.label.busy && <i className="f-dot is-live" aria-hidden />}
-                      {r.label.says}
-                    </span>
-                  )}
-                </div>
-              ))}
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

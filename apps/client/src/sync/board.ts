@@ -372,6 +372,10 @@ class BoardSync {
     });
     this.gridUndo.on("stack-item-added", () => this.notify());
     this.gridUndo.on("stack-item-popped", () => this.notify());
+    // the wires alone (the neuron view's history): your connections and disconnections, a step each
+    this.wireUndo = new Y.UndoManager([m.links], { trackedOrigins: new Set([LOCAL]), captureTimeout: 0 });
+    this.wireUndo.on("stack-item-added", () => this.notify());
+    this.wireUndo.on("stack-item-popped", () => this.notify());
     this.unsubWorkbook = workbook.subscribeAll((tableId) => {
       if (!this.applyingCells && tableId) {
         if (this.readOnly) this.revert();
@@ -679,6 +683,29 @@ class BoardSync {
     return true;
   }
 
+  /**
+   * The wires' own stack (2026-12-02, the neuron view's history): only what *you* connected or disconnected on
+   * this board, each wire a step, so taking a connection back never moves a card. The grid's stack holds the same
+   * changes among everything else; this one is the wires alone.
+   */
+  private wireUndo: Y.UndoManager | null = null;
+  get canUndoWire() {
+    return !this.readOnly && (this.wireUndo?.canUndo() ?? false);
+  }
+  get canRedoWire() {
+    return !this.readOnly && (this.wireUndo?.canRedo() ?? false);
+  }
+  undoWire(): boolean {
+    if (this.readOnly || !this.wireUndo?.canUndo()) return false;
+    this.wireUndo.undo();
+    return true;
+  }
+  redoWire(): boolean {
+    if (this.readOnly || !this.wireUndo?.canRedo()) return false;
+    this.wireUndo.redo();
+    return true;
+  }
+
   private undoers = new Map<string, Y.UndoManager>();
 
   /**
@@ -806,6 +833,8 @@ class BoardSync {
     this.undoers.clear();
     this.gridUndo?.destroy();
     this.gridUndo = null;
+    this.wireUndo?.destroy();
+    this.wireUndo = null;
     this.unsubWorkbook?.();
     awarenessProtocol.removeAwarenessStates(this.awareness, [this.doc.clientID], "local");
     this.ws?.close();
