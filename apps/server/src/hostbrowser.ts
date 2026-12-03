@@ -54,6 +54,7 @@
 
 import { childOptions, spawnChild, type ChildProcess, type SpawnOptions } from "./child.ts";
 import { workFolder } from "./childenv.ts";
+import { isCsvName, parseCsv } from "./csvdata.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -356,6 +357,11 @@ interface Tab {
   readCtx?: number;
   /** the page card this tab is for (a tab a site opened from it is its too, without `home`) */
   card?: CardPage;
+  /**
+   * The CSVs this page exported (a press on its "Export CSV"), kept as data instead of a download (2026-12-02): in
+   * memory, for this run of the browser, read only as the page's tables are (readCardTables). Newest first.
+   */
+  csvs?: Array<{ name: string; text: string; at: number }>;
   /** the card's own tab, the one its sockets come back to */
   home?: boolean;
   pictureAt?: number;
@@ -548,6 +554,13 @@ function adopt(r: Run, info: { targetId: string; type: string; url: string; titl
     if (r.userAgent) r.cdp.fire("Emulation.setUserAgentOverride", { userAgent: r.userAgent }, sessionId);
     // a page's file chooser is not offered: it is caught, and the person is told
     r.cdp.fire("Page.setInterceptFileChooserDialog", { enabled: true }, sessionId);
+    // a CSV the page exports is told to the server as it is pressed (a refused download makes no event of its own),
+    // and a blob it made is let go a minute later instead of at once, so the export can be read and kept as data
+    // a binding's calls are events of the Runtime domain: it stays on (its other events are not handled here)
+    await r.cdp.send("Runtime.enable", {}, sessionId).catch(() => {});
+    await r.cdp.send("Runtime.addBinding", { name: EXPORT_BINDING }, sessionId).catch(() => {});
+    r.cdp.fire("Page.addScriptToEvaluateOnNewDocument", { source: WATCH_EXPORTS }, sessionId);
+    r.cdp.fire("Runtime.evaluate", { expression: WATCH_EXPORTS }, sessionId);
     const tree = await r.cdp.send<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree", {}, sessionId).catch(() => null);
     if (tree) tab.frame = tree.frameTree.frame.id;
     // a page a site opened (window.open, target=_blank): whoever was looking at the page that opened it now looks here
@@ -857,6 +870,22 @@ function onEvent(r: Run, method: string, p: any, session: string | undefined) {
   const tab = r.bySession.get(session);
   if (!tab) return;
   switch (method) {
+    case "Runtime.bindingCalled": {
+      if (p.name !== EXPORT_BINDING) break;
+      // the page says it is exporting a file: a CSV of its own is kept as its data instead (never written to disk)
+      let said: { name?: unknown; url?: unknown } = {};
+      try {
+        said = JSON.parse(String(p.payload ?? "{}"));
+      } catch {
+        break;
+      }
+      const url = String(said.url ?? "").slice(0, 100_000);
+      const name = String(said.name ?? "").replace(/[\\/]/g, "_").slice(0, 200) || (url.split(/[?#]/)[0].split("/").pop() ?? "") || "export.csv";
+      if (!isCsvName(name) && !/^data:text\/(csv|tab-separated-values)/i.test(url)) break;
+      if (!csvFetchable(tab.url, url)) break;
+      void keepCsv(r, tab, isCsvName(name) ? name : `${name}.csv`, url).then((kept) => sayAll(r, { t: "blocked", what: "download", name, ...(kept ? { kept: true, card: Boolean(tab.card) } : {}) }));
+      break;
+    }
     case "Page.screencastFrame": {
       r.cdp.fire("Page.screencastFrameAck", { sessionId: p.sessionId }, session);
       const w = Math.round(p.metadata?.deviceWidth ?? tab.size?.w ?? 0);
@@ -1550,6 +1579,8 @@ export interface PageTable {
   rows: string[][];
   /** how many rows the page says the table has, when it says (aria-rowcount): more than `rows` means it shows only some */
   total?: number;
+  /** a CSV the page exported or links to, not a table drawn on it */
+  csv?: boolean;
 }
 
 /**
@@ -1622,7 +1653,21 @@ const READ_TABLES = String.raw`(function (max) {
     seen.push(el);
     out.push({ title: titleOf(el), columns: columns, rows: rows, total: total > 0 ? total - (head ? 1 : 0) : undefined });
   }
-  return { url: location.href, title: document.title, tables: out };
+  // the CSVs the page links to (an "Export CSV" that is a link): this page's own site only
+  var links = [];
+  var as = document.querySelectorAll("a[href]");
+  for (var a = 0; a < as.length && links.length < 4; a++) {
+    var h = as[a].getAttribute("href") || "";
+    var u;
+    try { u = new URL(h, location.href); } catch (e) { continue; }
+    var dl = as[a].getAttribute("download") || "";
+    var csv = /\.(csv|tsv)$/i.test(u.pathname) || /\.(csv|tsv)$/i.test(dl) || /(^|[?&])(format|type|export)=(csv|tsv)(&|$)/i.test(u.search);
+    if (!csv) continue;
+    if (u.protocol !== "blob:" && u.protocol !== "data:" && u.origin !== location.origin) continue;
+    var nm = dl || decodeURIComponent(u.pathname.split("/").pop() || "") || text(as[a]) || "export.csv";
+    links.push({ name: nm.slice(0, 120), url: u.href });
+  }
+  return { url: location.href, title: document.title, tables: out, links: links };
 })`;
 
 /**
@@ -1649,8 +1694,97 @@ export async function readCardTables(page: { board: string; card: string }, who:
     tab.session,
   );
   if (!v.result?.value) return { why: `The page couldn't be read${v.exceptionDetails?.text ? ` (${v.exceptionDetails.text})` : ""}. It may still be loading: try again.` };
-  return v.result.value;
+  const { links = [], ...read } = v.result.value as typeof v.result.value & { links?: Array<{ name: string; url: string }> };
+  // the CSVs it exported (kept when pressed), then the ones it links to, read in the page as the person sees them
+  const csvs: PageTable[] = [];
+  const named = new Set<string>();
+  for (const c of tabs.flatMap((t) => t.csvs ?? []).sort((a, b) => b.at - a.at)) {
+    if (named.has(c.name)) continue;
+    named.add(c.name);
+    csvs.push(csvPageTable(c.name, c.text));
+  }
+  for (const l of links) {
+    if (named.has(l.name) || !csvFetchable(read.url, l.url)) continue;
+    const text = await fetchInPage(r, tab, l.url);
+    if (text == null) continue;
+    named.add(l.name);
+    csvs.push(csvPageTable(l.name, text));
+  }
+  return { ...read, tables: [...csvs.filter((t) => t.columns.length && t.rows.length), ...read.tables] };
 }
+
+/** a CSV as one of a page's tables: its file name is its title */
+function csvPageTable(name: string, text: string): PageTable {
+  const t = parseCsv(text, { name, maxRows: TABLE_MAX_ROWS });
+  return { title: name, columns: t.columns, rows: t.rows, csv: true, ...(t.cut ? { total: t.rows.length + t.cut } : {}) };
+}
+
+/** a page may be read for a CSV at its own site, or one it made itself (blob: of its origin, data:) */
+export function csvFetchable(pageUrl: string, url: string): boolean {
+  try {
+    const page = new URL(pageUrl).origin;
+    if (/^data:/i.test(url)) return true;
+    if (/^blob:/i.test(url)) return url.slice(5).startsWith(page);
+    const u = new URL(url);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.origin === page;
+  } catch {
+    return false;
+  }
+}
+
+const CSV_MAX_BYTES = 5_000_000;
+
+/** fetch a URL inside the page (its own sign-in, its own origin), as text; null when it doesn't answer */
+async function fetchInPage(r: Run, tab: Tab, url: string): Promise<string | null> {
+  try {
+    const world = await r.cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: tab.frame, worldName: "foundation-csv" }, tab.session);
+    const v = await r.cdp.send<{ result: { value?: string | null } }>(
+      "Runtime.evaluate",
+      {
+        expression: `fetch(${JSON.stringify(url)}, { credentials: "include" }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) { return t == null ? null : t.slice(0, ${CSV_MAX_BYTES}); }).catch(function () { return null; })`,
+        contextId: world.executionContextId,
+        awaitPromise: true,
+        returnByValue: true,
+      },
+      tab.session,
+    );
+    return typeof v.result?.value === "string" ? v.result.value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** keep a CSV the page exported as its data (the newest four), instead of a file on disk */
+async function keepCsv(r: Run, tab: Tab, name: string, url: string): Promise<boolean> {
+  const text = await fetchInPage(r, tab, url);
+  if (text == null || !text.trim()) return false;
+  tab.csvs = [{ name, text, at: Date.now() }, ...(tab.csvs ?? []).filter((c) => c.name !== name)].slice(0, 4);
+  return true;
+}
+
+const EXPORT_BINDING = "__foundationExport";
+
+/**
+ * In the page's own world: a link with `download` that is pressed (by a person, or by the page's script on a link it
+ * made and never put on the page, the usual way an "Export CSV" works) is told to the server through the binding,
+ * by its name and address only; and a blob URL the page lets go is let go a minute later, so it can still be read.
+ * The server decides what is kept (a CSV of the page's own site), so nothing a page says here reaches further.
+ */
+const WATCH_EXPORTS = `(function () {
+  if (window.__foundationWatch) return;
+  window.__foundationWatch = true;
+  var letGo = URL.revokeObjectURL.bind(URL);
+  URL.revokeObjectURL = function (u) { setTimeout(function () { letGo(u); }, 60000); };
+  function tell(a) {
+    try {
+      if (!a || !a.hasAttribute || !a.hasAttribute("download") || typeof window.${EXPORT_BINDING} !== "function") return;
+      window.${EXPORT_BINDING}(JSON.stringify({ name: a.getAttribute("download") || "", url: a.href }));
+    } catch (e) {}
+  }
+  document.addEventListener("click", function (e) { var a = e.target && e.target.closest ? e.target.closest("a[download]") : null; if (a) tell(a); }, true);
+  var click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { if (!this.isConnected) tell(this); return click.apply(this, arguments); };
+})()`;
 const TABLE_MAX_ROWS = 2000;
 
 // ---------------------------------------------------------------- for the tests, and a server stopping

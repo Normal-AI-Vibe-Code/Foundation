@@ -55,6 +55,26 @@ export const hostOf = (u: string) => {
 /** CDP's modifier bits */
 export const modsOf = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
 
+const boardTool = <T,>(board: string, name: string, input: Record<string, unknown>) => api<{ result: T }>(`/api/boards/${encodeURIComponent(board)}/tools/${name}`, { method: "POST", json: input }).then((r) => r.result);
+
+/**
+ * A page card's page exported a CSV (a person pressed its Export): the server kept it as the card's data instead of a
+ * download, and here it lands where a download would have, as a table beside the card wired from it, so the grid
+ * shows where its rows come from. Pressed again, the same table is shown (pull_outlet answers the one it feeds).
+ */
+async function csvToTable(page: { board: string; card: string }, name: string) {
+  try {
+    const r = await boardTool<{ outlets: Array<{ id: string; name: string }>; why?: string }>(page.board, "card_outlets", { card: page.card });
+    const outlet = r.outlets.find((x) => x.id.startsWith("page:") && x.name === name);
+    if (!outlet) return toast(r.why ?? `“${name}” wasn't saved to disk, and couldn't be read as a table.`, "warn");
+    const t = await boardTool<{ table: string; rows: number; already?: boolean }>(page.board, "pull_outlet", { card: page.card, outlet: outlet.id, request_id: `csv_${Date.now().toString(36)}` });
+    if (t.already) await boardTool(page.board, "refresh_outlets", { card: page.card, request_id: `csv_refresh_${Date.now().toString(36)}` });
+    toast(t.already ? `“${name}” is already in a table wired from this card: it has the new rows.` : `“${name}”: ${t.rows} row${t.rows === 1 ? "" : "s"} in a table beside the card, wired from it.`, "ok");
+  } catch (e) {
+    toast((e as Error).message, "bad");
+  }
+}
+
 export function useHostBrowser(opts: HostBrowserOpts = {}) {
   const [state, setState] = useState<BrowserState>("idle");
   const [name, setName] = useState("");
@@ -235,6 +255,8 @@ export function useHostBrowser(opts: HostBrowserOpts = {}) {
         setAnswer(String(m.value ?? ""));
         setDialog({ kind: String(m.kind), message: String(m.message), value: String(m.value ?? "") });
       } else if (m.t === "dialog.done") setDialog(null);
+      else if (m.t === "blocked" && m.kept && o.current.page) void csvToTable(o.current.page, String(m.name || "export.csv"));
+      else if (m.t === "blocked" && m.kept) toast(`“${String(m.name)}” wasn't saved to disk: it's kept as this page's data. Open the page as a card on a grid to pull it into a table.`);
       else if (m.t === "blocked") toast(m.what === "download" ? `Downloads are off in this browser${m.name ? `: “${String(m.name)}” wasn't saved` : ""}. ↗ opens the page in yours.` : "This browser can't pick files from a computer. ↗ opens the page in yours.");
       else if (m.t === "agents") setAgents(m.allow === true);
       else if (m.t === "agent") setDid((d) => ({ who: String(m.who), did: String(m.did), n: (d?.n ?? 0) + 1 }));

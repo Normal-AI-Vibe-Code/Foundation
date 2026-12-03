@@ -62,6 +62,7 @@ import { companySnapshot, readConnector } from "./connectors.ts";
 import { createAsk } from "./hermes.ts";
 import { queueJob } from "./jobs.ts";
 import { isCad, readFileText, requireFileVisible, shareFileWith } from "./files.ts";
+import { cardForFile, isPictureMime } from "./filecards.ts";
 import { bringForCard, listPlace, listPlaces, readPlaceText } from "./places.ts";
 import { attachToStage, chooseArtifact, completeStage, describePipeline, setChecklist, startPipeline, updateStageSettings } from "./pipeline.ts";
 import { stageDef, noteWorker, agentWorkerId } from "@foundation/protocol";
@@ -638,6 +639,39 @@ export const TOOLS: BoardTool[] = [
     },
   }),
   def({
+    name: "copy_card",
+    description:
+      "Duplicate a card exactly: the same kind of card with the same picture, text or cells (an image card stays an image card on the same file; a note keeps its text; a table its cells as they are now; a file or link card its file or address). It lands in the card's own section unless you name another. Use it for 'duplicate', 'copy', 'make another of'. Live cards (machines, huddles, chats, connectors, agents) can't be copied.",
+    schema: z.object({ id: z.string().describe("the card's id"), section: z.string().optional(), times: z.number().int().min(1).max(12).optional().describe("how many copies, 1 if omitted"), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, { id, section, times = 1 }) => {
+      const made = editBoard(ctx.boardId, "agent", (doc) => {
+        const m = boardMaps(doc);
+        const o = m.objects.get(id);
+        if (!o) throw new Error(`no card ${id} on this board. read_board lists them.`);
+        if (o.kind === "panel" && !["file", "link", "app"].includes(o.panel)) throw new Error(`“${o.name}” is a live ${o.panel} card: it can't be copied. Add another one instead.`);
+        if (o.kind !== "media" && o.kind !== "note" && o.kind !== "table" && o.kind !== "panel") throw new Error(`a ${o.kind} card can't be copied`);
+        const sec = section ? cardSection(doc, section) : m.sections.get(o.sectionId);
+        if (!sec) throw new Error("its section is gone");
+        const ids: string[] = [];
+        for (let k = 0; k < times; k++) {
+          const nid = uid(o.kind === "panel" ? "pnl" : o.kind === "media" ? "media" : o.kind === "note" ? "note" : "tbl");
+          const { pinned: _pinned, ...rest } = o as typeof o & { pinned?: boolean };
+          const copy = { ...rest, id: nid, sectionId: sec.id, bornAt: Date.now() + k, ...(madeBy(ctx) ? { createdBy: madeBy(ctx) } : {}) } as typeof o;
+          if (copy.kind === "panel") Object.assign(copy, { ports: [], outputs: undefined });
+          if (copy.kind === "table") delete (copy as { feed?: unknown }).feed;
+          m.objects.set(nid, copy);
+          if (o.kind === "note") setNoteText(doc, nid, noteTextOf(doc, o));
+          if (o.kind === "table") setTableCells(doc, nid, tableCellsOf(doc, o.id));
+          ids.push(nid);
+        }
+        return { ids, name: o.name, kind: o.kind === "media" ? `${o.media} card` : o.kind === "panel" ? `${o.panel} card` : o.kind };
+      });
+      touch(ctx, made.ids[0], `copied “${made.name}”${made.ids.length > 1 ? ` ×${made.ids.length}` : ""}`);
+      return { copies: made.ids, kind: made.kind };
+    },
+  }),
+  def({
     name: "add_character_pipeline",
     description:
       "Lay the Character studio's process into a section of this board: a set's flow as node cards (Inspiration → Sheet → Expressions → Views → Mesh avatar → Output, and the 3D lane Meshy model → Skeleton → Moods), wired, with a collection after Output gathering the finished characters. The section is renamed `Pipeline · <Set>`. Nothing is generated: every stage is a person's press on a node.",
@@ -1082,15 +1116,8 @@ export const TOOLS: BoardTool[] = [
         const sec = cardSection(doc, section);
         const base = { sectionId: sec.id, x: 0, y: 0, float: false, bornAt: Date.now(), ...(madeBy(ctx) ? { createdBy: madeBy(ctx) } : {}) };
         const m = boardMaps(doc);
-        if (image) {
-          const w = 440;
-          id = uid("media");
-          m.objects.set(id, { ...base, id, kind: "media", name: file.name, w, h: Math.round((w * image.h) / image.w), src: `/files/${file.id}`, media: "image", autoplay: false, muted: true });
-        } else {
-          id = uid("pnl");
-          const cad = isCad(file.name);
-          m.objects.set(id, { ...base, id, kind: "panel", panel: "file", name: file.name, w: cad ? 460 : 420, h: cad ? 380 : 340, fileId: file.id, mime: file.mime, ports: [] } satisfies PanelDoc);
-        }
+        id = uid(isPictureMime(file.mime) ? "media" : "pnl");
+        m.objects.set(id, cardForFile({ ...base, id }, file, { size: image }));
       });
       touch(ctx, id, `brought ${file.name} from “${p.name}”`);
       return { id, file: file.id, name: file.name, size: file.size };
@@ -1119,7 +1146,7 @@ export const TOOLS: BoardTool[] = [
   def({
     name: "card_outlets",
     description:
-      "What a card could give: the lists it can put on a port. A connector card (BomForm, FactoryForm …) gives each list its system answers now; an app's page shown by the built-in browser (PartForm) gives the tables on its live page, as the person who has it open sees them (so only while that page is live, for that person or, with their leave, their agent). Each outlet has an id, its columns, how many rows, and the first few; name one in `outlet` for all of its rows. pull_outlet puts one into a table. Reads only: it starts no browser and presses nothing.",
+      "What a card could give: the lists it can put on a port. A connector card (BomForm, FactoryForm …) gives each list its system answers now; an app's page shown by the built-in browser (PartForm) gives the tables on its live page and the CSVs it exported or links to, as the person who has it open sees them (so only while that page is live, for that person or, with their leave, their agent); a CSV file card gives its rows. Each outlet has an id, its columns, how many rows, and the first few; name one in `outlet` for all of its rows. pull_outlet puts one into a table. Reads only: it starts no browser and presses nothing.",
     schema: z.object({ card: z.string().describe("the card's id (read_board lists them)"), outlet: z.string().optional().describe("one outlet's id: its rows in full come back too, as `rows`") }),
     sends: COMPANY_SYSTEMS,
     run: (ctx, { card, outlet }) => cardOutlets(ctx.boardId, card, { userId: ctx.userId, person: Boolean(ctx.person) }, outlet),
@@ -1143,6 +1170,35 @@ export const TOOLS: BoardTool[] = [
     },
   }),
   def({
+    name: "table_from_csv",
+    description:
+      "Connect a CSV to a table: the CSV's card (a CSV file card on this grid, or an archive file by id, which is put on the grid as its card first) gets a port for its rows, a table is made, and a wire runs from one to the other, so people see where the data comes from. Use it for 'put the CSV in a table', 'show this CSV as a table'. A CSV an app's page exported (PartForm's Export CSV) is one of that page card's outlets instead: card_outlets, then pull_outlet. `section` is where the table goes (its id or name, made if missing); the CSV card stays where it is, or lands beside the table.",
+    schema: z.object({
+      file: z.string().optional().describe("an archive file id (from search or a chat message)"),
+      card: z.string().optional().describe("a CSV file card's id on this grid"),
+      section: z.string().optional(),
+      request_id: z.string().optional(),
+    }),
+    write: true,
+    run: async (ctx, { file, card, section }) => {
+      if (!file && !card) throw new Error("name the CSV: `card` (a CSV file card) or `file` (an archive file id)");
+      const by = { userId: ctx.userId, person: Boolean(ctx.person) };
+      let cardId = card;
+      if (!cardId) {
+        const doc = getBoard(ctx.boardId).doc;
+        // already on this grid: that card
+        const had = [...boardMaps(doc).objects.values()].find((o) => o.kind === "panel" && o.panel === "file" && o.fileId === file);
+        cardId = had?.id ?? placeFile(ctx.boardId, { userId: ctx.userId, actor: ctx.actor, person: ctx.person }, { file: file!, section: section ? cardSection(doc, section).id : undefined }).id;
+      }
+      const { outlets, why } = await cardOutlets(ctx.boardId, cardId, by);
+      const csv = outlets.find((o) => o.id.startsWith("csv:"));
+      if (!csv) throw new Error(why ?? "that card isn't a CSV file card");
+      const out = await pullOutlet(ctx.boardId, cardId, csv.id, by, { origin: "agent", createdBy: madeBy(ctx) }, section ? (doc) => cardSection(doc, section) : undefined);
+      if (!out.already) touch(ctx, out.table, `connected a CSV to a table (${plural(out.rows, "row")})`);
+      return { csvCard: cardId, ...out, columns: csv.columns };
+    },
+  }),
+  def({
     name: "refresh_outlets",
     description:
       "Read a card's pulled lists again: a page card's tables as its live page shows them now (same leave as card_outlets), a connector past its cache. The tables wired to them follow. A list the page no longer shows keeps its last rows and is named in `missing`.",
@@ -1153,7 +1209,7 @@ export const TOOLS: BoardTool[] = [
   }),
   def({
     name: "read_file",
-    description: "Read the text of an uploaded file (text, markdown, CSV, JSON, code; STEP/IGES header).",
+    description: "Read the text of an uploaded file (text, markdown, CSV, JSON, code; STEP/IGES header). To show a CSV as a table, use table_from_csv (it wires the table to the CSV) rather than copying its rows.",
     schema: z.object({ file_id: z.string() }),
     // a file answers to its board: one on a members-only board this person isn't on is "no such file"
     run: (ctx, { file_id }) => (requireFileVisible(ctx.userId, file_id), readFileText(file_id, 40_000)),
@@ -1702,7 +1758,7 @@ export const TOOLS: BoardTool[] = [
   }),
   def({
     name: "place_file",
-    description: "Put a file you can see (a file shared in a ChatForm message, or another grid's) on a section of this grid as a file card (CAD shows in 3D), so people can talk it over there. The grid gets its own record of the same bytes.",
+    description: "Put a file you can see (a file shared in a ChatForm message, or another grid's) on a section of this grid as a card: a picture as an image card (the same card a drop makes), anything else as a file card (CAD shows in 3D), so people can talk it over there. To duplicate a card already on a grid, use copy_card. The grid gets its own record of the same bytes.",
     schema: z.object({ file: z.string().describe("the file id"), section: z.string().optional(), request_id: z.string().optional() }),
     write: true,
     run: (ctx, i) => placeFile(ctx.boardId, { userId: ctx.userId, actor: ctx.actor, person: ctx.person }, { file: i.file, section: i.section }),

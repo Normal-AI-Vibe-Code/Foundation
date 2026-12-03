@@ -82,7 +82,7 @@ export interface NeuronOpenPort {
 }
 export interface NeuronSystem {
   card: NeuronEnd;
-  how: "connector" | "page" | "frame" | "machine";
+  how: "connector" | "page" | "frame" | "machine" | "file";
   /** the system's id (a connector), or the site's domain */
   where: string;
   /** it has lists the server can be asked for (card_outlets) */
@@ -215,6 +215,7 @@ export function buildNeuron(snap: NeuronSnapshot, subject: NeuronSubject): Neuro
     for (const p of o.ports ?? []) if (!wired.has(`${o.id}:${p.id}`)) (p.dir === "in" ? openIn : openOut).push({ card: end(o.id), port: p });
     if (o.kind !== "panel") continue;
     if (o.panel === "connector" && o.connector) systems.push({ card: end(o.id), how: "connector", where: o.connector, outlets: true });
+    else if (o.panel === "file" && /\.(csv|tsv)$/i.test(o.name)) systems.push({ card: end(o.id), how: "file", where: o.name, outlets: true });
     else if (o.panel === "machine") systems.push({ card: end(o.id), how: "machine", where: hostOfUrl(o.url) || "a machine", outlets: false });
     else if ((o.panel === "app" || o.panel === "link") && o.url) {
       const page = pageInBrowser({ panel: o.panel, url: o.url, via: o.via, fromMachine: o.fromMachine });

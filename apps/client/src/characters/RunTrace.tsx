@@ -9,7 +9,7 @@
  * the agent's full reasoning and what it read (docs/agent-harness.md §2), so nobody else is shown it.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AgentEvent } from "@foundation/protocol";
 import { api } from "../lib/api";
 import { crewAsk, planOf, TOOL_WORDS, titleOf, useSession, type Turn } from "../state/sessions";
@@ -36,6 +36,30 @@ export type TraceStep =
   | { kind: "error"; text: string };
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/**
+ * An agent's thought or answer as the paragraphs it wrote (2026-12-02, Josh: "a little more space between steps and
+ * paragraphs will make it easier to read"): a blank line starts a new one, with room between them; a single line
+ * break stays a line break. `tail` (a "More" press) sits at the end of the last.
+ */
+export function Paragraphs({ text, className, tail }: { text: string; className?: string; tail?: ReactNode }) {
+  const paras = text
+    .trim()
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return (
+    <div className={`agent-paras${className ? ` ${className}` : ""}`}>
+      {paras.map((p, i) => (
+        <p key={i}>
+          {p}
+          {i === paras.length - 1 && tail}
+        </p>
+      ))}
+      {!paras.length && tail}
+    </div>
+  );
+}
 
 /** a tool call's arguments as one short line: the values that say what it was for */
 export function argsLine(input: unknown): string {
@@ -226,7 +250,7 @@ function TraceStepRow({ step, last, live }: { step: TraceStep; last: boolean; li
         <span className="run-trace-mark" aria-hidden />
         <div>
           <b>Thought</b>
-          <p>{open || !long ? step.text.trim() : `${step.text.trim().slice(0, 210)}…`}</p>
+          <Paragraphs text={open || !long ? step.text : `${step.text.trim().slice(0, 210)}…`} />
           {long && (
             <button type="button" className="run-trace-more" onClick={() => setOpen(!open)}>
               {open ? "Less" : "All of it"}
@@ -242,7 +266,7 @@ function TraceStepRow({ step, last, live }: { step: TraceStep; last: boolean; li
         <span className="run-trace-mark" aria-hidden />
         <div>
           <b>Said</b>
-          <p>{clip(step.text.trim(), open ? 4000 : 400)}</p>
+          <Paragraphs text={clip(step.text.trim(), open ? 4000 : 400)} />
           {step.text.length > 400 && (
             <button type="button" className="run-trace-more" onClick={() => setOpen(!open)}>
               {open ? "Less" : "All of it"}

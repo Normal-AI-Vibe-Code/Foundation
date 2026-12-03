@@ -21,6 +21,7 @@ import { useActiveBoard } from "../shell/Presence";
 import { requestSnap } from "../state/store";
 import { closeTrail, focusTrail, useTrail } from "./state";
 import { edgePath, fileKind, layoutTrail, whereNow, type GridSection, type GridWire, type TrailLane, type TrailNode, type TrailStep } from "./model";
+import { Paragraphs } from "../characters/RunTrace";
 import "./trail.css";
 
 const crewVar = (hue: number) => `var(--color-crew-${((hue % 6) + 6) % 6})`;
@@ -520,15 +521,17 @@ function Capsule({ s, i, mine }: { s: TrailStep; i: number; mine: boolean }) {
         </span>
         {mine && args && <code className="trail-capsule-args">{args}</code>}
         {text && (mine || s.kind !== "tool") && (
-          <p className="trail-capsule-text">
-            {s.kind === "tool" && s.ok === false ? "Failed: " : ""}
-            {open || !long ? text.trim() : `${text.trim().slice(0, 150)}…`}
-            {long && (
-              <button type="button" className="trail-capsule-more" onClick={() => setOpen(!open)}>
-                {open ? "Less" : "All of it"}
-              </button>
-            )}
-          </p>
+          <Paragraphs
+            className="trail-capsule-text"
+            text={`${s.kind === "tool" && s.ok === false ? "Failed: " : ""}${open || !long ? text.trim() : `${text.trim().slice(0, 150)}…`}`}
+            tail={
+              long && (
+                <button type="button" className="trail-capsule-more" onClick={() => setOpen(!open)}>
+                  {open ? "Less" : "All of it"}
+                </button>
+              )
+            }
+          />
         )}
       </div>
     </li>

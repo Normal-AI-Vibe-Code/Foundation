@@ -8,6 +8,10 @@
  *     read from the page as the person who has it open sees it, so only for that person (an admin), or for an
  *     agent of the person who let agents use the browser. Nothing here starts the browser, signs in, or presses
  *     anything on the page.
+ *   - A CSV the page exported (a press on its Export, kept as data instead of a download: hostbrowser.ts) or links
+ *     to is an outlet of that page too, read the same way (2026-12-02).
+ *   - A CSV file card (a CSV dropped on a grid, or one in the archive put there) has its rows as an outlet: anyone
+ *     who can see the grid can pull it, since its bytes are already the grid's (2026-12-02).
  *   - Pulling an outlet makes a port for it on the card (`Port.outlet`), a table, and the wire between them. From
  *     then on it is an ordinary flow (flows.ts): the table's lens applies, and taking the wire off stops it. A
  *     connector's port is read again every minute while wired; a page's port is read again on Refresh (a press,
@@ -22,6 +26,8 @@ import { appendSection, boardMaps, OUTLET_MAX_ROWS, outletOf, outletWords, pageI
 import { editBoard, getBoard } from "./boards.ts";
 import { feedConnectors, fill, readConnectorForFlows } from "./flows.ts";
 import { readCardTables, type PageTable } from "./hostbrowser.ts";
+import { isCsvName, parseCsv } from "./csvdata.ts";
+import { fileBytesSync } from "./files.ts";
 
 /** who is asking: a page is read only for the person who has it open, or their agent */
 export interface OutletAsker {
@@ -31,7 +37,7 @@ export interface OutletAsker {
 
 interface Read {
   card: PanelDoc;
-  kind: "connector" | "page" | "other";
+  kind: "connector" | "page" | "file" | "other";
   /** each outlet with all of its rows */
   lists: Array<{ outlet: Outlet; rows: FlowRecord[] }>;
   /** when there are none: why, and what would change that */
@@ -81,16 +87,28 @@ async function read(boardId: string, panelId: string, who: OutletAsker): Promise
       used.add(id);
       const port = portFor(id, false);
       const name = t.title || `Table ${i + 1}`;
-      const from = `${card.name}'s page${page.title ? ` “${page.title.slice(0, 80)}”` : ""}${t.total && t.total > rows.length ? ` (it shows ${rows.length} of ${t.total} rows)` : ""}`;
+      const from = t.csv
+        ? `the CSV “${name}” from ${card.name}${t.total && t.total > rows.length ? ` (the first ${rows.length} of ${t.total} rows)` : ""}`
+        : `${card.name}'s page${page.title ? ` “${page.title.slice(0, 80)}”` : ""}${t.total && t.total > rows.length ? ` (it shows ${rows.length} of ${t.total} rows)` : ""}`;
       return [{ outlet: { ...outletOf(id, name, from, rows), columns, ...(port ? { port } : {}) }, rows }];
     });
-    return { card, kind: "page", lists, ...(lists.length ? {} : { why: `No table on the page ${card.name} is showing now. Open the page in it that lists what you want (a table with a header row), then look again.` }) };
+    return { card, kind: "page", lists, ...(lists.length ? {} : { why: `No table on the page ${card.name} is showing now, and it hasn't exported a CSV. Open the page in it that lists what you want (a table with a header row), or press its Export CSV, then look again.` }) };
+  }
+  if (card.panel === "file" && card.fileId && isCsvName(card.name, card.mime)) {
+    const got = fileBytesSync(card.fileId);
+    if (!got) return { card, kind: "file", lists: [], why: `${card.name}'s file couldn't be read from the archive.` };
+    const t = parseCsv(got.body.toString("utf8"), { name: card.name, maxRows: OUTLET_MAX_ROWS });
+    const { columns, rows } = pageRecords({ title: card.name, columns: t.columns, rows: t.rows });
+    if (!rows.length) return { card, kind: "file", lists: [], why: `${card.name} has a header and no rows.` };
+    const id = `csv:${pageOutletId(columns).slice(5)}`;
+    const port = portFor(id, false);
+    return { card, kind: "file", lists: [{ outlet: { ...outletOf(id, card.name.replace(/\.(csv|tsv)$/i, ""), `the CSV file ${card.name}${t.cut ? ` (the first ${rows.length} rows)` : ""}`, rows), columns, ...(port ? { port } : {}) }, rows }] };
   }
   return {
     card,
     kind: "other",
     lists: [],
-    why: card.mcp ? `${card.name} answers through its own tools (app_tools lists them).` : `${card.name} has no lists to pull: a connector gives its system's lists, and a page shown by the built-in browser gives the tables on it.`,
+    why: card.mcp ? `${card.name} answers through its own tools (app_tools lists them).` : `${card.name} has no lists to pull: a connector gives its system's lists, a page shown by the built-in browser gives the tables and CSVs on it, and a CSV file card gives its rows.`,
   };
 }
 
@@ -147,7 +165,7 @@ export async function pullOutlet(boardId: string, panelId: string, outletId: str
       next = { ...next, ports: [...next.ports, port] };
     }
     // a page's rows go on its port now (nothing else reads a page); a connector's are read by the flow
-    if (r.kind === "page") next = { ...next, outputs: { ...(next.outputs ?? {}), [port.id]: pageValue(card, outlet, rows) } };
+    if (r.kind === "page" || r.kind === "file") next = { ...next, outputs: { ...(next.outputs ?? {}), [port.id]: pageValue(card, outlet, rows) } };
     if (next !== card) m.objects.set(card.id, next);
 
     const own = m.sections.get(card.sectionId);

@@ -108,7 +108,7 @@ export async function placeHit(hit: SearchHit, wx: number, wy: number): Promise<
   return id;
 }
 
-function imageSize(src: string): Promise<{ w: number; h: number }> {
+export function imageSize(src: string): Promise<{ w: number; h: number }> {
   return new Promise((ok) => {
     const img = new Image();
     img.onload = () => ok({ w: img.naturalWidth || 480, h: img.naturalHeight || 360 });

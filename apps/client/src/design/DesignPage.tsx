@@ -39,6 +39,7 @@ import { WindowControls } from "../shell/WindowControls";
 import { SunGlyph, MicGlyph, PanelGlyph, PresentGlyph, SearchGlyph, SendGlyph } from "../shell/glyphs";
 import { CouncilGlyph } from "../characters/CouncilGlyph";
 import { TrailSpecimen } from "../trail/TrailGrid";
+import { TraceView, type TraceRun } from "../characters/RunTrace";
 import type { TrailLane } from "../trail/model";
 import { FitGlyph, LayoutGlyph, OsGlyph } from "../components/SectionView";
 import { MoreGlyph, ToolSheetBody, sectionTools } from "../components/SectionTools";
@@ -1579,6 +1580,9 @@ function DesignSections() {
       </Section>
       <Section title="Behind the grid" note="2026-11-26, Josh: “show how the agent council is thinking, even opening up a hidden grid … the T3 agents … visualized somewhere that you can look at to see what they are working on concurrently.” agenttrail's map (github.com/sodiumsun/agenttrail, MIT) on these tokens, opened by Expand on an agent's thinking (its pane) or See their work (the agents pane's T3 block), over the grid. The grid's sections are cards (raised paper, 300 × 104, card radius) in columns along their wires (the longest chain; five to a column, then the next), a status ring at each corner: an agent's violet arc spinning while one is in it, ok with a check once written, bad with ! when its last step there failed, a mist ring when only read. Editing / Revising / Retrying beside a small spinner when it changed in the last minute; a warn outline and Two at once when two agents write in it within two minutes. Each agent's way through is a dotted line (1 7) in its crew colour, quieter once it has finished; a handoff (one picked up where another finished, within ten minutes) is a dashed bar in the newcomer's colour with “A ⇢ B”. A T3 agent's folder is a dashed agent-tinted card of its files (a glyph by kind, + added, ~ changed, struck when removed). Run cards at the right: the face with a spinning ring at work, where it was asked, what it's doing behind beating dots, its plan, its last five steps with how long each took (bad in red). Pressing one follows it: the others dim and its chain hangs under where it stands on a dashed tether: the ask, then each thought (dashed, italic), tool (filled when it wrote, ringed when it read, red when it failed) and answer, 80 ms apart. Reasoning, a tool's arguments and its answer are the asker's alone; the rest of the grid sees the shape. Wheel zooms, drag pans; near, a section lists the cards changed in it; far, only the names.">
         <TrailDemo />
+      </Section>
+      <Section title="A run, step by step" note="2026-12-02, Josh: “a little more space between steps and paragraphs will make it easier to read.” The agent's pane shows its last run as a thread of steps (Thinking, under the seat): each thought and answer in the paragraphs it wrote (a blank line starts one; 8 px between them, at 1.6 line height), each step 16 px from the next on the thread. The chain behind the grid takes the same paragraphs, its capsules 12 px apart.">
+        <TraceSpecimen />
       </Section>
 
       <Section title="Collections" note="A collection gathers what the cards wired into it make: from the Character studio's flow, a stage's wire brings the pictures drawn there (sheets, expression sheets, portraits) and Output's brings the finished characters; another collection brings what it holds. ❖ in a section's right-click menu, and Character pipeline lays the whole flow into a section with one after Output. Folded (360 × 420) it is a stack of the five newest, fanned 9 px and 2.2° apart and opening wider on roll-over on the spring; Expand opens it to 920 × 700, a grid of tiles at least 140 wide, each on raised paper with a hairline (a character's tinted violet, as an agent's work is). A tile is pressed and pulled out as a copy, lifted as a carried card is; the tile stays, at 45 %, while its copy is out. Lay out in pipes it into a section, where each thing becomes a docked card the section arranges; its output dragged onto a section does the same. On tokens only.">
@@ -3496,7 +3500,7 @@ function TrailDemo() {
         tool({ at: t(110), tool: "concurrent_work", label: "seeing who else is at work", read: true, ms: 12, summary: "1 other agent is working on this grid now: Wren in “Cost report” …" }),
         tool({ at: t(90), tool: "read_card", label: "reading “Supplier list”", read: true, section: "suppliers", ms: 60, input: { id: "Supplier list" } }),
         tool({ at: t(70), tool: "read_card", label: "reading “Quotes”", read: true, section: "suppliers", ms: 30, ok: false, summary: "no card “Quotes” on this board" }),
-        { kind: "thought", at: t(60), tool: "", label: "thinking", read: true, ok: true, section: null, card: null, summary: "The supplier list has two prices for the hub bearing; the newer quote is the one the BOM points at, so I'll take that and note the other." },
+        { kind: "thought", at: t(60), tool: "", label: "thinking", read: true, ok: true, section: null, card: null, summary: "The supplier list has two prices for the hub bearing; the newer quote is the one the BOM points at, so I'll take that and note the other.\n\nThe quotes card isn't on this board, so the older price stays as a note beside the cell rather than a second row." },
         tool({ at: t(40), tool: "set_cells", label: "filling “Prices”", section: "prices", card: "c1", ms: 210, input: { table: "Prices", range: "B2:B9" } }),
         tool({ at: t(4), tool: "set_cells", label: "filling “Prices”", section: "prices", card: "c1", ms: undefined }),
       ],
@@ -3532,6 +3536,30 @@ function TrailDemo() {
   return (
     <div className="live-specimen" style={{ position: "relative" }} data-design-trail>
       <TrailSpecimen lanes={lanes} sections={sections} wires={wires} name="Rim drive" focus="kimi" now={now} />
+    </div>
+  );
+}
+
+/** a seat's last run, step by step: thoughts and answers in paragraphs, with room between steps (2026-12-02) */
+function TraceSpecimen() {
+  const at = Date.now() - 95_000;
+  const run: TraceRun = {
+    prompt: "Can you output the CSV from PartForm into the section on the right as a table.",
+    status: "done",
+    at,
+    finishedAt: at + 21_000,
+    events: [
+      { type: "thinking", text: "PartForm's page is the Airform BOM card. Its Export CSV was pressed a minute ago, so the export is one of the card's lists now.\n\nThe section to its right is Design; the table goes there, wired from the card, so people can see where the rows come from." },
+      { type: "tool", name: "card_outlets", input: { card: "pnl_5_h3qft" } },
+      { type: "tool_result", name: "card_outlets", ok: true, summary: "2 lists: bom-export.csv (412 rows), Registered parts (50 rows)" },
+      { type: "tool", name: "pull_outlet", input: { card: "pnl_5_h3qft", outlet: "page:part-number_name_qty", section: "Design" } },
+      { type: "tool_result", name: "pull_outlet", ok: true, summary: "a table in Design, wired from Airform BOM · 412 rows" },
+      { type: "text", text: "I put PartForm's CSV export in Design as a table: 412 rows, wired from the Airform BOM card.\n\nPress Export in PartForm again and the same table takes the new rows." },
+    ] as TraceRun["events"],
+  };
+  return (
+    <div className="live-specimen" style={{ maxWidth: 380 }} data-design-trace>
+      <TraceView run={run} />
     </div>
   );
 }

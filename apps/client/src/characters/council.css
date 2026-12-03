@@ -1676,7 +1676,7 @@ button.run-card:focus-visible {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1729,6 +1729,17 @@ button.run-card:focus-visible {
 }
 .run-trace-step.is-thought .run-trace-mark {
   box-shadow: 0 0 0 1.5px var(--color-agent);
+/* an agent's thought or answer, paragraph by paragraph (RunTrace Paragraphs): room between them */
+.agent-paras {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+}
+.run-trace-step .agent-paras p {
+  margin: 0;
+  line-height: 1.6;
+}
 }
 .run-trace-step.is-ok .run-trace-mark {
   background: var(--color-ok);

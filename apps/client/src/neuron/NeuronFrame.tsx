@@ -160,6 +160,7 @@ interface NodeSpec {
 function Head({ end, onGo, sub }: { end: NeuronEnd; onGo?: (id: string) => void; sub?: string }) {
   const body = (
     <>
+  file: "a CSV file on the grid",
       <i className="neuron-glyph" aria-hidden>
         {glyph(end.kind)}
       </i>

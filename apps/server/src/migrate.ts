@@ -18,9 +18,15 @@ import { BOARD_SCHEMA, boardMaps, isHostable, readTracks, setHuddleState, setNot
 import { editBoard, getBoard, listBoards } from "./boards.ts";
 import { nameOldSeats } from "./posted.ts";
 import { roster, setAvatar } from "./characters.ts";
+import { imageFileCardsToMedia } from "./filecards.ts";
+import { one } from "./db.ts";
+import type { FileRow } from "./files.ts";
 
 export function migrateAllBoards() {
   for (const b of listBoards()) migrateBoard(b.id);
+  // a picture is an image card, never a file card (filecards.ts): ones laid before that are moved once
+  const moved = imageFileCardsToMedia((id) => one<FileRow>("select id, name, mime, width, height from files where id = ?", id));
+  if (moved) console.log(`  pictures           ${moved} file card${moved === 1 ? "" : "s"} made image cards`);
   // council seats from before they had names of their own (posted.ts): named once, keeping the character each wore
   const avatars = roster().avatars;
   const system = { id: "system", email: "system@foundation.local", name: "Foundation", color: "#888", role: "admin" as const };

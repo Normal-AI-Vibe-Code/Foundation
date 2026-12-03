@@ -16,7 +16,8 @@ import { AnimatePresence, motion } from "motion/react";
 import type { SearchHit } from "@foundation/protocol";
 import { isNight, setNight } from "@foundation/ui";
 import { api, logout, search } from "../lib/api";
-import { addNote, addPanel, appendSectionLocal, createTable, getState, requestSnap, startMachine, startVm, updatePanel } from "../state/store";
+import { IMAGE, imageSize } from "../lib/hits";
+import { addMedia, addNote, addPanel, appendSectionLocal, createTable, getState, requestSnap, startMachine, startVm, updatePanel } from "../state/store";
 import { askAgent, getUi, setUi, toast, useUi } from "../state/ui";
 import { refreshSavedApps } from "../lib/frames";
 import { activeBoard } from "../sync/board";
@@ -347,6 +348,12 @@ export function openHit(h: SearchHit) {
   if (h.source === "file" && h.url) {
     const st = getState();
     const fileId = h.id.replace(/^file:/, "");
+    // a picture is an image card, the same card a drop makes (one kind of picture on a grid)
+    if (IMAGE.test(h.title)) {
+      const url = h.url;
+      void imageSize(url).then(({ w, h: ht }) => addMedia(st.activeSectionId, url, "image", h.title, w, ht));
+      return;
+    }
     addPanel(st.activeSectionId, { panel: "file", name: h.title, fileId });
     return;
   }

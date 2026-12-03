@@ -31,7 +31,8 @@ import { requireUser } from "./auth.ts";
 import { canSeeBoard } from "./members.ts";
 import { canWrite } from "./roles.ts";
 import { canSeeChatFile, getChannel, getMessage } from "./chat.ts";
-import { isCad, shareFileWith, storeFile } from "./files.ts";
+import { shareFileWith, storeFile } from "./files.ts";
+import { cardForFile, isPictureMime } from "./filecards.ts";
 import { bringFromPlace } from "./places.ts";
 import { visionArchiveAsset, visionArchiveListing } from "./vision.ts";
 
@@ -551,19 +552,19 @@ export function addReplayCard(boardId: string, by: { userId: string; actor: stri
 export function placeFile(boardId: string, by: { userId: string; actor: string; person?: boolean }, p: { file: string; section?: string }): { id: string; file: string; section: string } {
   const user = userById(by.userId);
   if (!user) throw new HttpError(403, "only a person's own files can be put on a grid this way");
-  const f = one<{ id: string; board_id: string | null; name: string; mime: string }>("select id, board_id, name, mime from files where id = ? and archived_at is null", p.file);
+  const f = one<{ id: string; board_id: string | null; name: string; mime: string; width: number | null; height: number | null }>("select id, board_id, name, mime, width, height from files where id = ? and archived_at is null", p.file);
   if (!f) throw new HttpError(404, "no such file");
   if (f.board_id === "chat" ? !canSeeChatFile(user, f.id) : f.board_id ? !canSeeBoard(user, f.board_id) : false) throw new HttpError(404, "no such file");
   if (!canWrite(user.id, boardId)) throw new HttpError(403, "View only: you can't put a card on that grid");
   const fileId = shareFileWith(f.id, boardId, user.id);
-  const cad = isCad(f.name);
   return editBoard(boardId, "agent", (doc) => {
     const m = boardMaps(doc);
     const sec = (p.section && m.sections.get(p.section)) || [...m.sections.values()].find((x) => ![...m.sections.values()].some((k) => k.parent === x.id));
     if (!sec) throw new HttpError(400, "This grid has no section to put it in");
-    const id = uid("pnl");
-    const panel: PanelDoc = { id, kind: "panel", panel: "file", sectionId: sec.id, name: f.name, x: 0, y: 0, float: false, bornAt: Date.now(), w: cad ? 460 : 420, h: cad ? 380 : 340, fileId, mime: f.mime, ports: [], createdBy: by.actor };
-    m.objects.set(id, panel);
+    // a picture lands as an image card, the same card a drop makes; anything else as a file card
+    const picture = isPictureMime(f.mime);
+    const id = uid(picture ? "media" : "pnl");
+    m.objects.set(id, cardForFile({ id, sectionId: sec.id, x: 0, y: 0, float: false, bornAt: Date.now(), createdBy: by.actor }, { ...f, id: fileId }));
     logActivity(doc, { who: by.actor, role: by.person ? "human" : "agent", text: `brought ${f.name} from ChatForm`, objectId: id });
     return { id, file: fileId, section: sec.id };
   });
