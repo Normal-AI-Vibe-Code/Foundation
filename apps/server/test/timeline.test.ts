@@ -556,6 +556,10 @@ test("a subsystem's timer is the subsystem's: flows' fill is not the person who 
   timeline.flushTimeline();
   const s = await slice(C.ada, g.id);
   assert.deepEqual(kinds(s, "wire.add").map((e) => e.actor.name), ["Ada Lovelace"], "the wire is hers");
+  assert.deepEqual(kinds(s, "wire.add")[0].data, { from: a.id, to: b.id, fromPort: TABLE_PORT, toPort: TABLE_PORT }, "its ends to the port, so the neuron view can put it back");
+  // the wires alone, for the neuron view's history: only wire events, and reading it wrote nothing
+  const wires = (await slice(C.ada, g.id, "&kind=wire")) as unknown as { events: TimelineEvent[] };
+  assert.deepEqual(wires.events.map((e) => e.kind), ["wire.add"]);
   const fed = s.events.filter((e) => e.object === b.id && e.kind === "card.edit");
   assert.ok(fed.length >= 1, "the fill shows");
   assert.ok(fed.every((e) => e.actor.kind === "system" && e.actor.name === "Flows"), "and it is Flows', not hers");

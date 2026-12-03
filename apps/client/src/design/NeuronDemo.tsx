@@ -1,12 +1,15 @@
 /**
  * #/design: the neuron view (neuron/NeuronFrame.tsx) from a made-up section. No server, no board: every state a
  * side can be in is here. Wide: the stage (floating nodes, roads, the outlined column) for a section with wires in and out, a connector's lists ready to pull, a page whose
- * live page isn't open, a fed table, the address for other programs, and its console. Narrow: a card, stacked.
+ * live page isn't open, a fed table, the address for other programs, and its console; vehicles on the live roads
+ * (a shape per kind of data), words riding the roads, where its app's code lives, and its connections over time.
+ * Narrow: a card, stacked.
  */
-import type { Outlet } from "@foundation/protocol";
+import type { Outlet, TimelineEvent } from "@foundation/protocol";
 import { CouncilView, type CouncilSeat } from "../characters/Council";
 import { buildNeuron, type NeuronSnapshot } from "../neuron/model";
-import { NeuronFrame, type ConsoleLine, type OutletsState } from "../neuron/NeuronFrame";
+import { wireHistory } from "../neuron/history";
+import { NeuronFrame, type ConsoleLine, type OutletsState, type SourceState, type WireHistoryState } from "../neuron/NeuronFrame";
 
 const NOW = Date.UTC(2026, 10, 30, 15, 0);
 const port = (id: string, name: string, dir: "in" | "out", type: string, outlet?: string) => ({ id, name, dir, type, ...(outlet ? { outlet } : {}) });
@@ -70,6 +73,55 @@ const LINES: ConsoleLine[] = [
 const seat = (id: string, name: string, hue: number, status: CouncilSeat["status"], doing?: string): CouncilSeat => ({ id, name, agentName: "Claude", agentKey: "claude", provider: "claude", where: "cloud", service: "Claude Code on the server, on its Claude subscription", tools: true, place: "supply", postedBy: "Josh", hue, status, doing, mood: status === "working" ? "working" : "idle" });
 const SEATS = [seat("a", "Garnet", 0, "working", "pulling the undocumented parts into a table"), seat("b", "Lark", 2, "idle")];
 
+const SOURCES: SourceState[] = [
+  {
+    card: "part",
+    name: "Airform BOM",
+    state: "ok",
+    source: {
+      kind: "github",
+      name: "joshleong/PartForm",
+      url: "https://github.com/joshleong/PartForm",
+      branch: "main",
+      commits: [
+        { sha: "9c41e2a", message: "BOM export keeps the vendor column", author: "Josh Leong", at: NOW - 40 * 60_000, url: "https://github.com/joshleong/PartForm" },
+        { sha: "17ab0f3", message: "Registered parts: page through 50 at a time", author: "Garnet", at: NOW - 5 * 3600_000 },
+        { sha: "e0d9c55", message: "First press opens the parts list", author: "Josh Leong", at: NOW - 30 * 3600_000 },
+      ],
+    },
+  },
+];
+
+let ev = 0;
+const wire = (kind: "wire.add" | "wire.remove", id: string, from: string, fromPort: string, to: string, toPort: string, who: string, ago: number): TimelineEvent => ({
+  id: `d${++ev}`,
+  board: "company",
+  section: "supply",
+  at: NOW - ago * 60_000,
+  kind,
+  actor: { kind: who === "Garnet" ? "agent" : "person", id: who, name: who },
+  object: id,
+  text: "",
+  data: { from, to, fromPort, toPort },
+});
+const HISTORY: WireHistoryState = {
+  state: "ok",
+  canUndo: true,
+  canRedo: false,
+  entries: wireHistory(
+    [
+      wire("wire.add", "l1", "vision", "v_out", "bom", "b_in", "Josh Leong", 90),
+      wire("wire.add", "l0", "brief", "text", "bom", "b_in", "Josh Leong", 70),
+      wire("wire.add", "l3", "bom", "b_crit", "crit", "rows", "Garnet", 20),
+      wire("wire.remove", "l0", "brief", "text", "bom", "b_in", "Josh Leong", 9),
+      wire("wire.add", "l5", "bom", "b_out", "ff", "f_in", "Josh Leong", 8),
+    ],
+    Object.fromEntries(SNAP.links.map((l) => [l.id, l])),
+    new Set(["bom", "part", "crit"]),
+    (id) => SNAP.objects.find((o) => o.id === id)?.name,
+  ),
+};
+
 const MCP = { all: "http://localhost:4410/mcp?board=company", code: "http://localhost:4410/mcp?board=company&mode=code" };
 const none = () => {};
 
@@ -105,6 +157,12 @@ export function NeuronDemo() {
           onTableCsv={none}
           onCopy={none}
           onTerminal={none}
+          sources={SOURCES}
+          history={HISTORY}
+          onRevert={none}
+          onRevertTo={none}
+          onUndoWire={none}
+          onRedoWire={none}
         />
       </div>
       <div className="adapt-row">

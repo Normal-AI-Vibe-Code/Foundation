@@ -23,12 +23,14 @@ import { archiveFile, listFiles, reindexFilesIfNeeded, requireFileVisible, serve
 import { integrationStatus, searchAll } from "./search.ts";
 import { listApps, probeApp, saveApp } from "./apps.ts";
 import { checkRepo, repoCommits, repoInfo, repoReadme } from "./github.ts";
+import { localProjects, LOCAL_GRID_ID, readSource, SourceRefused } from "./gitsource.ts";
 import { companySnapshot, connectorEvents, followTwinNow, readConnector, watchFactoryForm, watchFactoryTwin } from "./connectors.ts";
 import { forgetTwin, startFactoryForm, TWIN_CONNECTOR } from "./factorytwin.ts";
 import { createAsk, listAsks, resolveAsk, startHermes } from "./hermes.ts";
 import { getJob, jobShown, listJobs, startJob } from "./jobs.ts";
 import { claudeAccount, followRun, listSessions, pickRuntime, runtimes, seatRuns, sessionTurns, settleOrphanRuns, startRun, stopAllRuns, stopEveryRun, stopRun } from "./agent.ts";
 import { apiState, claudeModels, clearApiKey, federationState, setApiKey, setDefaultModel, setFederation } from "./agentkinds.ts";
+import { clearVendorKey, parseVendor, setVendorKey, setVendorModel, vendorModels, vendorStates } from "./vendors.ts";
 import { t3Thread, t3Threads } from "./t3.ts";
 import { hostTerminals, requestHostTerminal } from "./hostterm.ts";
 import { cardPageOf, hostBrowserRunning, requestHostBrowser } from "./hostbrowser.ts";
@@ -658,6 +660,27 @@ r.get("/api/repo", async (req) => {
   }
   const [info, readme, commits] = await Promise.all([repoInfo(repo), repoReadme(repo).catch(() => ""), repoCommits(repo).catch(() => [])]);
   return { info, readme: readme.slice(0, 40_000), commits };
+});
+/**
+ * Where an app card's code lives (the neuron view, gitsource.ts): GitHub, a Gitea server named in
+ * FOUNDATION_GITEA_HOSTS, or a project This computer's grid watches. The card's own `repo` is read from the board,
+ * so the request names a card, never an address; reading writes nothing.
+ */
+r.get("/api/boards/:id/source", async (req) => {
+  const u = requireUser(req);
+  requireBoard(u, req.params.id);
+  const card = req.query.get("card") ?? "";
+  const o = boardMaps(getBoard(req.params.id).doc).objects.get(card) as { kind?: string; repo?: unknown } | undefined;
+  if (!o || o.kind !== "panel") throw new HttpError(404, "no such card");
+  const repo = typeof o.repo === "string" ? o.repo : "";
+  try {
+    // This computer's grid is read only where it already is (getBoard would make it) and the reader may see it
+    const local = canSeeBoard(u, LOCAL_GRID_ID) ? () => (one("select 1 from boards where id = ?", LOCAL_GRID_ID) ? localProjects(getBoard(LOCAL_GRID_ID).doc) : []) : null;
+    return { source: await readSource(repo, local) };
+  } catch (e) {
+    if (e instanceof SourceRefused) return { why: e.message };
+    throw new HttpError(502, `Couldn't read its repository: ${(e as Error).message}`);
+  }
 });
 r.get("/api/company", async (req) => {
   requireUser(req);

@@ -10,6 +10,10 @@
  *     server's word on the table it fills, its open ports, a table's rows as CSV; a card inside opens as its own
  *     subject; Esc puts it away; ⌘K opens it on the grid, with the address for other programs
  *  3. a connector whose system isn't configured says why, in the system's words, and offers nothing to pull
+ *  (2026-12-02) roads a little thinner with vehicles on the live ones, a shape per kind of data, masked to the road
+ *  and under its deck; no dotted roads; the words ride the road itself; rolled over, a vehicle pulls off to the side
+ *  and a callout says what it carries. Under the subject, where its app's code lives and its connections over time:
+ *  a wire taken off from there, the taking off undone and redone, and put back from its entry.
  *  4. an app behind a sign-in (a page of the built-in browser, as PartForm is): not live, the card has a first
  *     press in its middle; the view says the page isn't open and offers Go live; live, the table on its page is
  *     offered, pulled into a table wired from the card, and taken as CSV. Someone who isn't an admin is offered
@@ -35,6 +39,20 @@ let SEC = "";
 let APP = "";
 let TABLE = "";
 let BOM = "";
+let REPO_APP = "";
+
+/** put the pointer on a road, on its lead just outside the column */
+async function rollOver(p: Page, view: ReturnType<Page["locator"]>, road: string) {
+  const pt = await view.locator(`g.neuron-road[data-road="${road}"] .neuron-road-core`).evaluate((e) => {
+    const path = e as SVGPathElement;
+    const total = path.getTotalLength();
+    const q = path.getPointAtLength(path.closest(".is-in") ? total - 40 : 40);
+    const m = path.getScreenCTM()!;
+    return { x: q.x * m.a + q.y * m.c + m.e, y: q.x * m.b + q.y * m.d + m.f };
+  });
+  await p.mouse.move(pt.x - 30, pt.y + 60);
+  await p.mouse.move(pt.x, pt.y, { steps: 4 });
+}
 
 const tool = async <T = unknown>(name: string, data: object, on = board, c = ctx): Promise<T> => {
   const r = await c.request.post(`${CLIENT}/api/boards/${on}/tools/${name}`, { data: { request_id: `${name}-${Math.random()}`, ...data } });
@@ -46,7 +64,7 @@ const spills = (p: Page, root: string) =>
   p.evaluate((sel) => {
     const el = document.querySelector<HTMLElement>(sel)!;
     const box = el.getBoundingClientRect();
-    return [...el.querySelectorAll<HTMLElement>(".neuron-node, .neuron-label, .neuron-address, .neuron-core-card, .neuron-console-head, .neuron-column")].filter((n) => {
+    return [...el.querySelectorAll<HTMLElement>(".neuron-node, .neuron-callout, .neuron-record, .neuron-address, .neuron-core-card, .neuron-console-head, .neuron-column")].filter((n) => {
       const r = n.getBoundingClientRect();
       return r.width > 0 && (r.right > box.right + 1 || r.left < box.left - 1);
     }).map((n) => `${n.className.slice(0, 60)} ${Math.round(n.getBoundingClientRect().left - box.left)}..${Math.round(n.getBoundingClientRect().right - box.left)} of ${Math.round(box.width)}`);
@@ -67,6 +85,7 @@ test.beforeAll(async ({ browser }) => {
   APP = (await tool<{ id: string }>("add_panel", { section: "Floor", panel: "app", name: "Parts feed", text: "emits the parts list", ports: [{ name: "parts", dir: "out", type: "bom" }, { name: "spare", dir: "out", type: "text" }] })).id;
   TABLE = (await tool<{ id: string }>("add_table", { section: "Supply", name: "Parts", columns: ["", "", ""], rows: [] })).id;
   BOM = (await tool<{ id: string }>("add_panel", { section: "Supply", panel: "connector", name: "BomForm", connector: "bomform", text: "BOMs, certification, critical components", ports: [{ name: "in", dir: "in", type: "json" }, { name: "out", dir: "out", type: "json" }] })).id;
+  REPO_APP = (await tool<{ id: string }>("add_panel", { section: "Supply", panel: "app", name: "Parts app", repo: "C:/Dev/Nowhere-e2e" })).id;
   await tool("send_to_port", { panel: APP, port: "parts", value: [{ part: "bolt M6", qty: 40, vendor: "Fastco" }, { part: "bracket, bent", qty: 2, vendor: "Bendit" }, { part: "motor 48V", qty: 6, vendor: "Volta" }] });
   await tool("connect", { from_panel: APP, from_port: "parts", to_panel: TABLE, to_port: "rows", label: "the parts list" });
   await ada.goto(`/?board=${board}`);
@@ -96,9 +115,20 @@ test("1 · #/design: lanes by type, packets only where something flows, a connec
     await expect.poll(() => view.locator("g.neuron-road path.neuron-road-bed").evaluateAll((ps) => ps.every((p) => (p.getAttribute("d") ?? "").startsWith("M")))).toBe(true);
     const stroke = (id: string) => view.locator(`g.neuron-road[data-road="${id}"] .neuron-road-core`).evaluate((e) => getComputedStyle(e).stroke);
     expect(await stroke("in:l1")).not.toBe(await stroke("in:l2"));
-    // packets ride only a road whose source holds a value (the note's text isn't a panel's output)
-    await expect(view.locator('g.neuron-road[data-road="in:l1"] .neuron-road-packets')).toHaveCount(1);
-    await expect(view.locator('g.neuron-road[data-road="in:l2"] .neuron-road-packets')).toHaveCount(0);
+    // vehicles ride only a road whose source holds a value (the note's text isn't a panel's output), in its type's shape
+    await expect(view.locator('g.neuron-road[data-road="in:l1"] .neuron-vehicle')).toHaveCount(3);
+    await expect(view.locator('g.neuron-road[data-road="in:l2"] .neuron-vehicle')).toHaveCount(0);
+    await expect(view.locator('g.neuron-road[data-road="in:l1"]')).toHaveAttribute("data-vehicle", "disc");
+    await expect(view.locator('g.neuron-road[data-road="in:l2"]')).toHaveAttribute("data-vehicle", "capsule");
+    // masked to the road's own width, under its deck; and they move
+    expect(await view.locator('g.neuron-road[data-road="in:l1"] .neuron-road-traffic').getAttribute("mask")).toMatch(/^url\(#/);
+    const at = () => view.locator('g.neuron-road[data-road="in:l1"] .neuron-vehicle').first().evaluate((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.x)},${Math.round(r.y)}`; });
+    const p0 = await at();
+    await settle(ada, 400);
+    expect(await at(), "a vehicle drives").not.toBe(p0);
+    // a little thinner than before (18), and no dotted road anywhere
+    expect(await view.locator('g.neuron-road[data-road="in:l1"] .neuron-road-bed').evaluate((e) => getComputedStyle(e).strokeWidth)).toBe("12px");
+    expect(await view.locator("g.neuron-road.is-maybe .neuron-road-core").evaluateAll((els) => els.filter((e) => !["none", "1px", "1"].includes(getComputedStyle(e).strokeDasharray)).length)).toBe(0);
     // roads keep to the grid's rules: every straight run is level, upright or 45°
     const runs = await view.locator("g.neuron-road path.neuron-road-bed").evaluateAll((ps) =>
       ps.flatMap((p) => {
@@ -118,11 +148,37 @@ test("1 · #/design: lanes by type, packets only where something flows, a connec
       }),
     );
     expect(Math.max(0, ...runs), "a run that is neither level, upright nor 45°").toBeLessThan(1.5);
-    // a road meets the column at its edge, and its label rides it just outside: in on the left, out on the right
+    // a road meets the column at its edge, and its words ride the road itself just outside: in on the left, out on the right
     const col = (await view.locator(".neuron-column").boundingBox())!;
-    for (const b of await view.locator(".neuron-label.is-in").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right))) expect(b).toBeLessThanOrEqual(col.x);
-    for (const b of await view.locator(".neuron-label.is-out").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().left))) expect(b).toBeGreaterThanOrEqual(col.x + col.width);
-    await expect(view.locator('[data-neuron-label="in:l1"]')).toContainText("designs → parts & BOM lines");
+    await expect(view.locator("g.neuron-road-text textPath").first()).toBeAttached();
+    // (a road whose straight run is too short to hold words carries none: its callout says them)
+    const words = (side: "in" | "out") => view.locator(`g.neuron-road.is-${side} .neuron-road-text`).evaluateAll((els) =>
+        els.flatMap((g) => [...g.querySelectorAll("text")].filter((t) => t.textContent).map((t) => ({ left: t.getBoundingClientRect().left, right: t.getBoundingClientRect().right, id: g.getAttribute("data-neuron-label"), text: t.textContent }))),
+      );
+    const ins = await words("in");
+    const outs = await words("out");
+    expect(ins.length + outs.length, "most roads carry their words").toBeGreaterThan(4);
+    for (const o of ins) expect(o.right, JSON.stringify(o)).toBeLessThanOrEqual(col.x);
+    for (const o of outs) expect(o.left, JSON.stringify(o)).toBeGreaterThanOrEqual(col.x + col.width);
+    await expect(view.locator('[data-neuron-label="in:l1"]')).toHaveAttribute("data-words", /designs → parts & BOM lines/);
+    // fitted to their straight lead: no road's words climb its bends (each text box is about as flat as one line)
+    expect(await view.locator(".neuron-road-text text").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height > 22).map((e) => e.textContent))).toEqual([]);
+    // rolled over: a vehicle pulls off beside the road, the words give way to a callout of what it carries
+    await rollOver(ada, view, "in:l1");
+    await expect(view.locator('[data-neuron-callout="in:l1"]')).toBeVisible();
+    await expect(view.locator('[data-neuron-callout="in:l1"]')).toContainText("cad");
+    await expect(view.locator('[data-neuron-callout="in:l1"]')).toContainText("designs → parts & BOM lines");
+    await expect(view.locator('g.neuron-road[data-road="in:l1"] .neuron-parked')).toHaveCount(1);
+    await settle(ada, 700);
+    await demo.screenshot({ path: `${SHOTS}/12_design-roll-over-${when}.png` });
+    await ada.mouse.move(2, 2);
+    await expect(view.locator("[data-neuron-callout]")).toHaveCount(0);
+    // under the subject: where its app's code lives, and its connections over time
+    await expect(view.locator('[data-neuron-source] [data-neuron-repo-kind="github"]')).toContainText("joshleong/PartForm");
+    await expect(view.locator("[data-neuron-source] .neuron-commit")).toHaveCount(3);
+    await expect(view.locator("[data-neuron-history] .neuron-wire")).toHaveCount(5);
+    await expect(view.locator('[data-neuron-history] .neuron-wire[data-neuron-wire="l0"][data-neuron-did="disconnected"] [data-neuron-revert]')).toBeEnabled();
+    await expect(view.locator('[data-neuron-history] .neuron-wire[data-neuron-wire="l0"][data-neuron-did="connected"] [data-neuron-revert]')).toBeDisabled();
     // the connector's lists: one on its out port, one pulled, one not; the page says what to do
     await expect(view.locator('[data-neuron-system="bom"][data-neuron-outlet]')).toHaveCount(3);
     await expect(view.locator('[data-neuron-outlet="costs"] [data-neuron-pull]')).toHaveText("Pulling…");
@@ -187,10 +243,11 @@ test("2 · a section's header opens it: council, a wire as a lane, open ports, C
   // what's on it, small, on its node; what the server did with it, on its road's label
   await expect(lane.locator(".flow-sample td").first()).toHaveText("bolt M6");
   const wire = await lane.getAttribute("data-neuron-lane");
-  await expect(view.locator(`[data-neuron-label="in:${wire}"]`)).toContainText("3 of 3 rows → Parts");
-  await expect(view.locator(`g.neuron-road[data-road="in:${wire}"] .neuron-road-packets`)).toHaveCount(1);
+  await expect(view.locator(`[data-neuron-label="in:${wire}"]`)).toHaveAttribute("data-words", /3 of 3 rows → Parts/);
+  await expect(view.locator(`g.neuron-road[data-road="in:${wire}"] .neuron-vehicle`)).toHaveCount(3);
+  await expect(view.locator(`g.neuron-road[data-road="in:${wire}"]`)).toHaveAttribute("data-vehicle", "hex");
   await expect(view.locator('[data-neuron-side="out"] .neuron-node.is-lane')).toHaveCount(0);
-  // its open ports: the connector's in and out, each a node with a dotted road
+  // its open ports: the connector's in and out, each a node with a faint road
   await expect(view.locator('[data-neuron-side="in"] .neuron-node.is-port')).toHaveCount(1);
   await expect(view.locator('[data-neuron-side="out"] .neuron-node.is-port')).toHaveCount(1);
   // the subject's column is outlined, its council on top and its console at its foot, inside it
@@ -218,6 +275,32 @@ test("2 · a section's header opens it: council, a wire as a lane, open ports, C
   expect(await spills(ada, ".neuron:not(.is-inline)")).toEqual([]);
   await settle(ada, 700);
   await ada.screenshot({ path: `${SHOTS}/04_section-night.png` });
+
+  // where the app in it keeps its code: a folder This computer's grid doesn't watch says so
+  await expect(view.locator(`[data-neuron-repo="${REPO_APP}"]`)).toContainText(/isn't one of the projects|This computer/);
+  // its connections over time: the wire that feeds it, made by Admin
+  const made = view.locator(`[data-neuron-history] .neuron-wire[data-neuron-wire="${wire}"][data-neuron-did="connected"]`);
+  await expect(made).toContainText("Parts feed → Parts");
+  await expect(made).toContainText("by Admin");
+  // taken off from there: the lane goes; undone, it's back; redone, gone again
+  await made.locator("[data-neuron-revert]").click();
+  await expect.poll(async () => !!(await state(ada)).links[wire!]).toBe(false);
+  await expect(lane).toHaveCount(0);
+  await view.locator("[data-neuron-wire-undo]").click();
+  await expect.poll(async () => !!(await state(ada)).links[wire!]).toBe(true);
+  await expect(lane).toHaveCount(1);
+  await view.locator("[data-neuron-wire-redo]").click();
+  await expect.poll(async () => !!(await state(ada)).links[wire!]).toBe(false);
+  await expect(view.locator("[data-neuron-wire-undo]")).toBeEnabled();
+  await expect(view.locator("[data-neuron-wire-redo]")).toBeDisabled();
+  // the history keeps the taking off (twice: the press and the redo); its entry puts it back, under its own id
+  const off = view.locator(`[data-neuron-history] .neuron-wire[data-neuron-wire="${wire}"][data-neuron-did="disconnected"]`).first();
+  await expect(off).toBeVisible({ timeout: 15_000 });
+  await settle(ada, 500);
+  await ada.screenshot({ path: `${SHOTS}/13_history-night.png` });
+  await off.locator("[data-neuron-revert]").click();
+  await expect.poll(async () => (await state(ada)).links[wire!]?.to.panel).toBe(TABLE);
+  await expect(lane).toHaveCount(1);
 
   // a card inside is a subject of its own: the table, with the lane into it
   await view.locator(`[data-neuron-card="${TABLE}"]`).click();
@@ -359,7 +442,7 @@ test("4 · an app behind a sign-in: a first press on its card, Go live from the 
   const out = view.locator('[data-neuron-side="out"] .neuron-node.is-lane');
   await expect(out).toHaveCount(1);
   await expect(out).toContainText("Customers · from DeployForm");
-  await expect(view.locator(`[data-neuron-label="out:${await out.getAttribute("data-neuron-lane")}"]`)).toContainText("3 of 3 rows → Customers · from DeployForm");
+  await expect(view.locator(`[data-neuron-label="out:${await out.getAttribute("data-neuron-lane")}"]`)).toHaveAttribute("data-words", /3 of 3 rows → Customers · from DeployForm/);
   await expect(outlet.locator("[data-neuron-pull]")).toHaveText("Show its table");
   await settle(ada, 600);
   await ada.screenshot({ path: `${SHOTS}/10_page-pulled-lane-night.png` });

@@ -804,7 +804,17 @@ function eventFromChange(l: Live, c: Change, live: ReturnType<typeof boardMaps> 
     const from = fromId && live ? cardOf(fromId, live.objects.get(fromId)) : null;
     const to = toId && live ? cardOf(toId, live.objects.get(toId)) : null;
     const words = `${q(from?.name ?? "a card")} to ${q(to?.name ?? "a card")}`;
-    ev({ section: from?.section ?? null, kind: c.action === "add" ? "wire.add" : "wire.remove", object: c.id, text: c.action === "add" ? `wired ${words}` : `unwired ${words}`, data: { from: fromId, to: toId } });
+    // the wire's ends to the port, and its label: enough for the neuron view's history to put it back exactly
+    const fromPort = idOf(rec(link.from)?.port);
+    const toPort = idOf(rec(link.to)?.port);
+    const label = clip(link.label, 120);
+    ev({
+      section: from?.section ?? null,
+      kind: c.action === "add" ? "wire.add" : "wire.remove",
+      object: c.id,
+      text: c.action === "add" ? `wired ${words}` : `unwired ${words}`,
+      data: { from: fromId, to: toId, ...(fromPort ? { fromPort } : {}), ...(toPort ? { toPort } : {}), ...(label ? { label } : {}) },
+    });
   } else if (c.t === "asks") askEvents(l, c, live);
 }
 
@@ -1418,6 +1428,19 @@ export interface SliceQuery {
 }
 
 /** the timeline of a grid (or a section of it) for one reader: who may read what is in docs/timeline.md "Who may read what" */
+/**
+ * Every wire made and taken off on a grid in a stretch, oldest first (the neuron view's history of connections):
+ * read only, the same events and actors timelineFor shows, without the rest.
+ */
+export function wireHistoryFor(reader: UserInfo, boardId: string, from: number, to: number, limit = 500): { board: string; from: number; to: number; events: TimelineEvent[]; more: boolean } {
+  flushBoard(boardId);
+  const n = Math.max(1, Math.min(2000, Math.floor(limit)));
+  const rows = all<EventRow>(`select rowid as n, * from timeline_events where board_id = ? and at >= ? and at <= ? and kind in ('wire.add', 'wire.remove') order by at desc, rowid desc limit ?`, boardId, from, to, n + 1);
+  const more = rows.length > n;
+  const events = rows.slice(0, n).reverse().map((r) => eventFor(r, reader));
+  return { board: boardId, from, to, events, more };
+}
+
 export function timelineFor(reader: UserInfo, boardId: string, qy: SliceQuery): TimelineSlice {
   flushBoard(boardId);
   const from = qy.from;
@@ -1629,6 +1652,8 @@ export function timelineRoutes(r: Router) {
     const rawLimit = req.query.get("limit");
     const limit = rawLimit === null || rawLimit === "" ? 500 : Number(rawLimit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 2000) throw new HttpError(400, "limit is 1 to 2000");
+    // the wires alone, across the whole grid (the neuron view's history: a wire into a section starts outside it)
+    if (req.query.get("kind") === "wire") return wireHistoryFor(u, req.params.id, from, to, limit);
     const section = req.query.get("section") || null;
     if (section && (section.length > 80 || !/^[\w:*.-]+$/.test(section))) throw new HttpError(400, "section is a section's id");
     return timelineFor(u, req.params.id, { section: section === "*" ? null : section, from, to, limit });

@@ -137,6 +137,14 @@
   position: relative;
   z-index: 2;
   min-width: 0;
+  /* its empty space lets the pointer through to the roads under it; what is in it takes it back */
+  pointer-events: none;
+}
+.neuron-field > * {
+  pointer-events: auto;
+}
+.neuron-stage.is-narrow .neuron-field {
+  pointer-events: auto;
 }
 .neuron-field.is-in {
   margin-left: var(--space-5);
@@ -586,7 +594,7 @@
   cursor: text;
 }
 
-/* ---- the roads ---- */
+/* ---- the roads (2026-12-02: a little thinner, vehicles under a deck, their words on the road itself) ---- */
 .neuron-roads {
   position: absolute;
   inset: 0;
@@ -605,26 +613,50 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* the bed: thick, quiet, the road itself. It draws itself in from its source */
+/* the bed: the road itself, quiet. It draws itself in from its source */
 .neuron-road-bed {
   stroke: color-mix(in srgb, var(--color-frost) 9%, transparent);
-  stroke-width: 18;
+  stroke-width: 12;
   stroke-dasharray: 1;
   animation: neuron-road-draw 760ms var(--ease-out-soft) both;
   animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 160ms);
   transition: stroke-width var(--dur-quick) var(--ease-spring);
 }
 .neuron-road.is-live .neuron-road-bed {
-  stroke: color-mix(in srgb, var(--tone) 22%, color-mix(in srgb, var(--color-frost) 6%, transparent));
+  stroke: color-mix(in srgb, var(--tone) 20%, color-mix(in srgb, var(--color-frost) 6%, transparent));
 }
 .neuron-road.is-maybe .neuron-road-bed {
   stroke: color-mix(in srgb, var(--color-frost) 5%, transparent);
 }
-/* the wire down its middle, in the type's tone */
+/* the mask the traffic shows through: the bed's width, square at its ends so vehicles go under the node and the column */
+.neuron-road .neuron-road-mask {
+  /* a mask shows what is under white: white in any room */
+  stroke: var(--color-over-room);
+  stroke-width: 12;
+  stroke-linecap: butt;
+}
+/* the vehicles: one shape per kind of data, in its tone */
+.neuron-vehicle use,
+.neuron-parked-car use {
+  fill: var(--tone);
+  stroke: color-mix(in srgb, var(--color-void) 70%, transparent);
+  stroke-width: 0.8;
+}
+.neuron-road-traffic {
+  animation: neuron-fade-in 500ms var(--ease-out-soft) both;
+  animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 860ms);
+}
+/* the deck: a glaze laid over the traffic, so it runs under the road's surface */
+.neuron-road-deck {
+  stroke: color-mix(in srgb, var(--color-frost) 7%, transparent);
+  stroke-width: 12;
+  pointer-events: none;
+}
+/* the wire down its middle, in the type's tone: over the deck, thin */
 .neuron-road-core {
   stroke: var(--tone);
-  stroke-width: 3;
-  opacity: 0.42;
+  stroke-width: 1.5;
+  opacity: 0.4;
 }
 .neuron-road.is-live .neuron-road-core,
 .neuron-road.is-idle .neuron-road-core {
@@ -633,27 +665,20 @@
   animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 160ms);
 }
 .neuron-road.is-live .neuron-road-core {
-  opacity: 0.9;
+  opacity: 0.75;
 }
-/* not wired yet: dots, not a line */
+/* not wired yet: a fainter road, solid (no dots) */
 .neuron-road.is-maybe .neuron-road-core {
-  stroke-dasharray: 1 11;
-  stroke-width: 3.4;
-  opacity: 0.7;
+  opacity: 0.28;
   animation: neuron-fade-in 600ms var(--ease-out-soft) both;
   animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 420ms);
 }
-/* packets: only while its source holds a value */
-.neuron-road-packets {
-  stroke: var(--tone);
-  stroke-width: 7;
-  stroke-dasharray: 16 144;
-  animation:
-    neuron-fade-in 400ms var(--ease-out-soft) both,
-    neuron-packets 2.8s linear infinite;
-  animation-delay:
-    calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 860ms),
-    calc(var(--i, 0) * -410ms);
+/* where the pointer finds a road: wider than it looks */
+.neuron-road .neuron-road-hit {
+  stroke: transparent;
+  stroke-width: 26;
+  pointer-events: stroke;
+  cursor: help;
 }
 .neuron-road-port,
 .neuron-road-end {
@@ -665,19 +690,128 @@
 .neuron-road.is-maybe .neuron-road-end {
   fill: var(--color-void);
   stroke: var(--tone);
-  stroke-width: 1.6;
+  stroke-width: 1.4;
 }
 .neuron-stage.has-hot .neuron-road:not(.is-hot) {
   opacity: 0.4;
 }
 .neuron-road.is-hot .neuron-road-bed,
 .neuron-road.is-held .neuron-road-bed {
-  stroke: color-mix(in srgb, var(--tone) 34%, transparent);
-  stroke-width: 22;
+  stroke: color-mix(in srgb, var(--tone) 30%, transparent);
+  stroke-width: 15;
 }
 .neuron-road.is-hot .neuron-road-core {
   opacity: 1;
 }
+
+/* its words, riding the road: what it is above, what is on it under */
+.neuron-road-text {
+  animation: neuron-fade-in 500ms var(--ease-out-soft) both;
+  animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 620ms);
+  transition: opacity var(--dur-quick) var(--ease-out-soft);
+}
+.neuron-road-text text {
+  pointer-events: none;
+}
+.neuron-road-text-top {
+  font: 600 var(--text-11) var(--font-sans);
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+  fill: var(--color-frost);
+}
+.neuron-road.is-maybe .neuron-road-text-top {
+  fill: var(--color-mist);
+}
+.neuron-road-text-type {
+  font: 500 var(--text-11) var(--font-code);
+  letter-spacing: 0;
+  text-transform: none;
+  fill: var(--tone);
+}
+.neuron-road-text-says {
+  font: 400 var(--text-11) var(--font-sans);
+  fill: var(--color-dim);
+}
+.neuron-road.is-bad .neuron-road-text-says {
+  fill: var(--color-bad);
+}
+/* rolled over, the words give way to the vehicle that pulled off and its callout */
+.neuron-road.is-hot .neuron-road-text {
+  opacity: 0;
+}
+
+/* the vehicle that pulls off: it drives on a little, steers to the side of the lead and stops there */
+.neuron-parked-car {
+  transform: translate(0, -22px) scale(1.6);
+  animation: neuron-pull-over 520ms var(--ease-spring) both;
+}
+@keyframes neuron-pull-over {
+  0% {
+    transform: translate(-26px, 0) rotate(0deg) scale(1);
+  }
+  45% {
+    transform: translate(-10px, -9px) rotate(-38deg) scale(1.3);
+  }
+  100% {
+    transform: translate(0, -22px) rotate(0deg) scale(1.6);
+  }
+}
+.neuron-callout {
+  --tone: var(--color-pulse);
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  gap: 2px;
+  max-width: 300px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, var(--color-line-strong));
+  border-radius: var(--radius-paper);
+  background: var(--color-raise);
+  box-shadow: var(--shadow-lift);
+  translate: -50% -100%;
+  pointer-events: none;
+  animation: neuron-callout-in 360ms var(--ease-spring) 140ms both;
+}
+@keyframes neuron-callout-in {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+}
+.neuron-callout-top {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font: 600 var(--text-12) / 1.3 var(--font-sans);
+  color: var(--color-frost);
+}
+.neuron-callout-top > b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.neuron-callout-type {
+  flex: none;
+  padding: 0 5px;
+  border-radius: var(--radius-paper);
+  background: color-mix(in srgb, var(--tone) 22%, transparent);
+  color: var(--color-frost);
+  font: 500 var(--text-11) / 1.5 var(--font-code);
+}
+.neuron-callout-says {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-mist);
+  font-size: var(--text-11);
+  line-height: 1.35;
+}
+.neuron-callout.is-bad .neuron-callout-says {
+  color: var(--color-bad);
+}
+
 @keyframes neuron-road-draw {
   from {
     stroke-dashoffset: 1;
@@ -686,92 +820,200 @@
     stroke-dashoffset: 0;
   }
 }
-@keyframes neuron-packets {
-  to {
-    stroke-dashoffset: -160;
-  }
-}
 @keyframes neuron-fade-in {
   from {
     opacity: 0;
   }
 }
 
-/* ---- a road's label: it rides the last straight run before the column ---- */
-.neuron-label {
-  --tone: var(--color-pulse);
-  position: absolute;
-  z-index: 3;
+/* ---- under the subject: where its code lives, and its connections over time ---- */
+.neuron-subject > .neuron-core-card {
+  margin-block: auto 0;
+}
+.neuron-subject > .neuron-record:last-child {
+  margin-bottom: auto;
+}
+.neuron-record {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1px;
-  max-width: 146px;
-  /* above its road */
-  translate: 0 calc(-100% - 12px);
-  animation: neuron-fade-in 500ms var(--ease-out-soft) both;
-  animation-delay: calc(var(--enter, 0ms) + var(--i, 0) * 55ms + 620ms);
-  transition: opacity var(--dur-quick) var(--ease-out-soft);
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pane);
+  background: var(--color-panel);
 }
-.neuron-label.is-in {
-  justify-items: end;
-  text-align: right;
+.neuron-record-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 24px;
 }
-.neuron-label-top {
-  display: inline-flex;
+.neuron-record-what {
+  margin-right: auto;
+  color: var(--color-dim);
+  font-size: var(--text-12);
+}
+.neuron-repo {
+  display: grid;
+  gap: var(--space-2);
+}
+.neuron-repo + .neuron-repo {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+.neuron-repo-head {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  max-width: 100%;
-  font: 600 var(--text-11) / 1.3 var(--font-sans);
-  letter-spacing: var(--track-caps);
-  text-transform: uppercase;
+  min-width: 0;
+}
+.neuron-repo-kind {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-paper);
+  border: 1px solid var(--color-line-strong);
+  color: var(--color-mist);
+  font: 500 var(--text-11) / 1.6 var(--font-sans);
+}
+.neuron-repo-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-frost);
+  font: 600 var(--text-13) var(--font-sans);
+  text-decoration: none;
+}
+a.neuron-repo-name:hover {
+  text-decoration: underline;
+}
+.neuron-repo-branch,
+.neuron-repo-flag {
+  color: var(--color-mist);
+  font: 400 var(--text-11) var(--font-code);
+}
+.neuron-repo-flag {
+  color: var(--color-warn);
+}
+/* the last commits as a short tree: a rail with a dot per commit */
+.neuron-commits {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+}
+.neuron-commits::before {
+  content: "";
+  position: absolute;
+  left: 3.5px;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--color-line-strong);
+}
+.neuron-commit {
+  position: relative;
+  display: grid;
+  grid-template-columns: 7ch minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: baseline;
+  font-size: var(--text-12);
+  color: var(--color-mist);
+}
+.neuron-commit-dot {
+  position: absolute;
+  left: -14px;
+  top: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--color-mist);
+  background: var(--color-panel);
+}
+.neuron-commit:first-child .neuron-commit-dot {
+  background: var(--color-mist);
+}
+.neuron-commit-sha {
+  font: 400 var(--text-11) var(--font-code);
+  color: var(--color-dim);
+  text-decoration: none;
+}
+a.neuron-commit-sha:hover {
   color: var(--color-frost);
 }
-.neuron-label-top > b {
-  font-weight: 600;
+.neuron-commit-msg {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--color-frost);
 }
-.neuron-label-type {
-  flex-shrink: 0;
-  padding: 0 5px;
-  border-radius: var(--radius-paper);
-  border: 1px solid color-mix(in srgb, var(--tone) 65%, transparent);
-  font: 500 var(--text-11) / 1.35 var(--font-code);
-  letter-spacing: 0;
-  text-transform: none;
-}
-.neuron-label-says {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 100%;
-  color: var(--color-mist);
+.neuron-commit-when {
+  color: var(--color-dim);
   font-size: var(--text-11);
-  line-height: 1.3;
+  white-space: nowrap;
+}
+.neuron-history-steps {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+.neuron-wires {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.neuron-wire {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: start;
+  padding: var(--space-2) 0;
+}
+.neuron-wire + .neuron-wire {
+  border-top: 1px solid var(--color-line);
+}
+.neuron-wire-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font: 600 var(--text-12) / 1 var(--font-sans);
+  font-style: normal;
+  color: var(--color-ok);
+  border: 1px solid color-mix(in srgb, var(--color-ok) 50%, transparent);
+}
+.neuron-wire.is-disconnected .neuron-wire-mark {
+  color: var(--color-mist);
+  border-color: var(--color-line-strong);
+}
+.neuron-wire-text {
+  display: grid;
+  min-width: 0;
+  font-size: var(--text-12);
+}
+.neuron-wire-text > b {
+  font-weight: 500;
+  color: var(--color-frost);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.neuron-label.is-bad .neuron-label-says {
-  color: var(--color-bad);
+.neuron-wire-text > span {
+  color: var(--color-dim);
 }
-.neuron-label.is-maybe .neuron-label-top {
-  color: var(--color-mist);
-}
-.neuron-stage.has-hot .neuron-label:not(.is-hot) {
-  opacity: 0.45;
-}
-/* under the pointer a label opens to its whole words */
-.neuron-label.is-hot {
-  max-width: 320px;
-  z-index: 6;
-}
-.neuron-label.is-hot .neuron-label-says,
-.neuron-label.is-hot .neuron-label-top {
-  padding: 1px 4px;
-  border-radius: var(--radius-paper);
-  background: var(--color-void);
+.neuron-wire-acts {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 /* ---- its console, at the column's foot ---- */
@@ -880,11 +1122,16 @@
   .neuron-node-body,
   .neuron-road-bed,
   .neuron-road-core,
-  .neuron-road-packets,
   .neuron-road-port,
   .neuron-road-end,
-  .neuron-label {
+  .neuron-road-text,
+  .neuron-parked-car,
+  .neuron-callout {
     animation: none;
+  }
+  /* nothing drives: the roads keep their tone, and a rolled-over road still shows its vehicle at the side */
+  .neuron-road-traffic {
+    display: none;
   }
   .neuron-node-body,
   .neuron-road-bed {

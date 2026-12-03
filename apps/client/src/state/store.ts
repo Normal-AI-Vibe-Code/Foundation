@@ -2428,6 +2428,13 @@ export function addLink(link: Omit<LinkDoc, "id">): LinkDoc {
   return l;
 }
 
+/** put a wire back as it was, under its own id (the neuron view's history); false when one with that id is there */
+export function putLink(link: LinkDoc): boolean {
+  if (state.links[link.id]) return false;
+  set({ links: { ...state.links, [link.id]: link } });
+  return true;
+}
+
 export function removeLink(id: string) {
   const { [id]: gone, ...rest } = state.links;
   if (!gone) return;
