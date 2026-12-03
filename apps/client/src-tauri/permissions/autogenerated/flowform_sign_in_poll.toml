@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-flowform-sign-in-poll"
+description = "Enables the flowform_sign_in_poll command without any pre-configured scope."
+commands.allow = ["flowform_sign_in_poll"]
+
+[[permission]]
+identifier = "deny-flowform-sign-in-poll"
+description = "Denies the flowform_sign_in_poll command without any pre-configured scope."
+commands.deny = ["flowform_sign_in_poll"]

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: in dev from Vite, packaged from the app's own http://localhost:31440 (lib.rs)",
+  "description": "The main window: the built frontend on Tauri's own scheme (in dev, Vite on :1430)",
   "windows": [
     "main"
   ],
@@ -18,16 +18,13 @@
     "core:window:allow-start-dragging",
     "core:window:allow-unminimize",
     "core:webview:allow-create-webview-window",
-    "allow-local-server-status",
-    "allow-start-local-server",
-    "allow-stop-local-server",
-    "allow-flowform-sign-in",
+    "allow-flowform-sign-in-begin",
+    "allow-flowform-sign-in-poll",
+    "allow-flowform-sign-in-cancel",
+    "allow-flowform-session",
+    "allow-flowform-list-rooms",
+    "allow-flowform-sign-out",
     "allow-flowform-open-room",
     "allow-flowform-close-room"
-  ],
-  "remote": {
-    "urls": [
-      "http://localhost:31440/*"
-    ]
-  }
+  ]
 }

@@ -1,0 +1,225 @@
+/* The backend seam's surfaces (src/backend): grayed-out "To be implemented", the gate screens and the
+   flowform server switch. Tokens only (packages/ui/src/tokens.css). */
+
+.tbi-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--ink-soft);
+  font: 600 var(--text-11) / 1 var(--font-sans);
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tbi-surface {
+  position: absolute;
+  inset: var(--h-bar) 0 0 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: var(--paper);
+  color: var(--ink-faint);
+}
+.tbi-surface.is-inline {
+  position: relative;
+  inset: auto;
+  min-height: 280px;
+  background: transparent;
+}
+
+.tbi-card {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  max-width: 34em;
+  padding: var(--space-6);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+  filter: grayscale(1);
+}
+
+.tbi-title {
+  margin: 0;
+  color: var(--ink-soft);
+  font: 600 var(--text-20) / 1.25 var(--font-display);
+}
+
+.tbi-detail {
+  margin: 0;
+  color: var(--ink-faint);
+  font: var(--text-14) / 1.5 var(--font-sans);
+}
+
+.tbi-milestone {
+  color: var(--ink-soft);
+}
+
+.tbi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  filter: none;
+}
+
+.tbi-pane {
+  position: fixed;
+  top: calc(var(--h-bar) + var(--space-3));
+  right: var(--space-3);
+  z-index: 40;
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  width: 320px;
+  padding: var(--space-4);
+  border-radius: var(--radius-pane);
+  color: var(--ink-faint);
+}
+.tbi-pane-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+.tbi-close {
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font: var(--text-20) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.tbi-grayout {
+  position: relative;
+  display: inline-grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+.tbi-grayout-body {
+  opacity: 0.45;
+  filter: grayscale(1);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ---------- gates: update required, maintenance ---------- */
+
+.gate-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: var(--paper);
+  color: var(--ink);
+}
+.gate-card {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 30em;
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-card);
+}
+.gate-card h1 {
+  margin: 0;
+  font: 600 var(--text-24) / 1.2 var(--font-display);
+}
+.gate-card p {
+  margin: 0;
+  color: var(--ink-soft);
+  font: var(--text-14) / 1.5 var(--font-sans);
+}
+.gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* ---------- the flowform server switch ---------- */
+
+.ff-switch-targets {
+  display: grid;
+  gap: var(--space-2);
+}
+.ff-switch-target {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.ff-switch-target[data-current] {
+  border-color: var(--line-strong);
+  background: var(--select-soft);
+}
+.ff-switch-target code,
+.ff-switch-target small {
+  grid-column: 1;
+  color: var(--ink-soft);
+  font-size: var(--text-12);
+}
+.ff-switch-target .f-pill {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+.ff-switch-profile {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+.ff-switch-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  color: var(--color-on-fill);
+  font: 600 var(--text-12) / 1 var(--font-sans);
+}
+.ff-switch-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ff-switch-who {
+  display: grid;
+  min-width: 0;
+}
+.ff-switch-who b,
+.ff-switch-who span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ff-switch-who span {
+  color: var(--ink-soft);
+  font-size: var(--text-12);
+}
+.ff-switch-custom {
+  display: flex;
+  gap: var(--space-2);
+}
+.ff-switch-custom .f-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* a button whose action has no backend yet (surfaces.ts tbiAction): it stays, dimmed */
+[data-tbi-off] {
+  opacity: 0.4;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}

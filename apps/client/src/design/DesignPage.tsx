@@ -29,6 +29,7 @@ import { JobWhat } from "../panels/JobWhat";
 import { Mark } from "../brand/Mark";
 import { UpdateCard } from "../update/UpdateCard";
 import { ServerSwitchView, type ServerSwitchViewProps } from "../server/ServerSwitch";
+import { BackendDemo } from "../backend/BackendDemo";
 import { FOLDER_DEFAULT } from "../server/model";
 import { ServerNoteView, type NetworkSectionProps } from "../server/ServerAbout";
 import type { NetworkSession, ServerInfo } from "../server/info";
@@ -1648,6 +1649,10 @@ function DesignSections() {
 
       <Section title="Server switch" note="Bottom right, wherever the app can point at another server (the desktop app, or a page on another site's server), over the sign-in page too: a glass pill with a dot for whether the server this app uses answers (green), is starting or being checked (amber, breathing) or can't be reached (red), and its address. Pressed, it opens upward into both ways to have a server, on paper: This computer, where Start the server is the one blue action (the desktop app runs Foundation's server from a checkout; once it answers, the app uses it and reloads), and a remote server by address, where Connect reloads onto it to sign in. The one in use is ringed and tagged. A server that won't start says why in its own words, as an error card. Esc or a press outside puts it away. The call chip and the upload tray move up while it's there. Signed in (2026-11-20), the panel first says which server this is: This computer, Another computer on your network or A hosted Foundation, with its address, version, what it serves (grids, files and ChatForm: conversations are kept on it), since when it's up, who's here, and its data folder to an admin; then On your network, a switch only an admin at the server's computer can press, with the addresses to copy, the page, Invite someone (a code and a link, once, for 15 minutes) and who is signed in from other computers, each with Sign out; the honest notes (plain http, huddles' camera and microphone) in dim; and the two ways to change server fold under Use another server while this one answers. ChatForm's strip ends in a dim note saying which server it is on; pressed, this panel opens.">
         <ServerSwitchDemo />
+      </Section>
+
+      <Section title="flowform-server: the server switch, gates and To be implemented" note="M1 (2026-12-03): the app talks only to flowform-server, from Rust. The switch lists its targets, Production and Local (a flowform-server on this computer, for development), or another address; picking one reloads, since the session is per server. Signed in, it shows who (from /auth/me) and Sign out. Update required (426) and maintenance (503) take the whole window until they lift; maintenance checks again every 30 seconds. A surface with no flowform-server backend yet is never removed: it is drawn grayed out (grayscale, a dashed edge, dim ink) with the label To be implemented, as a place, a pane or a single control.">
+        <BackendDemo />
       </Section>
 
       <Section title="Error card" note="Wherever the app reports an error: a small card with the system's code as a chip when the text carries one (EACCES, an exit), the one line that says why, Copy (the whole text), and a cross that puts it away until the error is raised again. More than one line stays behind Details. Where the app knows a way out, it says so and shows the command; the app never runs it. An error that is part of a record (a line in a session's transcript) has no cross. Shown at 260 and 400 px.">

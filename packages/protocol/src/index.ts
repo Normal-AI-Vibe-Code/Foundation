@@ -23,6 +23,8 @@ export * from "./avatars.ts";
 export * from "./localdev.ts";
 export * from "./flows.ts";
 export * from "./outlets.ts";
+export * from "./schema7.ts";
+import type { MediaV7Fields, NoteV7Fields, ObjectV7Fields, PanelV7Fields, SectionV7Fields, TableV7Fields, ArrowDoc, Legacy } from "./schema7.ts";
 
 // ---------- board document layout ----------
 
@@ -48,6 +50,8 @@ export const BOARD = {
   flows: "flows", // fed card id → FlowState (what the server did with what's wired into it: working, ok, error; kept by the server alone, flows.ts)
   desktopLeave: "desktopLeave", // machine panel id → DesktopLeave (a person's leave for agents to use its desktop, and an agent's ask for it; kept by the server alone, off the card)
   workers: "workers", // party id → WorkerDoc (who has worked on this grid, a person or an agent, and when last; kept by the server alone)
+  arrows: "arrows", // id → ArrowDoc (schema 7: Flowform connectors and dataflow wires, kept apart from links so flows never run over them)
+  legacy: "legacy", // old root name → its entries, whole (schema 7: Flowform roots Foundation has no place for; never dropped)
 } as const;
 
 /** the place that means "the whole grid" in the board's `agents` map */
@@ -103,7 +107,7 @@ export interface GridTracks {
   rows: number[];
 }
 
-export interface SectionDoc {
+export interface SectionDoc extends SectionV7Fields {
   id: string;
   name: string;
   c0: number;
@@ -135,8 +139,11 @@ export interface SectionDoc {
  * people making it at once would each make one, and one would be lost).
  * 6: a huddle's live state lives in `huddles`, not on its card, so moving the
  * card while someone joins can't overwrite who's in it.
+ * 7: what flowform-server's room migration writes (schema7.ts): optional fields on cards and
+ * sections, the `arrows` and `legacy` roots, marks on note text. 6 → 7 rewrites no data
+ * (`migrate6to7` only stamps it); a reader keeps every field it doesn't draw.
  */
-export const BOARD_SCHEMA = 6;
+export const BOARD_SCHEMA = 7;
 
 /** Panel kinds a section can host — whole apps, not artifacts. */
 export const HOSTABLE_KINDS = ["app", "link", "machine", "connector", "grid", "kanban", "design"] as const;
@@ -145,7 +152,7 @@ export function isHostable(kind: string): boolean {
   return (HOSTABLE_KINDS as readonly string[]).includes(kind);
 }
 
-interface ObjectBaseDoc {
+interface ObjectBaseDoc extends ObjectV7Fields {
   id: string;
   sectionId: string;
   name: string;
@@ -169,7 +176,7 @@ interface ObjectBaseDoc {
   folded?: boolean;
 }
 
-export interface TableDoc extends ObjectBaseDoc {
+export interface TableDoc extends ObjectBaseDoc, TableV7Fields {
   kind: "table";
   cols: number;
   rows: number;
@@ -183,7 +190,7 @@ export interface MapDoc extends ObjectBaseDoc {
   sourceTableId: string | null;
   pitched: boolean;
 }
-export interface NoteDoc extends ObjectBaseDoc {
+export interface NoteDoc extends ObjectBaseDoc, NoteV7Fields {
   kind: "note";
   w: number;
   h: number;
@@ -220,7 +227,7 @@ export const NOTE_LINK = /^\[([^\]]*)\]\(note:([A-Za-z0-9_-]{1,80})\)$/;
 /** a note's text sizes, smallest first */
 export const NOTE_SIZES = ["s", "m", "l", "xl", "xxl"] as const;
 export type NoteSize = (typeof NOTE_SIZES)[number];
-export interface MediaDoc extends ObjectBaseDoc {
+export interface MediaDoc extends ObjectBaseDoc, MediaV7Fields {
   kind: "media";
   w: number;
   h: number;
@@ -280,7 +287,7 @@ export interface Port {
   outlet?: string;
 }
 
-export interface PanelDoc extends ObjectBaseDoc {
+export interface PanelDoc extends ObjectBaseDoc, PanelV7Fields {
   kind: "panel";
   panel: PanelKind;
   w: number;
@@ -939,6 +946,8 @@ export function boardMaps(doc: Y.Doc) {
     local: doc.getMap<LocalProject>(BOARD.local),
     localWatch: doc.getMap<LocalWatch>(BOARD.localWatch),
     workers: doc.getMap<WorkerDoc>(BOARD.workers),
+    arrows: doc.getMap<ArrowDoc>(BOARD.arrows),
+    legacy: doc.getMap<Legacy>(BOARD.legacy),
   };
 }
 

@@ -79,6 +79,29 @@ pub enum HttpError {
     Transport(#[from] reqwest::Error),
 }
 
+/// `GET /auth/me` (flowform-server `auth/profile.rs` `MeResp`). Unknown fields are ignored.
+#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq, Eq)]
+pub struct Me {
+    pub user_id: String,
+    pub display_name: String,
+    pub email: String,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    /// "admin" | "user" | "viewer"
+    pub role: String,
+}
+
+/// One entry of `GET /rooms` (flowform-server `rooms.rs` `RoomResp`).
+#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq, Eq)]
+pub struct RoomSummary {
+    pub room_id: String,
+    pub name: String,
+    /// This account's role in the room: "owner" | "editor" | "viewer" (or a newer one).
+    pub role: String,
+    #[serde(default)]
+    pub asset_count: u64,
+}
+
 /// `GET /rooms/:room/layout-epoch`.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 pub struct RoomEpoch {
@@ -126,30 +149,66 @@ impl FlowformHttp {
         url
     }
 
+    /// Sends a request with the bearer (if any) and turns refusals into [`Gate`]s.
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        token: Option<&SessionToken>,
+    ) -> Result<reqwest::Response, HttpError> {
+        let url = self.base.join(path).map_err(|_| HttpError::Status(400))?;
+        let mut req = self.client.request(method, url);
+        if let Some(token) = token {
+            req = req.header(reqwest::header::AUTHORIZATION, token.bearer());
+        }
+        // without_url: a transport error names no address (none carries a secret, but logs stay plain)
+        let res = req.send().await.map_err(|e| e.without_url())?;
+        let status = res.status();
+        if status.is_success() {
+            return Ok(res);
+        }
+        let headers = http_headers::Map::new(
+            res.headers()
+                .iter()
+                .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned())),
+        );
+        Err(match classify(status.as_u16(), &headers) {
+            Some(gate) => gate.into(),
+            None => HttpError::Status(status.as_u16()),
+        })
+    }
+
     pub async fn get_json<T: for<'de> Deserialize<'de>>(
         &self,
         path: &str,
         token: Option<&SessionToken>,
     ) -> Result<T, HttpError> {
-        let url = self.base.join(path).map_err(|_| HttpError::Status(400))?;
-        let mut req = self.client.get(url);
-        if let Some(token) = token {
-            req = req.header(reqwest::header::AUTHORIZATION, token.bearer());
+        let res = self.send(reqwest::Method::GET, path, token).await?;
+        if res.status() != StatusCode::OK {
+            return Err(HttpError::Status(res.status().as_u16()));
         }
-        let res = req.send().await?;
-        let status = res.status();
-        if status != StatusCode::OK {
-            let headers = http_headers::Map::new(
-                res.headers()
-                    .iter()
-                    .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned())),
-            );
-            return Err(match classify(status.as_u16(), &headers) {
-                Some(gate) => gate.into(),
-                None => HttpError::Status(status.as_u16()),
-            });
-        }
-        Ok(res.json().await?)
+        Ok(res.json().await.map_err(|e| e.without_url())?)
+    }
+
+    /// A POST with no body whose answer has none either (`/auth/logout`: 204).
+    pub async fn post_empty(&self, path: &str, token: &SessionToken) -> Result<u16, HttpError> {
+        let res = self.send(reqwest::Method::POST, path, Some(token)).await?;
+        Ok(res.status().as_u16())
+    }
+
+    /// `GET /auth/me`.
+    pub async fn me(&self, token: &SessionToken) -> Result<Me, HttpError> {
+        self.get_json("/auth/me", Some(token)).await
+    }
+
+    /// `GET /rooms`: the rooms this account belongs to (the same list as the MCP `list_rooms` tool).
+    pub async fn rooms(&self, token: &SessionToken) -> Result<Vec<RoomSummary>, HttpError> {
+        self.get_json("/rooms", Some(token)).await
+    }
+
+    /// `POST /auth/logout`: the server forgets the session (by its hash). 204 either way.
+    pub async fn logout(&self, token: &SessionToken) -> Result<(), HttpError> {
+        self.post_empty("/auth/logout", token).await.map(|_| ())
     }
 
     pub async fn layout_epoch(

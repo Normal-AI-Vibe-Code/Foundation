@@ -8,7 +8,8 @@
 # fails, nothing is published.
 #
 # Both builds need two Actions secrets on this repo: TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-# (~/.tauri/foundation-updater.key and .password on Josh's PC). Never replace them with a new key:
+# (~/.tauri/foundation-updater.key and .password on Josh's PC), and HYPERFORM_CARGO_TOKEN for the Form
+# Industries Cargo registry (flowform-protocol). Never replace them with a new key:
 # installed copies only accept updates signed by the key whose public half is in tauri.conf.json.
 
 name: Desktop release
@@ -48,6 +49,11 @@ jobs:
             tests: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
+    # flowform-protocol (apps/client/src-tauri) comes from the Form Industries Cargo registry
+    # (.cargo/config.toml names it); Cargo sends this token to it and to nothing else
+    env:
+      CARGO_REGISTRIES_FORM_INDUSTRIES_TOKEN: ${{ secrets.HYPERFORM_CARGO_TOKEN }}
+      CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: cargo:token
     steps:
       - uses: actions/checkout@v5
         with:

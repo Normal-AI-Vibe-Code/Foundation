@@ -60,6 +60,14 @@ import { TimelineLayer } from "../timeline/TimelineBar";
 import { toggleGridTimeline } from "../timeline/model";
 import { activeBoard, joinBoard, onBoardChange } from "../sync/board";
 import { PingHost } from "../chat/PingPicker";
+// M1: surfaces with no flowform-server backend are grayed out, "To be implemented" (src/backend)
+import { ToBeImplemented, ToBeImplementedPane } from "../backend/ToBeImplemented";
+import { RoomPlaceholder } from "../backend/RoomPlaceholder";
+
+/** M1: these places and panes have no flowform-server backend yet; they come back as theirs land */
+const TODAY_LIVE = false;
+const CHAT_LIVE = false;
+const PANES_LIVE = false;
 
 function typing(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
@@ -328,17 +336,24 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
         {onGrid && space?.kind === "note" && !ui.presenting && <NotePage space={space} onRename={(name) => void updateSpace(space.id, { name })} />}
         {onGrid && space && !isPageKind(space.kind) && ui.noteOpen?.board === space.id && !ui.presenting && <GridNoteFull board={space.id} noteId={ui.noteOpen.note} gridName={space.name} />}
         {onGrid && space?.kind === "app" && !ui.presenting && <AppCanvas space={space} />}
-        {place.kind === "today" && !ui.presenting && <Today user={user} />}
+        {onGrid && (!space || space.kind === "grid" || space.kind === "deck" || !space.kind) && !ui.presenting && <RoomPlaceholder space={space} rooms={boards.length} />}
+        {place.kind === "today" && !ui.presenting && (TODAY_LIVE ? <Today user={user} /> : (
+          <ToBeImplemented surface="today">
+            <button type="button" className="f-pill" onClick={() => setUi({ pane: true, paneView: "spaces" })}>
+              Open the board list
+            </button>
+          </ToBeImplemented>
+        ))}
         {place.kind === "settings" && !ui.presenting && <SettingsSpace place={place} user={user} />}
-        {place.kind === "chat" && !ui.presenting && <ChatForm place={place} user={user} />}
+        {place.kind === "chat" && !ui.presenting && (CHAT_LIVE ? <ChatForm place={place} user={user} /> : <ToBeImplemented surface="chat" />)}
       </MainWrap>
       {!ui.presenting && <TopBar boards={boards} current={onGrid ? current : ""} place={place} onSwitch={switchBoard} onNew={newSpace} onClose={closeSpace} onRename={(id, name) => void updateSpace(id, { name })} />}
       {!ui.presenting && (ui.paneView === "spaces" || !onGrid) && <SidePane user={user} boards={boards} current={current} place={place} onSwitch={switchBoard} onNew={newSpace} />}
       {!ui.presenting && ui.paneView === "info" && onGrid && <SpaceInfo user={user} space={space} boards={boards} onUpdate={updateSpace} />}
-      <SessionView />
-      <SearchPane />
-      <AgentsPane />
-      <ToolPane />
+      {PANES_LIVE ? <SessionView /> : <ToBeImplementedPane surface="session" open={!!ui.session && !ui.presenting} onClose={() => setUi({ session: null })} />}
+      {PANES_LIVE ? <SearchPane /> : <ToBeImplementedPane surface="search" open={ui.search && !ui.presenting} onClose={() => setUi({ search: false })} />}
+      {PANES_LIVE ? <AgentsPane /> : <ToBeImplementedPane surface="agents" open={ui.agents && !ui.presenting} onClose={() => setUi({ agents: false })} />}
+      {PANES_LIVE ? <ToolPane /> : <ToBeImplementedPane surface="tools" open={!!ui.tool && !ui.presenting} onClose={() => setUi({ tool: null })} />}
       <AgentInfoPane />
       {onGrid && !ui.presenting && <TrailGrid name={space?.name} />}
       <DetailPane />
