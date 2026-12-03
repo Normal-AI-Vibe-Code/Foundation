@@ -2801,6 +2801,15 @@
       "status": "review",
       "body": "Josh, 2026-12-02: \"When I add a section it shouldn't default to a table as the primitive, or if I click and drag I should be able to go through a UI of primitives I can make the default, with roll over text\", and the left panel's Notes: more padding for Pages and On grids and the expansion arrow, better delineation and an expansion arrow for the section title above the notes, a notes icon instead of ¶. Built: lib/sectionStart.ts (empty, table, note, map, app or link; the default per computer, empty until chosen); components/SectionStartPicker.tsx (a press dragged 6 px out of a +, held 420 ms or right-clicked: five illustrated tiles, a strip that says what the tile under the pointer makes, ★ to make it the default; let go on a tile adds that). notes/GridNotesTree.tsx: section names fold with their own caret and a hairline, the note-page glyph, an 8 px gutter. Checked: e2e/section-start.spec.ts (2) in a real browser, day and night evidence in docs/evidence/2026-12-02_section-start/; client typecheck and unit tests. Then (Josh: \"When I deleted the table it merged the top and bottom, it should have returned to its previous state\"): removing a section takes its rows or columns back out and a spanning section shrinks back (removeBand), a neighbour grows into the hole only when both are shared; test/section-remove.test.ts (7) and the spec's third test. A person checks: the feel of the drag on the desktop app; not checked under Rune.",
       "issue": 275
+    },
+    {
+      "id": "council-pill-vendors",
+      "title": "The council's pill on the figure's top-left, roomier, opening into the line when pressed; ChatGPT, Gemini, Kimi and Amazon by API; T3 its own harness",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "agents",
+      "status": "review",
+      "body": "Josh, 2026-12-02: \"The agent council can bring the pill of information closer to the top left of the agent, and should have more padding in it for the agent icon and data and text. It should animate into the text box when clicking on the agent. Also we should have T3 as a separate agent harness, and also add back Gemini, ChatGPT, Kimi, and [Amazon's] open-weight model … which I believe currently only can be operated by API.\" Built (SPEC §0.32): SeatBar on the figure's top-left, 34 px, the pill clip-opening into the line on the spring; vendors.ts + runVendor (OpenAI, Gemini, Moonshot, Bedrock on their OpenAI-compatible APIs, sealed keys, admin in person); the add flow's six kinds; Settings → Agents. Checked: vendors.test.ts 4, council.spec.ts 10. Not verified: a real vendor key; Amazon's endpoint."
     }
   ]
 }

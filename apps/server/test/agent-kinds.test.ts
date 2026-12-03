@@ -288,7 +288,7 @@ test("a seat's own model: only for a Claude on the API, a Claude model id, and o
   assert.equal(postAgent("k11", GRID_PLACE, "claude-fed", ada, haiku).seat.model, "claude-haiku-5-5");
   assert.equal(postAgent("k11", GRID_PLACE, "claude-api", ada).seat.model, undefined);
   // a Claude Code seat runs on the subscription's own choice: it takes none
-  assert.throws(() => postAgent("k11", GRID_PLACE, "claude", ada, haiku), /Only a Claude on the API/);
+  assert.throws(() => postAgent("k11", GRID_PLACE, "claude", ada, haiku), /Only an agent on an API/);
 });
 
 test("Stop and the silence end a Claude Code that ignores SIGTERM and leaves a child on its pipes: the run ends, its folder goes, its pass is revoked", async () => {

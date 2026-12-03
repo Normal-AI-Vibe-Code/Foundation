@@ -11,7 +11,11 @@ What a seat is comes from the server's own knowledge of it, never from a request
 | `claude-account` | `claude` | Claude Code (`claude -p`) started by the Foundation server on its computer, on that computer's Claude sign-in | the Claude plan signed in there | Foundation's MCP |
 | `claude-api` | `claude-api` | Foundation's own loop on the Anthropic Messages API | the API key an admin stored (encrypted at rest, never returned or logged) | the tool surface directly |
 | `claude-federated` | `claude-fed` | the same loop, with a short-lived token exchanged from the organization's identity provider | the organization's Anthropic workspace | the tool surface directly |
-| `t3` | `t3:<id>` | a T3 Code session Foundation's T3 host starts (Claude, Codex, Gemini, Kimi, DeepSeek, local models) | whatever that T3 agent is signed in to or keyed with | Foundation's MCP, for Claude-driven agents only |
+| `openai-api` | `api:openai` | Foundation's own loop on OpenAI's Chat Completions API (ChatGPT's models) | the OpenAI key an admin stored | the tool surface directly |
+| `gemini-api` | `api:gemini` | the same loop, on Google's Gemini API (its OpenAI-compatible endpoint) | the Gemini key an admin stored | the tool surface directly |
+| `kimi-api` | `api:kimi` | the same loop, on Moonshot's Kimi API | the Moonshot key an admin stored | the tool surface directly |
+| `amazon-api` | `api:amazon` | the same loop, on Amazon Bedrock's OpenAI-compatible endpoint in the region an admin picks (its open-weight models) | the Bedrock API key an admin stored | the tool surface directly |
+| `t3` | `t3:<id>` | a separate harness: a T3 Code session Foundation's T3 host starts (Claude Code, Codex, Antigravity, Kimi, DeepSeek, local models) | whatever that T3 agent is signed in to or keyed with | Foundation's MCP, for Claude-driven agents only |
 
 A Claude Code session a person runs themselves (a terminal, the desktop app) is none of these: it is an **MCP client**. It connects with a token the person mints (§4) and acts as that person's agent.
 
@@ -25,6 +29,15 @@ A Claude Code session a person runs themselves (a terminal, the desktop app) is 
 - `GET /api/agents/claude/federation` (admin) → `{ federated: { configured, source: "stored" | "env" | null, why?, organizationId?, federationRuleId?, serviceAccountId?, workspaceId?, identityTokenFile? } }`. `PUT …` `{ organizationId, federationRuleId, serviceAccountId?, workspaceId?, identityTokenFile }` sets it; `DELETE … { confirm: true }` forgets it. Ids and a path only: the identity token is read from that file (the identity provider keeps it fresh) on each exchange, and exchanged at Anthropic's `/v1/oauth/token` (jwt-bearer; the SDK's `oidcFederationProvider`) for a bearer held in memory until it nears expiry. The server's `ANTHROPIC_FEDERATION_RULE_ID` / `ANTHROPIC_ORGANIZATION_ID` / `ANTHROPIC_IDENTITY_TOKEN_FILE` (or `ANTHROPIC_IDENTITY_TOKEN`) / `ANTHROPIC_SERVICE_ACCOUNT_ID` / `ANTHROPIC_WORKSPACE_ID` count as source `"env"`.
 - `POST /api/agent` names its seat by `seat` (the seat's id) or `as` (the name it goes by); the run's runtime is that seat's kind (`claude` → subscription, `claude-api` → api, `claude-fed` → federated); a `runtime` in the body is not read. No seat: the server's default (Claude Code when it's installed, else the API key, else federation). A T3 seat → 409 (ask it through `/api/t3host/threads`).
 - `ANTHROPIC_BASE_URL` points the API runtimes, the model list and the token exchange at a stand-in (tests).
+
+### Models from other labs (2026-12-02, `vendors.ts`)
+
+ChatGPT, Gemini, Kimi and Amazon run as kinds of their own (above), on the vendor's API, through `runVendor` in `agent.ts`: the same system prompt, board context, tools (`apiTools` as Chat Completions functions, each call through `runTool` with the run's own context) and silence watchdog as Claude on the API; not streamed. A vendor seat reaches only its vendor, on the key the server holds, and never falls back to another vendor or to Claude. Keys follow Anthropic's: sealed, never returned (last four at most), never logged (the audit names `api:<vendor>`), never in a URL or a child's environment.
+
+- `GET /api/agents/vendors` → `{ vendors: [{ vendor, label, company, configured, last4?, model, region?, keyPage, keyHint }] }`.
+- `PUT /api/agents/vendors/:vendor/key` `{ key, region? }` (admin) → checked against the vendor's `/models` first; on success the default model becomes the best one the key can use. `DELETE … { confirm: true }` forgets it.
+- `GET /api/agents/vendors/:vendor/models` → `{ models: string[], source: "live" | "builtin" }` (chat models only). `PUT …/model` `{ model }` (admin) sets the default; a seat may carry its own (`POST /api/boards/:id/agents` `{ model }`, one of that vendor's).
+- `FOUNDATION_VENDOR_BASE_<VENDOR>` (loopback only) points a vendor at a stand-in (tests).
 
 ## 2. A run, as others see it
 

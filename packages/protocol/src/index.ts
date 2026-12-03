@@ -82,7 +82,8 @@ export interface PostedAgent {
 }
 
 /** what an agent is, as the server knows it (docs/agent-harness.md §1) */
-export type AgentKind = "claude-account" | "claude-api" | "claude-federated" | "t3";
+/** the server's three Claudes; models from other labs on their APIs (apps/server/src/vendors.ts); and T3, its own harness */
+export type AgentKind = "claude-account" | "claude-api" | "claude-federated" | "openai-api" | "gemini-api" | "kimi-api" | "amazon-api" | "t3";
 
 /** a run's plan as everyone on the grid sees it: carried on the crew's awareness (docs/agent-harness.md §2) */
 export interface CrewPlan {
@@ -1182,7 +1183,7 @@ export type AgentEvent =
  *   only): the same tools, no model.
  * Which one a run uses follows from its seat's kind (docs/agent-harness.md §1).
  */
-export type AgentRuntime = "subscription" | "api" | "federated" | "script";
+export type AgentRuntime = "subscription" | "api" | "federated" | "vendor" | "script";
 
 export interface SearchHit {
   source: "board" | "file" | "slack" | "github" | "app" | "activity" | "huddle" | "flowform" | "chat";

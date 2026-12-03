@@ -1177,6 +1177,36 @@ r.delete("/api/agents/claude/federation", async (req) => {
   if (confirm !== true) throw new HttpError(400, "Forgetting federated identity needs confirm: true.");
   return { federated: setFederation(u, null) };
 });
+// ---------- models from other labs, by API (vendors.ts): OpenAI, Gemini, Kimi, Amazon ----------
+// the same rules as Claude's key: a person reads how each stands, an admin in person sets, picks or forgets; the key is
+// never in a response (last4 at most), a log line or a URL
+r.get("/api/agents/vendors", (req) => {
+  requirePerson(req, "Reading how the model vendors are set up");
+  return { vendors: vendorStates() };
+});
+r.on("PUT", "/api/agents/vendors/:vendor/key", async (req) => {
+  const u = claudeAdmin(req, "Setting a model vendor's API key");
+  const v = parseVendor(req.params.vendor);
+  const { key, region } = await readJson<{ key?: unknown; region?: unknown }>(req);
+  return { vendor: await setVendorKey(u, v, key, region) };
+});
+r.delete("/api/agents/vendors/:vendor/key", async (req) => {
+  const u = claudeAdmin(req, "Forgetting a model vendor's API key");
+  const v = parseVendor(req.params.vendor);
+  const { confirm } = await readJson<{ confirm?: unknown }>(req);
+  if (confirm !== true) throw new HttpError(400, "Forgetting the key needs confirm: true. Seats that run on it stop until another is added.");
+  return { vendor: clearVendorKey(u, v) };
+});
+r.get("/api/agents/vendors/:vendor/models", async (req) => {
+  requirePerson(req, "Listing a model vendor's models");
+  return vendorModels(parseVendor(req.params.vendor));
+});
+r.on("PUT", "/api/agents/vendors/:vendor/model", async (req) => {
+  const u = claudeAdmin(req, "Choosing a model vendor's model");
+  const v = parseVendor(req.params.vendor);
+  const { model } = await readJson<{ model?: unknown }>(req);
+  return { vendor: await setVendorModel(u, v, model) };
+});
 r.post("/api/boards/:id/agents", async (req) => {
   const u = requireUser(req);
   requireBoard(u, req.params.id);
@@ -1184,7 +1214,7 @@ r.post("/api/boards/:id/agents", async (req) => {
   const { place, agent, model } = await readJson<{ place?: string; agent?: string; model?: unknown }>(req);
   if (!place || !agent) throw new HttpError(400, "place (a section id, or * for the grid) and agent required");
   // a seat's own model (claude-api, claude-federated only; postAgent refuses it for the others)
-  return postAgent(req.params.id, place, agent, u, await seatModel(model));
+  return postAgent(req.params.id, place, agent, u, await seatModel(model, agent));
 });
 r.post("/api/boards/:id/agents/remove", async (req) => {
   const u = requireUser(req);
