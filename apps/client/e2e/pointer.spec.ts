@@ -592,19 +592,19 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
   expect(a.y).toBeGreaterThan((await box(first)).y + 20);
   const texts = async (c: Locator) => (await c.locator(".menu-item").allInnerTexts()).map((t) => t.replace(/^\S+\s+/, "").trim());
   expect(await texts(cols.nth(0))).toEqual(["Note", "Voice or video note…", "Table", "Map", "Image, video or file…", "App or web page…"]);
-  expect(await texts(cols.nth(1))).toEqual(["Agents card", "Huddle", "ChatForm channel", "Slack channel", "Machine", "Full operating system / WildOS VM", "Kubernetes cluster", "Character: 3D", "Character: mesh avatar", "Collection", "Character pipeline", "All agents on this grid"]);
+  expect(await texts(cols.nth(1))).toEqual(["Agents card", "Huddle", "ChatForm channel", "Slack channel", "Docker VM · light", "Kiri VM · medium", "QEMU VM · heavy", "Kubernetes cluster", "Character: 3D", "Character: mesh avatar", "Collection", "Character pipeline", "All agents on this grid"]);
 
   // the grid's own actions: a row of icons along the bottom, no words, each named on roll-over
   const row = menu.locator(".menu-iconrow");
   const icons = row.locator("button");
   const names = await icons.evaluateAll((els) => els.map((el) => ({ tip: el.getAttribute("data-tip"), aria: el.getAttribute("aria-label"), title: el.getAttribute("title"), text: (el.textContent ?? "").trim(), danger: el.classList.contains("danger") })));
-  expect(names.map((n) => n.tip)).toEqual(["Open as its own grid", "Insert section left", "Insert section right", "Insert section above", "Insert section below", "Split column", "Split row", "Remove section…"]);
+  expect(names.map((n) => n.tip)).toEqual(["Open as its own grid", "Neuron view: what flows in and out", "Insert section left", "Insert section right", "Insert section above", "Insert section below", "Split column", "Split row", "Remove section…"]);
   for (const n of names) {
     expect(n.aria).toBe(n.tip);
     expect(n.title, "the app's own tip, never a title").toBeNull();
     expect(n.text.length, `“${n.tip}” is an icon, not words`).toBeLessThanOrEqual(1);
   }
-  expect(names.map((n) => n.danger)).toEqual([false, false, false, false, false, false, false, true]);
+  expect(names.map((n) => n.danger)).toEqual([false, false, false, false, false, false, false, false, true]);
   const rb = await box(row);
   expect(rb.y, "under the columns").toBeGreaterThan(Math.max(a.y + a.height, l.y + l.height) - 1);
   const ys = await icons.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().y)));
@@ -623,7 +623,7 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
     return c;
   }));
   // roll over one: its name comes up in the app's tip
-  const left = icons.nth(1);
+  const left = icons.nth(2);
   const lb = await box(left);
   await ada.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2, { steps: 4 });
   await expect(ada.locator(".f-tip.is-on")).toHaveText("Insert section left");

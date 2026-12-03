@@ -21,11 +21,29 @@ import { SectionClock } from "../timeline/SectionTimeline";
 import { setUi, useUi } from "../state/ui";
 import { addNote, createMap, createTable, setActiveSection, setSectionHost, startMachine, startVm, type PanelMeta, type Section } from "../state/store";
 import { FullscreenButton } from "./Fullscreen";
-import { OsGlyph } from "./SectionView";
 import "./section-tools.css";
 
 type Group = "add" | "machines" | "see";
 export type ToolArtKind = "empty" | "app" | "fill" | "table" | "map" | "note" | "voice" | "upload" | "machine" | "os" | "card" | "neuron";
+
+/** what a VM is made of, lightest first: the section's one VM button offers these (2026-12-02, Josh) */
+export type VmKind = "docker" | "kiri" | "qemu";
+export interface VmChoice {
+  kind: VmKind;
+  name: string;
+  weight: 1 | 2 | 3;
+  weightWord: "Light" | "Medium" | "Heavy";
+  desc: string;
+}
+export const VM_CHOICES: VmChoice[] = [
+  { kind: "docker", name: "Docker", weight: 1, weightWord: "Light", desc: "A container on this computer's Docker. Up in seconds, sharing its kernel." },
+  { kind: "kiri", name: "Kiri", weight: 2, weightWord: "Medium", desc: "Linux in Kiri's small VM, with a disk of its own and a shared terminal." },
+  { kind: "qemu", name: "QEMU", weight: 3, weightWord: "Heavy", desc: "A whole operating system from an ISO: a desktop, windows and a mouse." },
+];
+export function startVmKind(sectionId: string, kind: VmKind) {
+  if (kind === "qemu") startVm(sectionId);
+  else startMachine(sectionId, {}, kind);
+}
 
 export interface SecTool {
   id: string;
@@ -45,6 +63,9 @@ export interface SecTool {
   cls?: string;
   /** a hook for tests and other code (data-note-open, …) */
   data?: string;
+  /** pressed on the bar it opens these as a menu; folded, each is a tile of its own */
+  choices?: VmChoice[];
+  pick?(kind: VmKind): void;
 }
 
 const GROUP_NAME: Record<Group, string> = { add: "Add", machines: "Machines and how it shows", see: "See" };
@@ -80,8 +101,20 @@ export function sectionTools(section: Section, { host, hostable, viewer, upload 
     out.push({ id: "voice", group: "add", keep: 5, title: "Voice or video note", tip: "Leave a voice or video note", desc: "Record yourself talking. It's kept with its words written out, for whoever comes next.", glyph: <MicGlyph size={14} />, art: "voice", data: "data-note-open", run: () => openNoteRecorder(id) });
   out.push(
     { id: "upload", group: "add", keep: 6, title: "Image, video or file", tip: "Upload an image or video", desc: "Drop in a picture, a film or any file. Uploads are archived, never deleted.", glyph: "⇪", art: "upload", kbd: keys("mod+U"), run: upload },
-    { id: "machine", group: "machines", keep: 2, title: "Machine", tip: "Start a machine here: Linux on Kiri or Docker", desc: "A Linux computer on Kiri or in Docker, with its terminal in a card. Nothing starts until you press Start.", glyph: "▣", art: "machine", run: () => startMachine(id) },
-    { id: "os", group: "machines", keep: 1, title: "Full operating system", tip: "Add a full operating system here: WildOS VM", desc: "A whole desktop in a WildOS VM: windows, apps and a mouse, inside the section.", glyph: <OsGlyph />, art: "os", run: () => startVm(id) },
+    {
+      id: "vm",
+      group: "machines",
+      keep: 2,
+      title: "VM",
+      tip: "Add a VM here: Docker, Kiri or QEMU",
+      desc: "A machine in the section. Nothing starts until you press Start.",
+      glyph: <VmGlyph />,
+      art: "machine",
+      cls: "sec-vm",
+      choices: VM_CHOICES,
+      pick: (kind) => startVmKind(id, kind),
+      run: () => startVmKind(id, "kiri"),
+    },
   );
   if (host)
     out.push({ id: "card", group: "machines", keep: 5, title: `${host.name} as a card`, tip: `Show ${host.name} as a card`, desc: `${host.name} steps back into a card, so the section can hold other things beside it.`, glyph: "◱", art: "card", run: () => setSectionHost(id, null) });
@@ -113,19 +146,43 @@ export function SectionTools({
   const room = useToolRoom(barRef);
   const { shown, folded } = foldTools(tools, room);
   const [sheet, setSheet] = useState(false);
+  const [menu, setMenu] = useState<string | null>(null);
+  const menuRef = useRef<HTMLButtonElement | null>(null);
+  const menuTool = menu ? shown.find((t) => t.id === menu && t.choices) : undefined;
   useEffect(() => {
     if (!folded.length) setSheet(false);
   }, [folded.length]);
+  useEffect(() => {
+    if (menu && !menuTool) setMenu(null);
+  }, [menu, menuTool]);
 
-  const button = (t: SecTool) => (
-    <button key={t.id} className={"sec-tool " + (t.cls ?? "")} data-tip={t.tip} data-kbd={t.kbd} aria-label={t.tip} {...(t.data ? { [t.data]: "" } : {})} onClick={t.run}>
-      {t.glyph}
-    </button>
-  );
+  const button = (t: SecTool) =>
+    t.choices ? (
+      <button
+        key={t.id}
+        className={"sec-tool sec-has-menu " + (t.cls ?? "") + (menu === t.id ? " is-on" : "")}
+        data-tip={menu === t.id ? undefined : t.tip}
+        aria-label={t.tip}
+        aria-haspopup="menu"
+        aria-expanded={menu === t.id}
+        data-tool={t.id}
+        onClick={(e) => {
+          menuRef.current = e.currentTarget;
+          setSheet(false);
+          setMenu((m) => (m === t.id ? null : t.id));
+        }}
+      >
+        {t.glyph}
+      </button>
+    ) : (
+      <button key={t.id} className={"sec-tool " + (t.cls ?? "")} data-tip={t.tip} data-kbd={t.kbd} aria-label={t.tip} {...(t.data ? { [t.data]: "" } : {})} onClick={t.run}>
+        {t.glyph}
+      </button>
+    );
   const group = (g: Group) => shown.filter((t) => t.group === g).map(button);
 
   return (
-    <div ref={barRef} className={"section-tools" + (sheet ? " is-sheet" : "")} role="toolbar" aria-label={`${section.name} tools`}>
+    <div ref={barRef} className={"section-tools" + (sheet || menuTool ? " is-sheet" : "")} role="toolbar" aria-label={`${section.name} tools`}>
       {/* the hosted app's own: repo, MCP, open */}
       {host && (
         <div className="sec-group sec-fixed">
@@ -146,7 +203,10 @@ export function SectionTools({
             aria-haspopup="menu"
             aria-expanded={sheet}
             data-sec-more
-            onClick={() => setSheet((s) => !s)}
+            onClick={() => {
+              setMenu(null);
+              setSheet((s) => !s);
+            }}
           >
             <MoreGlyph />
             <span className="sec-more-n">{folded.length}</span>
@@ -170,6 +230,17 @@ export function SectionTools({
         setSheet(false);
         if (refocus) moreRef.current?.focus();
       }} />}
+      {menuTool && (
+        <Popover anchor={menuRef} className="tool-sheet vm-menu" label={`${menuTool.title} for ${section.name}`} focus=".vm-choice" cols={() => 1} onClose={(refocus) => {
+          setMenu(null);
+          if (refocus) menuRef.current?.focus();
+        }}>
+          {(close) => <VmMenuBody choices={menuTool.choices!} onPick={(c) => {
+            close();
+            menuTool.pick?.(c.kind);
+          }} />}
+        </Popover>
+      )}
     </div>
   );
 }
@@ -235,6 +306,52 @@ function useToolRoom(barRef: React.RefObject<HTMLDivElement | null>): number {
 
 /** the sheet of folded tools: on the screen under More, kept inside the window */
 function ToolSheet({ anchor, title, tools, onClose }: { anchor: React.RefObject<HTMLButtonElement | null>; title: string; tools: SecTool[]; onClose(refocus: boolean): void }) {
+  return (
+    <Popover
+      anchor={anchor}
+      className="tool-sheet"
+      label={`More tools for ${title}`}
+      focus=".tool-tile"
+      cols={(el) => getComputedStyle(el.querySelector(".tool-sheet-grid")!).gridTemplateColumns.split(" ").length}
+      onClose={onClose}
+    >
+      {(close) => (
+        <ToolSheetBody
+          title={title}
+          tools={tools}
+          onPick={(t, kind) => {
+            close();
+            if (kind && t.pick) t.pick(kind);
+            else t.run();
+          }}
+        />
+      )}
+    </Popover>
+  );
+}
+
+/**
+ * A menu drawn on the screen (not scaled with the grid) under its button, kept
+ * inside the window: the More sheet and the VM menu. A press or the wheel outside
+ * it, or the window resizing, closes it; arrows move between its `focus` items.
+ */
+function Popover({
+  anchor,
+  className,
+  label,
+  focus,
+  cols,
+  onClose,
+  children,
+}: {
+  anchor: React.RefObject<HTMLButtonElement | null>;
+  className: string;
+  label: string;
+  focus: string;
+  cols(el: HTMLElement): number;
+  onClose(refocus: boolean): void;
+  children(close: () => void): ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number; up: boolean } | null>(null);
 
@@ -251,11 +368,11 @@ function ToolSheet({ anchor, title, tools, onClose }: { anchor: React.RefObject<
     const up = below + h > vh - 12 && a.top - 8 - h > 12;
     setAt({ left, top: up ? a.top - 8 - h : Math.max(12, Math.min(below, vh - h - 12)), up });
   }, [anchor]);
-  // the first tile takes the focus once the sheet is placed (hidden, it can't)
+  // the first item takes the focus once it's placed (hidden, it can't)
   const placed = at !== null;
   useEffect(() => {
-    if (placed) ref.current?.querySelector<HTMLElement>(".tool-tile")?.focus({ preventScroll: true });
-  }, [placed]);
+    if (placed) ref.current?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+  }, [placed, focus]);
 
   const close = useRef(onClose);
   close.current = onClose;
@@ -283,37 +400,84 @@ function ToolSheet({ anchor, title, tools, onClose }: { anchor: React.RefObject<
   const onKey = (e: React.KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === "Escape") return onClose(true);
-    const tiles = Array.from(ref.current?.querySelectorAll<HTMLElement>(".tool-tile") ?? []);
-    const i = tiles.indexOf(document.activeElement as HTMLElement);
-    const cols = ref.current ? getComputedStyle(ref.current.querySelector(".tool-sheet-grid")!).gridTemplateColumns.split(" ").length : 1;
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols, Home: -999, End: 999 }[e.key];
+    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>(focus) ?? []);
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const n = ref.current ? cols(ref.current) : 1;
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: n, ArrowUp: -n, Home: -999, End: 999 }[e.key];
     if (step === undefined) return;
     e.preventDefault();
-    tiles[Math.max(0, Math.min(tiles.length - 1, (i < 0 ? 0 : i) + step))]?.focus();
+    items[Math.max(0, Math.min(items.length - 1, (i < 0 ? 0 : i) + step))]?.focus();
   };
 
   return createPortal(
     <div
       ref={ref}
-      className={"tool-sheet" + (at?.up ? " is-up" : "")}
+      className={className + (at?.up ? " is-up" : "")}
       role="menu"
-      aria-label={`More tools for ${title}`}
+      aria-label={label}
       style={at ? { left: at.left, top: at.top } : { left: -9999, top: 0, visibility: "hidden" }}
       onKeyDown={onKey}
       onPointerDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <ToolSheetBody title={title} tools={tools} onPick={(t) => {
-        onClose(false);
-        t.run();
-      }} />
+      {children(() => onClose(false))}
     </div>,
     document.body,
   );
 }
 
+/** the VM menu: Docker, Kiri, QEMU, lightest first, each with its weight. Shared with its specimen on #/design */
+export function VmMenuBody({ choices, onPick }: { choices: VmChoice[]; onPick(c: VmChoice): void }) {
+  return (
+    <>
+      <div className="tool-sheet-head">
+        <span className="tool-sheet-eyebrow">Add a VM</span>
+        <span className="tool-sheet-note">Nothing runs until Start</span>
+      </div>
+      <div className="vm-choices">
+        {choices.map((c) => (
+          <button key={c.kind} type="button" role="menuitem" className="vm-choice" data-vm={c.kind} onClick={() => onPick(c)}>
+            <span className="vm-choice-mark" aria-hidden>
+              <WeightMark weight={c.weight} />
+            </span>
+            <span className="vm-choice-words">
+              <span className="vm-choice-title">
+                {c.name}
+                <span className="vm-weight-word">{c.weightWord}</span>
+              </span>
+              <span className="vm-choice-desc">{c.desc}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** light, medium, heavy: one, two or all three bars filled, in the tile's accent */
+export function WeightMark({ weight, size = 18 }: { weight: 1 | 2 | 3; size?: number }) {
+  return (
+    <svg className={`vm-weight is-${weight}`} width={size} height={size} viewBox="0 0 18 18" aria-hidden>
+      {[0, 1, 2].map((i) => (
+        <rect key={i} x={1.5 + i * 5.5} y={11 - i * 4} width="4" height={5 + i * 4} rx="1" fill={i < weight ? "color-mix(in srgb, var(--tool-accent) 65%, var(--ink))" : "var(--line)"} />
+      ))}
+    </svg>
+  );
+}
+
+/** the VM button's mark: a screen with a prompt, on a stand */
+export function VmGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="1.5" y="2" width="13" height="9" rx="1.5" />
+      <path d="M4.5 5l2 1.5-2 1.5M8.5 8h3" />
+      <path d="M6 14h4M8 11v3" />
+    </svg>
+  );
+}
+
 /** what the sheet holds: shared with its specimen on #/design */
-export function ToolSheetBody({ title, tools, onPick }: { title: string; tools: SecTool[]; onPick(t: SecTool): void }) {
+export function ToolSheetBody({ title, tools, onPick }: { title: string; tools: SecTool[]; onPick(t: SecTool, kind?: VmKind): void }) {
   const groups = (Object.keys(GROUP_NAME) as Group[]).map((g) => ({ g, items: tools.filter((t) => t.group === g) })).filter((x) => x.items.length);
   return (
     <>
@@ -325,7 +489,26 @@ export function ToolSheetBody({ title, tools, onPick }: { title: string; tools: 
         <section key={g} className="tool-sheet-group">
           {groups.length > 1 && <h4 className="tool-sheet-label">{GROUP_NAME[g]}</h4>}
           <div className="tool-sheet-grid">
-            {items.map((t) => (
+            {items.flatMap((t) =>
+              t.choices ? (
+                t.choices.map((c) => (
+                  <button key={`${t.id}-${c.kind}`} type="button" role="menuitem" className={"tool-tile is-" + t.group} data-tool={t.id} data-vm={c.kind} onClick={() => onPick(t, c.kind)}>
+                    <span className="tool-art" aria-hidden>
+                      <ToolArt kind={c.kind === "qemu" ? "os" : "machine"} />
+                    </span>
+                    <span className="tool-tile-words">
+                      <span className="tool-tile-title">
+                        {c.name} VM
+                        <span className="vm-weight-tag">
+                          <WeightMark weight={c.weight} size={14} />
+                          {c.weightWord}
+                        </span>
+                      </span>
+                      <span className="tool-tile-desc">{c.desc}</span>
+                    </span>
+                  </button>
+                ))
+              ) : (
               <button
                 key={t.id}
                 type="button"
@@ -346,7 +529,8 @@ export function ToolSheetBody({ title, tools, onPick }: { title: string; tools: 
                   <span className="tool-tile-desc">{t.desc}</span>
                 </span>
               </button>
-            ))}
+              ),
+            )}
           </div>
         </section>
       ))}

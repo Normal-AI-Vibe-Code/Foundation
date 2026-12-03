@@ -2372,8 +2372,9 @@ export function addPanel(
 
 /** A machine card in a section, not started yet (SPEC §3 Machines): a person picks an image and presses Start on it.
  *  One way in for the section's tools, its right-click menu and ⌘K. `at` places it where the person pointed. */
-export function startMachine(sectionId: string, at: Partial<Pick<PanelMeta, "float" | "x" | "y">> = {}): PanelMeta {
-  return addPanel(sectionId, { panel: "machine", name: "Machine", machine: { name: `box-${Math.random().toString(16).slice(2, 6)}`, state: "absent" }, ...at });
+/** A machine card; `engine` is the person's pick from the VM menu (the card starts it there when that engine is up). Starts nothing. */
+export function startMachine(sectionId: string, at: Partial<Pick<PanelMeta, "float" | "x" | "y">> = {}, engine?: "docker" | "kiri"): PanelMeta {
+  return addPanel(sectionId, { panel: "machine", name: "Machine", machine: { name: `box-${Math.random().toString(16).slice(2, 6)}`, state: "absent", ...(engine ? { engine } : {}) }, ...at });
 }
 
 /** A full OS setup card. Adding it starts no process or installation. */

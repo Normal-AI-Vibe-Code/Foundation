@@ -41,8 +41,8 @@ import { CouncilGlyph } from "../characters/CouncilGlyph";
 import { TrailSpecimen } from "../trail/TrailGrid";
 import { TraceView, type TraceRun } from "../characters/RunTrace";
 import type { TrailLane } from "../trail/model";
-import { FitGlyph, LayoutGlyph, OsGlyph } from "../components/SectionView";
-import { MoreGlyph, ToolSheetBody, sectionTools } from "../components/SectionTools";
+import { FitGlyph, LayoutGlyph } from "../components/SectionView";
+import { MoreGlyph, ToolSheetBody, VM_CHOICES, VmGlyph, VmMenuBody, sectionTools } from "../components/SectionTools";
 import { SectionStartBody } from "../components/SectionStartPicker";
 import type { Section } from "../state/store";
 import { ExpandGlyph } from "../components/Fullscreen";
@@ -1097,8 +1097,7 @@ function DesignSections() {
                     <span className="sec-tool">⇪</span>
                   </div>
                   <div className="sec-group">
-                    <span className="sec-tool">▣</span>
-                    <span className="sec-tool"><OsGlyph /></span>
+                    <span className="sec-tool sec-has-menu"><VmGlyph /></span>
                     <span className="sec-tool">◱</span>
                     <span className="sec-tool"><ExpandGlyph /></span>
                   </div>
@@ -1158,9 +1157,38 @@ function DesignSections() {
               <ToolSheetBody title="Notes" tools={DEMO_FOLDED} onPick={() => {}} />
             </div>
             <div className="effect-label">
-              The tools on the right, too narrow for all of them: the ones it can spare (lowest first: the OS VM, the machine, the neuron view, the map,
-              the voice note) fold into <b>⋯ 5</b>. Pressed, a sheet on the screen (not scaled with the grid) under it: each tool as a tile, a 76 × 58
-              picture of what it makes on its group's tint (add pulse, machines moss, see volt), its name and a sentence. Arrows move, Esc closes
+              The tools on the right, too narrow for all of them: the ones it can spare (lowest first: the VM, the neuron view, the map, the voice
+              note) fold into <b>⋯ 4</b>. Pressed, a sheet on the screen (not scaled with the grid) under it: each tool as a tile, a 76 × 58 picture of
+              what it makes on its group's tint (add pulse, machines moss, see volt), its name and a sentence; the VM as its three kinds, each with its
+              weight. Arrows move, Esc closes
+            </div>
+          </div>
+          <div className="oncall-cell">
+            <div className="section-card oncall-static oncall-section is-hover" style={{ width: 460, height: 64 }}>
+              <div className="section-header" style={{ height: 42 }}>
+                <span className="section-name">Lab</span>
+                <span className="section-coords">D1</span>
+                <div className="section-tools is-sheet">
+                  <div className="sec-group">
+                    <span className="sec-tool">⊞</span>
+                    <span className="sec-tool">¶</span>
+                  </div>
+                  <div className="sec-group">
+                    <span className="sec-tool sec-has-menu is-on"><VmGlyph /></span>
+                  </div>
+                  <div className="sec-group">
+                    <span className="sec-tool sec-agent"><CouncilGlyph size={14} /></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="tool-sheet vm-menu is-static" role="menu" aria-label="VM for Lab">
+              <VmMenuBody choices={VM_CHOICES} onPick={() => {}} />
+            </div>
+            <div className="effect-label">
+              One <b>VM</b> button (a notch in its corner says it opens a menu), pressed: Docker, Kiri or QEMU, lightest first. Each carries its weight as
+              one, two or three bars in the machines' moss, the word beside its name, and a sentence. Docker and Kiri make a machine card set to that
+              engine; QEMU, the full-OS setup. Nothing starts until a person presses Start
             </div>
           </div>
           <div className="oncall-cell">
@@ -3608,4 +3636,4 @@ function TraceSpecimen() {
 }
 
 /** the sheet specimen: what a 460-wide section folds */
-const DEMO_FOLDED = sectionTools({ id: "demo", name: "Notes" } as Section, { host: null, hostable: null, viewer: false, upload() {} }).filter((t) => ["map", "voice", "machine", "os", "neuron"].includes(t.id));
+const DEMO_FOLDED = sectionTools({ id: "demo", name: "Notes" } as Section, { host: null, hostable: null, viewer: false, upload() {} }).filter((t) => ["map", "voice", "vm", "neuron"].includes(t.id));
