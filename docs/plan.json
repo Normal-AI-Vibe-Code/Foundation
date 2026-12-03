@@ -1,7 +1,7 @@
 {
   "about": "Foundation's plan as a kanban. GitHub issues are where the team moves cards; this file is the local copy the app shows in Settings → Plan. `npm run plan:push` writes it to GitHub, `npm run plan:pull` reads the issues back. Columns: needs-you (waits on a person: a key, an install, a decision), backlog, next, doing, review (built, waiting to merge or to be checked by a person), done.",
   "repo": "joshleong/Foundation",
-  "syncedAt": "2026-11-25T04:18:04.692Z",
+  "syncedAt": "2026-12-03T01:24:18.467Z",
   "columns": [
     {
       "id": "needs-you",
@@ -93,6 +93,46 @@
   ],
   "cards": [
     {
+      "id": "outlets-pull-into-table",
+      "title": "Pull a list out of a card into a table: a connector's lists, a page's tables, and CSV",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "connectors",
+      "status": "review",
+      "body": "Josh, 2026-11-30: \"pull out the parts list information into a CSV like data-table\". Built (SPEC §0.27, docs/flows.md): card_outlets, pull_outlet, refresh_outlets (apps/server/src/outlets.ts); a connector now fills a port per list; a page card's tables are read from its live page for the admin who has it open, or their agent with leave (hostbrowser.ts readCardTables); CSV is RFC 4180 with formula cells defused. Checked: outlets.test.ts (7, one in a real browser), e2e neuron.spec.ts test 4. Stand-ins only: the real PartForm page and BomForm's real lists were not read.",
+      "issue": 270
+    },
+    {
+      "id": "neuron-view",
+      "title": "Neuron view: a grid, section or card with its council, what flows in and out, and what it could give",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "wires",
+      "status": "review",
+      "body": "Josh, 2026-11-30: a meta panel with the app or section at the centre, the council working on it at the top, its inputs, outputs and potential outputs, lanes that show the type of data, a terminal along the bottom; for a section, a card and a grid. Built (SPEC §0.27): apps/client/src/neuron (model, frame, live view), opened from a section's header, the right-click, ⌘K, a connector's What it gives and a page card's first press; lanes tinted by port type with packets only while the source holds a value; open ports, outside systems, outlets, a table's CSV, the grid's MCP and code-mode address, the place's timeline as its console. Checked: neuron.test.ts (5), e2e neuron.spec.ts (4, day and night). Waiting for a person to try it in the desktop app. 2026-12-01 (SPEC §0.28), a level deeper: a stage with the subject as an outlined column, nodes floating either side on springs (draggable, with a glide), thick roads on the grid's 45° rules with packets and a label on the last run before the column. Checked: neuron-roads.test.ts (5), neuron.spec.ts (4) with drag, the 45° rule and the fold.",
+      "issue": 271
+    },
+    {
+      "id": "ask-pill-grid-agents",
+      "title": "The bar's Ask is a line to all the grid's agents; the council and the agents panel as two icons beside it; no box around an agent's line",
+      "kind": "plan",
+      "milestone": "crew",
+      "area": "crew",
+      "status": "review",
+      "body": "Josh, 2026-11-26: the \"Ask the crew…\" box need not be up on the grid (remove it); the council as an icon next to the Ask pill and the button that opens the right panel with all the agents; Ask asks all the agents in that grid, from the bottom bar; no box around a council agent, just the pill to type into with the icons above it. Built: HudAsk (shell/Talk.tsx) sends a typed line to every connected agent on the grid through sayToCouncil (none on the grid: the server's own agent); a tap of Space puts the caret in it and the sheet rises only to listen; the council and the panel are two icons on one pill; pressing an agent shows a bare pill under its bar. The session column has no button on the bar now (⌘J). Checked in the browser by day and night and in e2e (bottom-bar, crew, council). Waiting for a person to try it in the desktop app.",
+      "issue": 262
+    },
+    {
+      "id": "media-grab-undo",
+      "title": "Images and video picked up anywhere; undo and redo on the grid",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-11-24: media cards grabbable and movable, full screen at their top right, remove from the right-click menu or Delete, and all of it undoable, with a real undo/redo sequence on the grid. Built: the picture is the handle, the corner buttons, no ✕, Delete/Backspace on the selected card, and a per-window Y.UndoManager over the board (only your own changes; ⌘Z, ⇧⌘Z, Ctrl+Y). Checked in two browsers (e2e/grid-undo.spec.ts). Waiting for a person to try it in the desktop app.",
+      "issue": 242
+    },
+    {
       "id": "council-harness",
       "title": "The council at work, kinds of agent, MCP and code mode",
       "kind": "plan",
@@ -103,6 +143,16 @@
       "issue": 248
     },
     {
+      "id": "council-trace-cad",
+      "title": "A run's trace on the council, the silhouette that adds, and CAD cards fed by an app",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "agents",
+      "status": "review",
+      "body": "Josh 2026-11-25: one silhouette with the + on it, peeking from behind the last agent when there are agents; more room in the line to an agent; pointing at an agent shows its pane with its profile small and its last run step by step (thinking, tools and what each answered, the error) and whether it worked, failed runs too; an agent takes a part's STL out of an app and puts 3D CAD cards beside it, wired so they follow the app, orphaned when the wire is cut, copied and pasted to work on apart. Built: Council.tsx/RunTrace.tsx/AgentInfo.tsx, agent_runs.crew_name + GET /api/agent/seat-runs, call_app_tool keeps an app's files, add_cad/refresh_cad (cadfeed.ts, docs/cad-feed.md), the fed CAD card's strip, card copy/cut/paste. Not done: PartForm (Airform BOM) has no MCP or API, so no real STL has come out of it yet; what it needs is in docs/cad-feed.md.",
+      "issue": 249
+    },
+    {
       "id": "usability-pass-2026-11-22",
       "title": "Whole-app usability, legibility, spacing, accessibility & motion pass (jakubkrehel/skills)",
       "kind": "plan",
@@ -111,6 +161,16 @@
       "status": "review",
       "body": "Josh, 2026-11-22 (SPEC §0.15): comprehensive whole-app pass using jakubkrehel/skills (better-interface across accessibility, layout, writing, typography, colors, UI polish, motion) preserving Foundation's warm-paper / graphite / federal-blue / violet-agent look and features. Built: OKLCH lightness-tuned WCAG 2.2 AA (>= 4.5:1) tokens in packages/ui/src/tokens.css + packages/ui/src/index.ts; global :focus-visible + forced-colors ring, .f-skip-link + <main> landmark, <MotionConfig reducedMotion=\"user\"> + synchronous prefers-reduced-motion settlement in physics/spring.ts; body user-select restored (scoped to .grid-viewport and drag handles); overscroll-behavior: contain (11 -> 92), scroll-padding-block (0 -> 61), text-wrap (2 -> 136), @media (hover: hover) (0 -> 63), :focus-visible (31 -> 217), :not(:disabled):active, aria-modal dialogs, pure-neutral --color-media-outline, and #/design -> Usability & contrast live specimen. Verified: test/usability.test.ts (11/11), test/design.test.ts (4/4), e2e/usability.spec.ts (5/5, Day/Night/Room/CommandBar/ChatForm/Settings/reduced-motion), typecheck, build, check:security. Evidence: docs/evidence/2026-11-22_usability-pass/. Still unverified on physical touch hardware, OS forced-colors, screen readers, and packaged desktop app.",
       "issue": 241
+    },
+    {
+      "id": "partform-parts-pull",
+      "title": "Pull PartForm's real parts list: Go live on Airform BOM, open Registered parts, Pull into a table",
+      "kind": "hookup",
+      "milestone": "apps",
+      "area": "connectors",
+      "status": "needs-you",
+      "body": "Only Josh's signed-in browser can open PartForm (HyperForm, then OnShape). After the desktop app updates: Go live in the middle of the Airform BOM card, open Registered parts, then the section's In · out → Pull into a table (or Copy/Download CSV). If the view offers no table, PartForm draws its list as cards, not a table: say so, and the reader (hostbrowser.ts READ_TABLES) learns that shape next (card page-outlets-lists).",
+      "issue": 272
     },
     {
       "id": "hosted-signin-decision",
@@ -369,7 +429,7 @@
       "milestone": "polish",
       "area": "perf",
       "status": "next",
-      "body": "frames.spec.ts measures Edge (WebView2) only; the Mac app is WebKit and was 20× slower than Chromium on the same board until 2026-11-24 (§0.16). Seed a Character studio with characters, inspiration and wired pipeline nodes, and measure pan, zoom and pan at far zoom in Playwright's WebKit (installed 27.2). Then the last 40 → 60 fps at far zoom: the wires drawn into one canvas when far, or cards' DOM culled off screen. The probe scripts are in docs/evidence/2026-11-24_mac-studio-perf/scripts/.",
+      "body": "frames.spec.ts measures Edge (WebView2) only; the Mac app is WebKit and was 20× slower than Chromium on the same board until 2026-11-24 (§0.16). Seed a Character studio with characters, inspiration and wired pipeline nodes, and measure pan, zoom and pan at far zoom in Playwright's WebKit (installed 27.2). Then the last 40 → 60 fps at far zoom: the wires drawn into one canvas when far, or cards' DOM culled off screen. The probe scripts are in docs/evidence/2026-11-24_mac-studio-perf/scripts/. 2026-11-27: the harness is built (e2e/webkit-frames.spec.ts: a seeded studio, at rest, pan, zoom, pan after, pan fitted; it holds 60 fps when run on macOS with PERF_GPU=1). Run here on Windows WebKit it records only: that port composites the whole page in software every frame, so its numbers aren't the Mac's (docs/evidence/2026-11-27_webkit-frames/). Needs: run it on the Mac, then the far-zoom work if it fails there. 2026-12-01: run on the Mac (docs/evidence/2026-12-01_webkit-frames/), headed at 2× as the app draws: rest and pan at the opening zoom hold 60, zoom out and in is 41–48 fps (p95 54–84 ms) and pan with the board fitted 49–50 (p95 ~60 ms), so it fails; the spec counted frames twice when measures ran back to back (fixed). Next: the far-zoom work.",
       "issue": 244
     },
     {
@@ -378,9 +438,39 @@
       "kind": "plan",
       "milestone": "apps",
       "area": "connectors",
-      "status": "next",
-      "body": "HyperForm has an MCP server, a CLI and machine certificates (its llms.txt). Next: a HyperForm connector that lists the projects it hosts (so Today's apps come from HyperForm instead of a hand-kept list, and a new app appears by itself), shows each one's last deployment, and uses a machine certificate so the server can read an app (and refresh a page card's picture) without a person's browser session. Needs a person to approve the connector's access on HyperForm (read only).",
+      "status": "review",
+      "body": "HyperForm has an MCP server with the standard MCP authorization (scopes read and write). Built 2026-11-29 (SPEC §0.10): each person links their own HyperForm, read only (Settings → Services or under Today's apps; a token granted more is revoked, not kept; tokens sealed; only list_projects, list_environments and list_deployments are ever called). Today's rows say where each app is in its deploys (deployed 2h ago, last deploy failed, building), and a project the hand-kept list doesn't name joins it, for that person. Checked in apps/server/test/hyperform.test.ts (9), apps/client/test/today-hyperform.test.ts (3) and in the browser against a stand-in HyperForm (docs/evidence/2026-11-29_hyperform-projects). Waits on a person: connect the real HyperForm once, Read only, and see Today. Not done: the machine certificate so the server reads an app without a person's session (hyperform-machine-cert).",
       "issue": 221
+    },
+    {
+      "id": "section-mcp-address",
+      "title": "A section's own MCP and code-mode address: its cards, ports and outlets as tools, scoped to it",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "agents",
+      "status": "backlog",
+      "body": "Josh, 2026-11-30: \"we could create an MCP server or Code Mode API for the section that allows other sections or primitives to connect to it\". Today the neuron view gives the grid's address (/mcp?board=) and says a section has no narrower one. To build: /mcp?board=&section= with the tool list cut to that section (reads and writes refused outside it, as a viewer's are), its outlets as resources, and the address on the section's neuron view. Needs a decision on what \"outside the section\" means for wires that cross its edge.",
+      "issue": 273
+    },
+    {
+      "id": "page-outlets-lists",
+      "title": "A page's lists that aren't tables, tables that show only the rows in view, and a pulled page table that follows by itself",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "connectors",
+      "status": "backlog",
+      "body": "From SPEC §7 (neuron view, 1 and 3): READ_TABLES takes a <table> or an ARIA table/grid. Next: repeated card lists (PartForm's OnShape page is one), virtualised tables (scroll to read every row, with the person's leave), and reading a pulled page table again when its page changes while it is live, not only on a press.",
+      "issue": 274
+    },
+    {
+      "id": "hyperform-machine-cert",
+      "title": "HyperForm: a machine certificate, so the server reads an app and refreshes a page card's picture without a person's session",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "connectors",
+      "status": "backlog",
+      "body": "The second half of hyperform-projects. HyperForm issues client certificates from a machine CA (Settings → Machine access, or hyperform machines create / grant / issue), granted per project and service, with a CRL and a status endpoint. Next: an admin, at the server's computer, gives Foundation a certificate (sealed, like a bridge key; shown as set or missing), granted to the services it may read; the server reads a granted app over mTLS and can refresh a page card's kept picture without the built-in browser's session. Needs a person to issue the certificate on HyperForm.",
+      "issue": 269
     },
     {
       "id": "themes-browser-sheets",
@@ -1748,8 +1838,8 @@
       "kind": "plan",
       "milestone": "ship",
       "area": "design",
-      "status": "next",
-      "body": "Measured 2026-11-13 (`docs/evidence/2026-11-13_rune-frames/`): on 300 markdown notes the web renderer holds 60 fps and Rune runs long frames on a third to a half of them (p95 83 to 150 ms). Find what makes Rune's view run again on live-only frames (about one run per camera step and per grain tick: its `CommitWhy`), keep off-screen cards out of the frame (cull in `scene.ts`, or a cache that holds), and cut or throttle Rune's accessibility mirror (12 % of a pan). Done when `e2e/rune-frames.spec.ts` shows Rune at the web renderer's p95 on 300 notes, and then holds it there.",
+      "status": "done",
+      "body": "Measured 2026-11-13 (`docs/evidence/2026-11-13_rune-frames/`): on 300 markdown notes the web renderer holds 60 fps and Rune runs long frames on a third to a half of them (p95 83 to 150 ms). Find what makes Rune's view run again on live-only frames (about one run per camera step and per grain tick: its `CommitWhy`), keep off-screen cards out of the frame (cull in `scene.ts`, or a cache that holds), and cut or throttle Rune's accessibility mirror (12 % of a pan). Done when `e2e/rune-frames.spec.ts` shows Rune at the web renderer's p95 on 300 notes, and then holds it there. 2026-11-27: done. Rune at the web renderer's p95 (16.7 ms) on every measure of 300 notes and the heavy board; e2e/rune-frames.spec.ts holds it (within 4 ms, no view runs in a pan). Causes: Rune's web host invalidating on live values (fixed upstream, pin moved to c860a86c), the accessibility mirror, a carried note in state, glyphs at far zoom. docs/evidence/2026-11-27_rune-frames/.",
       "issue": 133
     },
     {
@@ -1828,8 +1918,8 @@
       "kind": "plan",
       "milestone": "crew",
       "area": "crew",
-      "status": "next",
-      "body": "A line to the council starts an ask per agent; replies show only as work on the grid and as activity lines in the agent's pane. Keep a thread per place (who was told what, what each answered, in order), show it in the council and the agent's pane, and let a reply go to the agent that's mid-run instead of starting a new one. Needs a real model turn and a real T3 thread to be seen in it first (*council-real-turn*). 2026-11-17: the agents panel has a Council tab that lists what you said and each agent's live line; the replies are `council-replies-in-panel`.",
+      "status": "review",
+      "body": "A line to the council starts an ask per agent; replies show only as work on the grid and as activity lines in the agent's pane. Keep a thread per place (who was told what, what each answered, in order), show it in the council and the agent's pane, and let a reply go to the agent that's mid-run instead of starting a new one. Needs a real model turn and a real T3 thread to be seen in it first (*council-real-turn*). 2026-11-17: the agents panel has a Council tab that lists what you said and each agent's live line; the replies are `council-replies-in-panel`. 2026-11-27: the thread per place is kept on the server with each agent's answer (council-replies-in-panel). Left: the thread on the grid's council itself and in the agent's pane, and a reply going to the run already working. 2026-11-27 (later): on the grid's council each agent at rest shows the start of its answer to the last line under its bar (ten minutes; pressed, the panel). Left: a reply going to the run already working, and the thread in the agent's own pane. 2026-11-27 (later): a line to an agent at work on your ask goes into its same session and runs the moment the run in hand ends (sendOrWait; a busy session used to drop it); the server reads its answer from the run asked in the line's words. Left: the thread in the agent's own pane, and a real model turn (council-real-turn). The agent's own pane shows Said to it here (its last four lines and answers). Built; review with a real model turn (council-real-turn).",
       "issue": 144
     },
     {
@@ -1998,8 +2088,8 @@
       "kind": "plan",
       "milestone": "polish",
       "area": "panels",
-      "status": "next",
-      "body": "The bar's room was checked on a note, a live app, a character and a design chapter. Look at Slack, huddle, kanban, machine and file cards (a terminal's bottom line slides under the card's edge while hovered), run the frame-rate check, and try ⌘-wheel, a pinch and a character's ✕ in the desktop window, on a Mac and on a trackpad.",
+      "status": "needs-you",
+      "body": "The bar's room was checked on a note, a live app, a character and a design chapter. Look at Slack, huddle, kanban, machine and file cards (a terminal's bottom line slides under the card's edge while hovered), run the frame-rate check, and try ⌘-wheel, a pinch and a character's ✕ in the desktop window, on a Mac and on a trackpad. 2026-11-27: a machine's card (terminal, desktop) now has the rising bar, so its last line never slides under the edge; e2e/card-chrome.spec checks it. Found and fixed on the way: a narrow note's one-line format bar ran up to 7 px past the card (the fit left out item margins). card-chrome.spec is 8/8 again (two checks predated the 2026-11-26 \"box grown up\" bar). Left: Slack, huddle, kanban and file cards looked at, the frame-rate check, and the desktop window on a Mac and a trackpad. Later the same day: huddle, kanban and file cards looked at (as designed); PERF_GPU frames 3/3. Left for a person: the Slack card (needs a workspace), and the desktop window on a Mac and a trackpad.",
       "issue": 161
     },
     {
@@ -2048,8 +2138,8 @@
       "kind": "plan",
       "milestone": "crew",
       "area": "crew",
-      "status": "next",
-      "body": "The agents panel's Council tab (2026-11-17) lists what you said and each agent's live line (doing, at rest, not connected). The agents' full replies are only in their sessions, and what you said is kept for that window only (`lib/councilOpen.ts` `logSaid`): gone on a reload, not shared. Keep the conversation on the server per place and draw each agent's replies in the tab. With `council-conversation`.",
+      "status": "done",
+      "body": "The agents panel's Council tab (2026-11-17) lists what you said and each agent's live line (doing, at rest, not connected). The agents' full replies are only in their sessions, and what you said is kept for that window only (`lib/councilOpen.ts` `logSaid`): gone on a reload, not shared. Keep the conversation on the server per place and draw each agent's replies in the tab. With `council-conversation`. 2026-11-27: done. council.ts keeps each line per grid and place with the sessions it started; GET/POST /api/boards/:id/council; the Council tab draws each agent's answer under the line by the timeline's rule (beyond the grid: its person's alone). test/council.test.ts, e2e/council.spec, docs/evidence/2026-11-27_council-replies/.",
       "issue": 166
     },
     {
@@ -2118,8 +2208,8 @@
       "kind": "plan",
       "milestone": "polish",
       "area": "sections",
-      "status": "next",
-      "body": "There is no undo: putting a sub-grid's cards back into the section is by hand (`send_to_board`, card by card). One server move, the reverse of `extract_section`, from the grid's card.",
+      "status": "done",
+      "body": "There is no undo: putting a sub-grid's cards back into the section is by hand (`send_to_board`, card by card). One server move, the reverse of `extract_section`, from the grid's card. 2026-11-27: built. ⤓ on a grid's section (and the right-click) asks once; dissolve_grid / POST …/dissolve with confirm brings everything back and archives the grid. subgrids.test.ts (10), checked in the browser (docs/evidence/2026-11-27_sub-grid-put-back/).",
       "issue": 173
     },
     {
@@ -2128,8 +2218,8 @@
       "kind": "plan",
       "milestone": "polish",
       "area": "sections",
-      "status": "next",
-      "body": "On a section that hosts an app ⤢ is *Fill the screen*, so there is no press that makes it a grid (the tool and the route take such a section). Offer it in the menu.",
+      "status": "done",
+      "body": "On a section that hosts an app ⤢ is *Fill the screen*, so there is no press that makes it a grid (the tool and the route take such a section). Offer it in the menu. 2026-11-27: the section's shape tools and right-click offer Open as its own grid on a hosted app; made and put back in the browser.",
       "issue": 174
     },
     {
@@ -2178,8 +2268,8 @@
       "kind": "plan",
       "milestone": "ship",
       "area": "desktop",
-      "status": "next",
-      "body": "The app updates itself; a server started from a checkout runs what it was started with. Both report 0.3.0, so only a missing route gives it away, one feature at a time. Have the server report its commit and when it started; the app compares and offers the restart. 2026-11-17: part of the way there: the switch recognises and restarts a server an earlier run of the app started, and Add a desktop offers Restart the server when its route is missing. The general check (commit and start time compared) is still to do.",
+      "status": "review",
+      "body": "The app updates itself; a server started from a checkout runs what it was started with. Both report 0.3.0, so only a missing route gives it away, one feature at a time. Have the server report its commit and when it started; the app compares and offers the restart. 2026-11-17: part of the way there: the switch recognises and restarts a server an earlier run of the app started, and Add a desktop offers Restart the server when its route is missing. The general check (commit and start time compared) is still to do. 2026-11-27: the general check is built: /api/server says its build (git describe at start, or FOUNDATION_BUILD), the server panel shows it as Code and says in yellow when it is older than the app, with Restart it. Review: see it against a really older server in the desktop app; the built-in server needs CI to set FOUNDATION_BUILD.",
       "issue": 179
     },
     {
@@ -2318,8 +2408,8 @@
       "kind": "plan",
       "milestone": "crew",
       "area": "pipeline",
-      "status": "next",
-      "body": "A viewer should see the nodes with no Generate and no ＋ New. Written, and only the card's viewer state is on `#/design`; not checked in a browser.",
+      "status": "done",
+      "body": "A viewer should see the nodes with no Generate and no ＋ New. Written, and only the card's viewer state is on `#/design`; not checked in a browser. 2026-11-27: done. e2e/character-studio.spec.ts: an admin makes Vic a viewer; Vic sees the nine nodes and Kuro at Expressions, no Generate, no ＋ New, and a stage press over HTTP is 403. docs/evidence/2026-11-17_character-studio/04b_viewer-no-presses-night.png.",
       "issue": 189
     },
     {
@@ -2483,6 +2573,46 @@
       "issue": 218
     },
     {
+      "id": "one-note",
+      "title": "One note: the text box and the markdown note are the same card",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "design",
+      "status": "review",
+      "body": "Josh, 2026-11-24. Every note is written as formatted text with the toolbar and kept as markdown; the card's bar has Markdown (turns the card to its markdown and back) and Background (takes the paper away); the toolbar has the text size (five steps, the whole note's). The section menu has one Note. Existing notes of both kinds open as this note with nothing rewritten, and a note is not rewritten by a click. add_note takes text_size and background. Checked in two browsers (e2e/section-agents.spec.ts and four more), day and night on #/design; evidence in docs/evidence/2026-11-24_one-note. A person checks: write in a note, set it large, take its background away and turn it to markdown, in the desktop app; and an old markdown note of your own still reads as you wrote it. Not done: Rune still opens a plain note as markdown in its own field (SPEC 7).",
+      "issue": 245
+    },
+    {
+      "id": "note-pages",
+      "title": "Note pages: a note of its own in the side menu, the same note on any grid, written in blocks",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "design",
+      "status": "review",
+      "body": "Josh, 2026-11-26 (docs/notes.md; SPEC 3 and 7). One Note primitive: a note page is a space of kind note (its board holds the note), listed in the side menu's Notes as a tree, open full size; the same page goes on any grid as a note card with ref (drag it from Notes onto a section, or Put on a grid), and an edit in either place is in both, live. A grid's own note is the same primitive and becomes a page from its card's menu; every grid's notes are listed in Notes under On grids, in All Grids' tree and their section, and open full size over their grid with a path back (Josh: list them all, their hierarchy referring back to their grids). The editor has blocks: slash menu, markdown shortcuts, to-dos, nested items, callouts, toggles, code, divider, pictures, link cards, sub-pages, a handle to drag or turn a block. Kept as readable markdown. Tools add_note_page, place_note, make_note_page, archive_note_page (confirm). Checked: server notepages.test.ts (11), client note-blocks.test.ts (7), e2e note-pages.spec.ts (3: two people, grid card and page; a grid note listed and opened full size), #/design day and night; evidence docs/evidence/2026-11-26_note-pages. Josh's call left: a new page open to everyone or private by default (built: open, like a grid). A person checks it in the desktop app.",
+      "issue": 265
+    },
+    {
+      "id": "data-flows",
+      "title": "Wires carry data: connectors emit while wired, tables take a wire through a lens, disconnect stops it",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "wires",
+      "status": "review",
+      "body": "Josh, 2026-11-24: port roll-overs did not come to the front; no way to disconnect or undo it; sample the data coming out of a card; examples in the Form Industries grid (table → map, BomForm → table with filters, prompt → 3D character); test that connecting and disconnecting changes the flow; loading and generating states. Built: the port card on the page top layer with a sample; a chip on each live wire with its real state; a wire bar with Disconnect (⌘Z puts it back); the server fills a wired table through its lens and reads a connector only while wired; lay_flow_examples. Not yet: a prompt lens (a paid model call a person presses), prompt → character, and the examples on the company board (needs the :4410 server restarted). docs/flows.md; apps/server/test/flows.test.ts; apps/client/e2e/flows.spec.ts; docs/evidence/2026-11-24_flows.",
+      "issue": 250
+    },
+    {
+      "id": "chat-together-2026-11-25",
+      "title": "ChatForm on the chat server: files, link cards, pins, mentions and a bell; one sign-in; a channel as a card; characters rest on a still",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "chat",
+      "status": "review",
+      "body": "Josh, 2026-11-25. main, the edges branch and Rune's three commits merged (merge/bring-together-2026-11-25). Built: the Rust chat server gets files (Postgres, 4 MB), link previews from social tags behind an address guard, pins, a mentions list, a Google ID-token exchange and who-is-where; ChatForm gets uploads and GIFs on a chat server, a bell with recent mentions and direct messages, desktop notifications a person turns on; a Foundation Google sign-in signs ChatForm in; a channel is a card in a section (panel chat); character cards rest on a cached still (pan 47 -> 60 fps on the real studio). Checked: all unit suites, cargo test against Postgres, and in a browser on Foundation's own server at night (a mention arriving, the bell, a link card, a channel card added and written in). Not checked: the app against the Rust server in a browser, day theme, a second person, huddle from the card, the real Google, Vercel or Neon. Open: the desktop app signs in through Flowform, which carries no Google proof, so one sign-in doesn't reach it yet; a link card's picture waits for a press; boards still sync only within one Foundation server; no voice through the chat server. Evidence: docs/evidence/2026-11-25_chat-together/, 2026-11-25_character-grid-perf/.",
+      "issue": 251
+    },
+    {
       "id": "mac-studio-perf",
       "title": "The Mac: the Character studio at 40–60 fps in WebKit, and its pictures and avatars cached between launches",
       "kind": "plan",
@@ -2509,7 +2639,168 @@
       "milestone": "apps",
       "area": "apps",
       "status": "review",
-      "body": "Josh, 2026-11-24: PartForm on the Form Industries grid was turned away by OnShape's sign-in; pages should take button clicks and leave scroll, zoom and the panel keys to the grid. Found: the card was a frame (pasted address), and OnShape's sign-in refuses every frame (frame-ancestors *.onshape.com). Built (SPEC §0.10): pages on HyperForm are the built-in browser's unless the card says frame; a site that refuses a frame becomes a browser card; at rest a plain click (and hover) is the page's, the wheel, Ctrl-wheel, middle/right buttons and keys are the grid's, and a click in a field gives the page the keys until Esc Esc. Checked in e2e/pages.spec.ts against a stand-in. Not done: frames unchanged; nobody has signed in to OnShape in that browser (hyperform-sign-in)."
+      "body": "Josh, 2026-11-24: PartForm on the Form Industries grid was turned away by OnShape's sign-in; pages should take button clicks and leave scroll, zoom and the panel keys to the grid. Found: the card was a frame (pasted address), and OnShape's sign-in refuses every frame (frame-ancestors *.onshape.com). Built (SPEC §0.10): pages on HyperForm are the built-in browser's unless the card says frame; a site that refuses a frame becomes a browser card; at rest a plain click (and hover) is the page's, the wheel, Ctrl-wheel, middle/right buttons and keys are the grid's, and a click in a field gives the page the keys until Esc Esc. Checked in e2e/pages.spec.ts against a stand-in. Not done: frames unchanged; nobody has signed in to OnShape in that browser (hyperform-sign-in).",
+      "issue": 252
+    },
+    {
+      "id": "grid-timeline",
+      "title": "The timeline: every grid and section, its history and what happened on it",
+      "kind": "plan",
+      "milestone": "company",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-11-25 (SPEC 0.21, docs/timeline.md). The server keeps every board change with its time (checkpoints, a budget) and one event per thing that happened, in six lanes: people, agents, behind the scenes, changes, chat, voice and video. A clock in the grid tab and beside every section name; H; a band along the foot; scrubbing draws the grid, or one section, as it was, for that person only. Checked: 21 server and 16 client tests, e2e/timeline.spec.ts 8 of 8 in real browsers, by hand on a throwaway server; an independent review found eight defects, all fixed with tests. A person checks: open a grid in the desktop app, press the clock, add and remove a note, scrub back and see it; do the same on one section. Not done: restoring from the past, a purge, hosted apps and gone sections drawn in the past, a busy-board frame trace (SPEC 7).",
+      "issue": 253
+    },
+    {
+      "id": "timeline-live",
+      "title": "The timeline, live and whole: every person's and agent's action on it within seconds, replayed exactly",
+      "kind": "bug",
+      "milestone": "company",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-11-26 (SPEC 0.22): \"None of the actions that I took, making notes, creating tables, putting in tables, moving objects around, creating audio notes, video notes, were captured by the timeline … every user interaction, every agent interaction should be able to be played back.\" An open timeline read again only every 45 s; dragging or resizing a card inside its section and the first edits of a new card were not events; an event could be stamped before the history step that held its change; event text had broken quotes. Now: the server nudges every window on the grid (socket message 2) and an open timeline reads again within 1.5 s; card.place for drags and resizes; each event stamped with its burst's time and ordered by when it was recorded; checked by replaying a person's session step by step (server) and in a real browser with the band open.",
+      "issue": 254
+    },
+    {
+      "id": "media-notes",
+      "title": "Voice and video notes: record a short note in a section and leave it to be played back",
+      "kind": "plan",
+      "milestone": "huddles",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-11-25 (SPEC 0.21). A microphone in a section tools, the section menu and the command bar; the device opens only on Record; review, record again, discard or leave it; a voice note is a player with its wave, a video note rests on its first frame. On the timeline in its own lane, playable after its card is gone. Checked: e2e/media-notes.spec.ts 5 of 5 with Chromium fake devices, 18 unit tests. A person checks: record a voice note and a video note in the desktop app on Windows and on a Mac, and play each from a second computer. Not done: WebKit and the Mac app unverified, no transcript, not addressed to a person.",
+      "issue": 255
+    },
+    {
+      "id": "menus-rise",
+      "title": "A note and a chat card: menus 20% larger that rise, content that holds still; a chat card without its paper",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "design",
+      "status": "review",
+      "body": "Josh, 2026-11-25 (SPEC 0.21). The bar is 36 px and rises above the card; the formatting toolbar is 40 px and hangs under it; nothing in the card moves. Background on a chat card bar takes its paper away. Other cards keep the bar that makes room. Checked: e2e/card-chrome.spec.ts (rects identical before, during and after), day and night; by hand. A person checks: hover and write in a note near the top and the bottom of a section, and take a chat card background away, in the desktop app. Not done: the cost of the :has rules on a heavy board is not measured.",
+      "issue": 256
+    },
+    {
+      "id": "place-harness-prompt",
+      "title": "A place has a harness prompt: standing instructions to the agents of a section or a grid",
+      "kind": "plan",
+      "milestone": "crew",
+      "area": "agents",
+      "status": "backlog",
+      "body": "From docs/timeline.md: every place (a section, or the grid) has a meta layer: council, timeline, harness prompt, terminal. The prompt is not built; its timeline kind (prompt) is reserved. Kept by the server alone, set by a person, given to every run in that place, and recorded on the timeline when it changes.",
+      "issue": 257
+    },
+    {
+      "id": "place-terminal",
+      "title": "A place has a terminal of its own, for people and agents, on its timeline",
+      "kind": "plan",
+      "milestone": "crew",
+      "area": "agents",
+      "status": "backlog",
+      "body": "From docs/timeline.md. Today only a machine card commands reach the timeline (terminal). A section or grid terminal needs the rules machines already keep: a person starts it, agents ask before a command runs, and what ran is kept.",
+      "issue": 258
+    },
+    {
+      "id": "timeline-restore",
+      "title": "Bring something back from the past: a removed card, or a section as it was",
+      "kind": "plan",
+      "milestone": "company",
+      "area": "grid",
+      "status": "backlog",
+      "body": "The timeline only looks. Restoring is a write: by a person, to the present, as a new change (never rewriting history), with confirm when it replaces something. Also here: an admin purge of a stretch of history, and a per-person opt-out of kept pointers.",
+      "issue": 259
+    },
+    {
+      "id": "timeline-past-fidelity",
+      "title": "The past, drawn whole: hosted apps, gone sections, child grids and a chat card conversation",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "grid",
+      "status": "backlog",
+      "body": "SPEC 7. In the past a hosted app stays live, a section that has gone is only listed, a child grid is not drawn inside its card, a chat card is its mark, and maps, apps and machines are a mark and a name. Also: a frame trace of scrubbing a busy grid (PERF_GPU=1), and room for the band in Rune.",
+      "issue": 260
+    },
+    {
+      "id": "media-notes-mac",
+      "title": "Check voice and video notes (and huddles) in the Mac app: the microphone and camera",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "desktop",
+      "status": "needs-you",
+      "body": "src-tauri/Info.plist now says why Foundation wants the microphone and camera, which macOS requires; it has not been built or signed. A person on a Mac: install the next build, record a voice note and a video note, join a huddle. If macOS refuses, the signed app also needs entitlements for audio input and the camera.",
+      "issue": 261
+    },
+    {
+      "id": "work-trail",
+      "title": "The grid behind the grid: how the council thinks, and what T3's agents work on at once (agenttrail)",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "agents",
+      "status": "review",
+      "body": "Josh, 2026-11-26 (SPEC 0.23). Every crew step (council or T3) is on the work trail with its section, card, ok and time; a T3 thread's files by name; concurrent_work tells an agent who else is at work and where. Expand on an agent's thinking, or See their work in the T3 block, opens agenttrail's map over the grid. Checked: server worktrail.test.ts, client trail.test.ts, e2e trail.spec.ts and council.spec.ts (Expand), #/design day and night. A person checks: ask two of T3's agents in one section in the desktop app (after the :4410 server restarts) and open See their work. Not done: a T3 agent's own reasoning (T3 keeps it); the trail is in memory, not persisted.",
+      "issue": 263
+    },
+    {
+      "id": "huddle-devices",
+      "title": "A huddle joins with whatever devices work; a device chip to see and choose them",
+      "kind": "plan",
+      "milestone": "crew",
+      "area": "huddles",
+      "status": "review",
+      "body": "Josh, 2026-11-26 (SPEC §7). A call asked for camera and mic together, so a computer without a camera failed before any permission prompt. Now each device opens on its own, the call goes ahead with what works, and a headset chip in the controls shows mic/camera state and picks the microphone, camera and speaker, with Allow / Ask again. Checked: test/media-devices.test.ts, e2e/huddle-devices.spec.ts, huddle and chatform-huddle specs. A person checks: a real call in the desktop app, with and without a webcam, and switching headsets mid-call.",
+      "issue": 264
+    },
+    {
+      "id": "release-history",
+      "title": "The updates panel keeps the whole release history, with this app's version set large and its latest changes",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "desktop",
+      "status": "review",
+      "body": "Josh, 2026-11-27: keep a strong sense of history in the updates panel, and keep the version number prominent in that panel and the latest changes. Built (SPEC §0.24): docs/releases.json from the v* tags (node scripts/release.mjs history; each CI build writes itself on top); the Changes tool's Releases face leads with this app's version in display 40, when and from which commit, and What's new (a checkout: Not released yet, then its release's changes); then History: a tally, releases per day, every release by day opening to its changes and its post. The version also sits on the faces bar; the Code face marks where releases were cut. Checked: client test/release-history.test.ts, e2e bottom-bar (tools), #/design day and night (docs/evidence/2026-11-27_release-history/). A person checks: the next desktop release's Changes panel. Not done: Settings → Releases still lists posts only.",
+      "issue": 266
+    },
+    {
+      "id": "pings",
+      "title": "Pings: a sound, a bell row that opens the card, Ping in the right-click, and who has worked on a grid",
+      "kind": "plan",
+      "milestone": "crew",
+      "area": "chat",
+      "status": "review",
+      "body": "Josh, 2026-11-27 (SPEC 0.25). A mention or DM sounds two soft notes when you aren't looking (Settings → General); the bell row shows the card it points at and opens the grid there; a card's and a section's right-click has Ping someone about this… (Recent, On this, Here now, Worked on this grid), sending a DM that @mentions them and links the place; the board keeps who has worked on it, people and agents (protocol workers, server-only). Checked: server activity.test.ts, client ping.test.ts, the browser with a second person through the API (docs/evidence/2026-11-27_ping/). A person checks: two real windows, hearing the chime, pinging an agent, day theme.",
+      "issue": 267
+    },
+    {
+      "id": "factoryform-twin-grid",
+      "title": "FactoryForm's digital twin as a grid section: twin pages, stations, the simulated run, CAD, and Start FactoryForm",
+      "kind": "plan",
+      "milestone": "company",
+      "area": "connectors",
+      "status": "review",
+      "body": "Josh, 2026-11-27: \"in Foundation we should be able to see FactoryForm in one of the sections and the digital twin ... create a grid for this\", and other apps start FactoryForm's local server and read an API with CAD and data to track the simulation. Built (SPEC 0.26): the factoryform-twin connector reads FactoryForm's factoryform.twin/1 (manifest, state, Control's task list) and follows /api/twin/v1/stream; FactoryForm's own card carries the twin too and its stations are the twin's; an older FactoryForm (no /api/twin/v1) and a down one are said. lay_factoryform_twin (and Ctrl/Cmd-K: Add FactoryForm's digital twin) lays a FactoryForm twin section: the floor twin and a station twin as frames, the simulated run card, the twin's stations in a table wired from it (provenance a column), the CAD downloads (floor glTF/DXF, each cell glTF, the posed cell while a run is on it), a note. A person's lay saves FACTORYFORM_URL's origin as an app so the frames keep their origin. Start FactoryForm on the run card: an admin, a person, at the server's computer (LOCAL_ONLY), not hosted, only a loopback FACTORYFORM_URL; runs npm run serve -- --detach in the sibling checkout (scripts/siblings.mjs); npm run services uses npm run serve too. Checked: apps/server/test/factorytwin.test.ts (7), the real FactoryForm twin API on :3312, Start end to end against a stand-in launcher, day and night at 1440 and 900 (docs/evidence/2026-11-27_factoryform-twin/). A person checks: Start against the real checkout (it may build FactoryForm's page first), and the twin section on the company grid after the :4410 server restarts.",
+      "issue": 268
+    },
+    {
+      "id": "gh-243",
+      "title": "One note: the text box and the markdown note are the same card",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "design",
+      "status": "review",
+      "body": "Josh, 2026-11-24. Every note is written as formatted text with the toolbar and kept as markdown; the card's bar has Markdown (turns the card to its markdown and back) and Background (takes the paper away); the toolbar has the text size (five steps, the whole note's). The section menu has one Note. Existing notes of both kinds open as this note with nothing rewritten, and a note is not rewritten by a click. add_note takes text_size and background. Checked in two browsers (e2e/section-agents.spec.ts and four more), day and night on #/design; evidence in docs/evidence/2026-11-24_one-note. A person checks: write in a note, set it large, take its background away and turn it to markdown, in the desktop app; and an old markdown note of your own still reads as you wrote it. Not done: Rune still opens a plain note as markdown in its own field (SPEC 7).",
+      "issue": 243
+    },
+    {
+      "id": "section-start-picker",
+      "title": "A new section starts empty; drag out of + to pick what it starts as and make it the default. Notes side menu: gutter, foldable section headers, note icon",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-12-02: \"When I add a section it shouldn't default to a table as the primitive, or if I click and drag I should be able to go through a UI of primitives I can make the default, with roll over text\", and the left panel's Notes: more padding for Pages and On grids and the expansion arrow, better delineation and an expansion arrow for the section title above the notes, a notes icon instead of ¶. Built: lib/sectionStart.ts (empty, table, note, map, app or link; the default per computer, empty until chosen); components/SectionStartPicker.tsx (a press dragged 6 px out of a +, held 420 ms or right-clicked: five illustrated tiles, a strip that says what the tile under the pointer makes, ★ to make it the default; let go on a tile adds that). notes/GridNotesTree.tsx: section names fold with their own caret and a hairline, the note-page glyph, an 8 px gutter. Checked: e2e/section-start.spec.ts (2) in a real browser, day and night evidence in docs/evidence/2026-12-02_section-start/; client typecheck and unit tests. Then (Josh: \"When I deleted the table it merged the top and bottom, it should have returned to its previous state\"): removing a section takes its rows or columns back out and a spanning section shrinks back (removeBand), a neighbour grows into the hole only when both are shared; test/section-remove.test.ts (7) and the spec's third test. A person checks: the feel of the drag on the desktop app; not checked under Rune.",
+      "issue": 275
     }
   ]
 }

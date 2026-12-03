@@ -14,23 +14,27 @@
  * A table's cells keep their own menu (rows, columns); this one is its header's and every other card's.
  */
 
+import { openNeuron } from "../neuron/open";
 import { isHostable, pageInBrowser } from "@foundation/protocol";
 import { toggleFullscreen } from "../lib/cardUse";
 import { openDetail } from "../lib/detail";
-import { openAppTab } from "../lib/grids";
-import { keys } from "../lib/keys";
+import { openAppTab, openGrid } from "../lib/grids";
+import { makeNotePage } from "../notes/noteSync";
+import { IS_MAC, keys } from "../lib/keys";
 import { canPin, getObject, getState, hostOf, isPanel, objectsInSection, removeObject, requestSnap, setObjectFloat, setObjectFolded, setObjectPinned, setSectionHost, updatePanel, type AnyObject } from "../state/store";
 import { getUi, toast } from "../state/ui";
 import { activeBoard } from "../sync/board";
 import type { MenuItem } from "./menuLayout";
+import { pingAboutCard } from "../chat/ping";
 
 /** what a card is called in a sentence */
 export function kindWord(o: AnyObject): string {
   if (isPanel(o)) return o.panel === "app" ? "app" : o.panel === "link" ? "page" : o.panel === "file" ? "file" : o.panel === "machine" ? "machine" : o.panel;
   if ("cols" in o) return "table";
   if ("sourceTableId" in o) return "map";
-  if ("text" in o) return o.rich ? "text box" : "note";
-  return o.media === "video" ? "video" : "image";
+  if ("text" in o) return "note";
+  if (o.note) return o.media === "audio" ? "voice note" : "video note";
+  return o.media === "audio" ? "sound" : o.media === "video" ? "video" : "image";
 }
 
 /** does this card have anything coming in or going out: ports of its own, or a wire to it */
@@ -44,14 +48,16 @@ export function hasWiring(o: AnyObject): boolean {
 
 /** ask the card's own frame to remove it (it asks first when that would lose something); cards without one go at once */
 export const CARD_REMOVE = "foundation:card-remove";
-function remove(id: string) {
+/** remove a card the way its frame does (the menu's Remove, the Delete key); true when it's gone now, false when it asks first */
+export function removeCard(id: string): boolean {
   const ev = new CustomEvent(CARD_REMOVE, { detail: { id, handled: false } });
   window.dispatchEvent(ev);
   if (!ev.detail.handled) removeObject(id);
+  return !getObject(id);
 }
 
 /** the items for one card; `null` when it's gone */
-export function cardMenuItems(id: string): MenuItem[] | null {
+export function cardMenuItems(id: string, at?: { x: number; y: number }): MenuItem[] | null {
   const o = getObject(id);
   if (!o) return null;
   const viewer = getUi().role === "viewer";
@@ -60,7 +66,10 @@ export function cardMenuItems(id: string): MenuItem[] | null {
   const word = kindWord(o);
   const items: MenuItem[] = [{ heading: o.name || word }];
 
+  // someone, in ChatForm, about this card (chat/ping.ts): whom I pinged lately, who made it, who's here, who worked here
+  items.push({ icon: "@", label: "Ping someone about this…", action: () => pingAboutCard(id, at?.x ?? window.innerWidth / 2 - 150, at?.y ?? 120) });
   items.push({ icon: "◎", label: "Frame it", action: () => requestSnap({ kind: "object", id }) });
+  items.push({ icon: "⌬", label: "Neuron view: what flows in and out", action: () => openNeuron({ kind: "card", id }) });
   items.push({ icon: "⤢", label: `Full screen  ${keys("mod+enter")}`, action: () => void toggleFullscreen(id) });
   if (!viewer && !hosted && !o.pinned && !("media" in o))
     items.push(o.folded ? { icon: "▢", label: "Restore", action: () => setObjectFolded(id, false) } : { icon: "▁", label: "Minimize", action: () => setObjectFolded(id, true) });
@@ -77,6 +86,21 @@ export function cardMenuItems(id: string): MenuItem[] | null {
   }
 
   const more: MenuItem[] = [];
+  // a note as a page of its own (docs/notes.md): a grid's note becomes one, a card showing one opens it
+  if ("text" in o && !("media" in o)) {
+    const ref = (o as { ref?: string }).ref;
+    if (ref) more.push({ icon: "▤", label: "Open the page", action: () => openGrid(ref) });
+    else if (!viewer)
+      more.push({
+        icon: "▤",
+        label: "Make it a page (in Notes)",
+        action: () => {
+          const board = activeBoard()?.boardId;
+          if (!board) return;
+          void makeNotePage(board, id).then((r) => (typeof r === "string" ? toast(r, "bad") : toast(`“${o.name}” is a page in Notes now: the card shows it, and an edit in either place shows in both`, "ok")));
+        },
+      });
+  }
   if (hasWiring(o)) more.push({ icon: "⇄", label: "Inputs and outputs…", action: () => openDetail({ kind: "ports", title: `${o.name}: inputs and outputs`, id }) });
   if (isPanel(o) && o.url && (o.panel === "app" || o.panel === "link") && !viewer)
     more.push({
@@ -108,6 +132,6 @@ export function cardMenuItems(id: string): MenuItem[] | null {
   });
   items.push({ divider: true }, ...more);
 
-  if (!viewer) items.push({ divider: true }, { icon: "🗑", label: `Remove this ${word}`, danger: true, action: () => remove(id) });
+  if (!viewer) items.push({ divider: true }, { icon: "🗑", label: `Remove this ${word}  ${keys(IS_MAC ? "⌫" : "Del")}`, danger: true, action: () => void removeCard(id) });
   return items;
 }

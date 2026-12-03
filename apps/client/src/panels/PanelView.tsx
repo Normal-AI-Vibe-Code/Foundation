@@ -10,6 +10,7 @@
  * once engaged (click), so panning the grid over them stays smooth.
  */
 
+import { openNeuron } from "../neuron/open";
 import { JobWhat, type JobShown } from "./JobWhat";
 import { PipelineBody } from "./PipelineView";
 import { CollectionBody } from "./CollectionView";
@@ -18,6 +19,7 @@ import { UploaderBody } from "./UploaderView";
 import { PortLabel, portHoverProps } from "../shell/portHover";
 import { DesignBody, GridLinkBody, KanbanBody } from "./SystemCards";
 import { CadPreview } from "../cad/CadPreview";
+import { CadFeedStrip } from "../cad/CadFeedStrip";
 import { MODEL_EXT } from "../cad/model";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { drawnScale, isHosted, MINI_HEADER, emitPort, getState, subscribe, inputValue, movePanel, removePanel, requestSnap, resizePanel, sectionBodyRect, updatePanel, usePanel, type PanelMeta } from "../state/store";
@@ -36,6 +38,7 @@ import { StageBody } from "./StageView";
 import { onConnectorChange } from "../lib/connectorEvents";
 import { HuddleBody } from "./HuddleView";
 import { ReplayBody } from "./ReplayView";
+import { ChatBareButton, ChatCardBody } from "./ChatCardView";
 import { SlackBody } from "./SlackView";
 import { CrewCardBody } from "../components/SectionAgents";
 import { AppToolAsks, MachineBody, machineAction } from "./MachineView";
@@ -49,6 +52,7 @@ import { useCalmAdmit } from "../lib/calm";
 import { keys } from "../lib/keys";
 import { FullscreenBar, useFullscreenCard } from "../components/Fullscreen";
 import { HostPage } from "./HostPage";
+import { FactoryTwinBody, RELOAD_FRAMES, TWIN_CONNECTOR } from "./FactoryTwinView";
 
 interface Props {
   panel: PanelMeta;
@@ -81,6 +85,7 @@ const GLYPH: Record<PanelMeta["panel"], string> = {
   replay: "◷",
   uploader: "⇪",
   local: "⌂",
+  chat: "#",
 };
 
 /** cards whose content only slides when the hover bar makes room (a page, a terminal or desktop, a model or PDF:
@@ -116,7 +121,14 @@ export const PanelView = memo(function PanelView({ panel, pos, isActive, getScal
     </>
   );
 
-  const extras = <PanelActions panel={panel} />;
+  // a chat card can take its paper away, as a note can (2026-11-25)
+  const chat = panel.panel === "chat";
+  const extras = (
+    <>
+      {chat && <ChatBareButton panel={panel} />}
+      <PanelActions panel={panel} />
+    </>
+  );
 
   const body =
     panel.panel === "machine" && (panel.machine || panel.vm) ? (
@@ -127,6 +139,8 @@ export const PanelView = memo(function PanelView({ panel, pos, isActive, getScal
       <LiveFrame panel={panel} />
     ) : panel.panel === "file" ? (
       <FilePreview panel={panel} />
+    ) : panel.panel === "connector" && panel.connector === TWIN_CONNECTOR ? (
+      <TwinConnectorBody panel={panel} />
     ) : panel.panel === "connector" ? (
       <ConnectorBody panel={panel} />
     ) : panel.panel === "ask" ? (
@@ -155,6 +169,8 @@ export const PanelView = memo(function PanelView({ panel, pos, isActive, getScal
       <ReplayBody panel={panel} />
     ) : panel.panel === "uploader" ? (
       <UploaderBody panel={panel} />
+    ) : panel.panel === "chat" ? (
+      <ChatCardBody panel={panel} />
     ) : panel.panel === "crew" ? (
       <CrewCardBody sectionId={panel.sectionId} />
     ) : (
@@ -236,7 +252,11 @@ export const PanelView = memo(function PanelView({ panel, pos, isActive, getScal
       confirmRemove={panel.panel === "character" ? { name: panel.name, note: "Its pictures and files stay in the archive." } : undefined}
       headerExtras={extras}
       bodyClass={`panel-body panel-${panel.panel}`}
-      cardClass={`panel-card kind-${panel.panel}${panel.status ? ` status-${panel.status}` : ""}`}
+      cardClass={`panel-card kind-${panel.panel}${panel.status ? ` status-${panel.status}` : ""}${chat && panel.bare ? " is-bare" : ""}`}
+      // a chat card's bar rises above it and the conversation holds still, as a note's does (2026-11-25)
+      // a terminal or a desktop keeps still too (2026-11-27, plan card-chrome-elsewhere): its bar rises over the
+      // card, so its last line (where you type) never slides under the card's edge while it's hovered
+      barRise={chat || panel.panel === "machine"}
       data={{ "panel-id": panel.id }}
       openUrl={panel.url}
       overlay={panel.ports.length ? <div className="port-rail">{ports}</div> : null}
@@ -412,6 +432,16 @@ function LiveFrame({ panel }: { panel: PanelMeta }) {
   const decision: FrameDecision | null = useMemo(() => (url ? frameFor(url, frameCtx) : null), [url, frameCtx, frameCtx.saved]);
   const decided = useRef(decision);
   decided.current = decision;
+  // a service that was just started (FactoryForm's Start, factoryTwin.ts) asks the frames showing it to load again
+  const [reloads, setReloads] = useState(0);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const origin = (e as CustomEvent<{ origin?: string }>).detail?.origin;
+      if (origin && decided.current?.ok && decided.current.origin === origin) setReloads((n) => n + 1);
+    };
+    window.addEventListener(RELOAD_FRAMES, on);
+    return () => window.removeEventListener(RELOAD_FRAMES, on);
+  }, []);
 
   // Foundation bridge: apps talk to the grid with postMessage
   //   app → grid  { type: "foundation:output", port, value }
@@ -479,7 +509,7 @@ function LiveFrame({ panel }: { panel: PanelMeta }) {
     <div ref={host} className={`live-frame${engaged ? " is-engaged" : ""}`}>
       {mount && decision?.ok && (
         <iframe
-          key={url}
+          key={`${url}#${reloads}`}
           ref={frame}
           src={decision.url}
           title={panel.name}
@@ -626,13 +656,16 @@ function MachineHold({ page, from, viewer }: { page: Exclude<MachinePage, { kind
 // ---------- files ----------
 
 const CAD = /\.(step|stp|iges|igs|stl|obj|3mf|glb|gltf|f3d|sldprt|sldasm|x_t|dxf|dwg)$/i;
+/** a model's type as the server keeps it (cadfeed.ts), as the extension the viewer loads by */
+const MODEL_MIME_EXT: Record<string, string> = { "model/stl": ".stl", "application/sla": ".stl", "model/obj": ".obj", "model/gltf-binary": ".glb", "model/step": ".step", "model/iges": ".iges" };
 const TEXTY = /\.(txt|md|markdown|csv|tsv|json|ya?ml|toml|xml|log|js|ts|tsx|py|rs|go)$/i;
 
 function FilePreview({ panel }: { panel: PanelMeta }) {
   // the file's own path (`/files/…`): fetched with this device's session, wherever the server is (lib/fileSrc.ts)
   const url = panel.fileId ? `/files/${panel.fileId}` : panel.url;
   const mime = panel.mime ?? "";
-  const name = panel.name;
+  // a card named for its part ("Fan hub", from add_cad) is still its model: the type gives the viewer its loader
+  const name = !CAD.test(panel.name) && MODEL_MIME_EXT[mime.toLowerCase()] ? `${panel.name}${MODEL_MIME_EXT[mime.toLowerCase()]}` : panel.name;
   const [text, setText] = useState<string | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const live = useOnScreen(host, 0.2);
@@ -678,7 +711,9 @@ function FilePreview({ panel }: { panel: PanelMeta }) {
         // download of opaque bytes, so this frame can only ever hold the browser's PDF viewer or a download (files.ts)
         live && shown ? <iframe src={shown} title={name} /> : <div className="file-card-glyph">PDF</div>
       ) : CAD.test(name) ? (
-        <div className="cad-card">
+        // a model fills the card (the card is the 3D node); a fed card says where its model comes from on top
+        <div className={`cad-card${MODEL_EXT.test(name) ? " is-model" : ""}`}>
+          {panel.feed && <CadFeedStrip panel={panel as PanelMeta & { feed: NonNullable<PanelMeta["feed"]> }} />}
           {MODEL_EXT.test(name) && url && (live || seenLive) ? (
             // the part itself (OpenCascade for STEP/IGES, as Vision reads it)
             <CadPreview url={url} name={name} />
@@ -710,6 +745,17 @@ function FilePreview({ panel }: { panel: PanelMeta }) {
 }
 
 // ---------- company connectors ----------
+
+/** FactoryForm's twin (FactoryTwinView.tsx): read while the card is on screen */
+function TwinConnectorBody({ panel }: { panel: PanelMeta }) {
+  const host = useRef<HTMLDivElement>(null);
+  const live = useOnScreen(host, 0.12);
+  return (
+    <div ref={host} className="connector-body ftwin-host">
+      <FactoryTwinBody panel={panel} live={live} />
+    </div>
+  );
+}
 
 interface ConnectorState {
   ok: boolean;
@@ -821,6 +867,9 @@ function ConnectorBody({ panel }: { panel: PanelMeta }) {
             Open ↗
           </button>
         )}
+        <button className="f-pill" onPointerDown={(e) => e.stopPropagation()} onClick={() => openNeuron({ kind: "card", id: panel.id })} data-tip="Its lists, each ready to pull into a table or take as CSV, and what is wired to it" data-connector-neuron>
+          What it gives
+        </button>
         {st && <span className="connector-checked">checked {checkedAgo(st.checkedAt)}</span>}
       </div>
     </div>

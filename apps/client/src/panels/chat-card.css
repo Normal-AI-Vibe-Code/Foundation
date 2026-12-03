@@ -1,0 +1,429 @@
+/* A ChatForm conversation on a grid (ChatCardView.tsx). Tokens only; DESIGN.md §5 "Chat card". The timeline, the
+   messages, the composer and the thread are ChatForm's own (chat/chat.css): only the card's head, its notices,
+   its picker and how those pieces sit in a card are here. */
+
+.chat-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--color-void);
+  color: var(--color-frost);
+  font: 400 var(--text-13) / 1.45 var(--font-sans);
+  container-type: inline-size;
+  container-name: chatcard;
+}
+
+/* in use (lib/cardUse.ts): the ring a live page in use wears, drawn over the content so nothing moves */
+.chat-card.is-in-use::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  box-shadow: inset 0 0 0 2px var(--color-pulse);
+  pointer-events: none;
+}
+
+/* ---------- no background (PanelDoc.bare; the sheet button in its bar, as a note has) ----------
+   2026-11-25, Josh: "the chat window should also have a feature to make the background invisible". Every layer
+   of paper goes (the card's fill, edge and shadow, the body's and the inner's ground, the conversation's void):
+   the conversation stands on the section itself. As a bare note does, it shows a dashed hairline where it is
+   under the pointer, while it's written in and while it's carried, and wears the ring alone when chosen. What
+   you read and type keeps its own ground: the composer is raised paper either way, a locked or elsewhere well
+   keeps its abyss, the picker's field its well. The faces' cut-out takes the section's paper instead of the
+   void, and a thread opened over the timeline is a raised sheet, so the timeline doesn't show through it.
+   Only a card on a grid: the right panel's pinned conversation (.chat-pinned) is never bare. */
+.frame-card.panel-card.kind-chat.is-bare {
+  background: transparent;
+  border-style: dashed;
+  border-color: transparent;
+  box-shadow: none;
+}
+.frame-anchor:is(:hover, .is-hover, .dragging, :focus-within) .frame-card.panel-card.kind-chat.is-bare {
+  border-color: var(--line-strong);
+}
+.frame-card.panel-card.kind-chat.is-bare.ctx-active {
+  box-shadow: 0 0 0 2.5px var(--select);
+}
+.panel-card.kind-chat.is-bare :is(.frame-body, .panel-inner),
+.chat-card.is-bare {
+  background: transparent;
+}
+.chat-card.is-bare {
+  --chat-card-cut: var(--color-raise);
+}
+.chat-card.is-bare .chat-card-main > .chat-thread {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-raise);
+  box-shadow: var(--shadow-sheet);
+}
+
+/* ---------- the head: what it is, who is here, voice, unread, open ---------- */
+
+.chat-card-head {
+  flex: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-4);
+  border-bottom: 1px solid var(--color-line);
+  min-width: 0;
+}
+.chat-card-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--color-mist);
+}
+.chat-card-mark.is-agent {
+  color: var(--color-agent);
+}
+.chat-card-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 var(--text-14) / 1.2 var(--font-sans);
+}
+.chat-card-gap {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.chat-card-faces {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding-left: var(--space-2);
+}
+/* a person on this grid now: whole, ringed in ok. Online in chat but elsewhere: quieter, no ring */
+.chat-card-face {
+  display: inline-grid;
+  margin-left: -4px;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 2px var(--chat-card-cut, var(--color-void));
+  opacity: 0.5;
+  transition: opacity var(--dur-quick) var(--ease-out-soft);
+}
+.chat-card-face:first-child {
+  margin-left: 0;
+}
+.chat-card-face.is-here {
+  opacity: 1;
+  box-shadow:
+    0 0 0 1.5px var(--chat-card-cut, var(--color-void)),
+    0 0 0 3px var(--color-ok);
+}
+/* an agent is a figure on its violet line, never a disc: no ring; at work here it is whole */
+.chat-card-face.is-agent {
+  margin-left: var(--space-1);
+  border-radius: 0;
+  box-shadow: none;
+}
+.chat-card-face.is-agent.is-here {
+  box-shadow: none;
+}
+.chat-card-more {
+  margin-left: var(--space-1);
+  color: var(--color-dim);
+  font: 600 var(--text-11) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.chat-card-head .chat-head-btn {
+  flex: none;
+}
+
+/* ---------- the conversation: ChatForm's pieces, in a card ---------- */
+
+.chat-card-main {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+/* a thread opens over the timeline, the card's whole width */
+.chat-card-main > .chat-thread {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-left: 0;
+}
+.chat-card-main > .chat-thread .chat-thread-head {
+  height: 40px;
+  padding-left: var(--space-4);
+}
+/* The field is the card's foot (2026-11-26, Josh: "the text box for chat shouldn't be rendered as a rounded
+   [box] inside the box, simply divide the chat area from the input with a line"): one hairline over it, no box of
+   its own, no ring of its own (the card's selection ring is the one outline), and no fine print under it. */
+.chat-card-foot {
+  flex: none;
+  border-top: 1px solid var(--color-line);
+}
+.chat-card-foot .chat-compose {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.chat-card-foot .chat-compose:focus-within {
+  border-color: transparent;
+  box-shadow: none;
+}
+.chat-card-foot .chat-compose:has(.chat-compose-field:focus-visible) {
+  outline: none;
+}
+.chat-card-foot .chat-compose.is-drop {
+  box-shadow: inset 0 0 0 2px var(--color-pulse);
+}
+/* someone typing: a quiet line over the timeline's foot, only while they are */
+.chat-card-quiet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 2px var(--space-4) 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-dim);
+  font-size: var(--text-11);
+  background: linear-gradient(to top, var(--color-abyss) 60%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-quick) var(--ease-out-soft);
+}
+.chat-card-quiet.is-on {
+  opacity: 1;
+}
+/* the call, docked under the head while you're in it or listening: at most the card's upper part */
+.chat-card > .hdock {
+  height: 46%;
+  min-height: 200px;
+  padding: var(--space-3);
+}
+
+/* ---------- a card that isn't the conversation: locked, on another server, waiting, sign in ---------- */
+
+.chat-card-notice {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  text-align: center;
+}
+.chat-card-notice b {
+  font: 600 var(--text-13) / 1.3 var(--font-sans);
+  text-wrap: balance;
+}
+.chat-card-notice.is-locked,
+.chat-card-notice.is-elsewhere {
+  margin: var(--space-4);
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-abyss);
+}
+.chat-card-notice-mark {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+  color: var(--color-mist);
+}
+.chat-card-dim {
+  max-width: 34ch;
+  color: var(--color-dim);
+  font-size: var(--text-12);
+  font-style: normal;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.chat-card-notice .f-pill {
+  margin-top: var(--space-2);
+}
+
+/* ---------- picking which conversation ---------- */
+
+.chat-card-picker {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+.chat-card-filter {
+  flex: none;
+  height: var(--h-control);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-abyss);
+  color: var(--color-frost);
+  font: inherit;
+}
+.chat-card-filter:focus-visible {
+  outline: 2px solid var(--color-pulse);
+  outline-offset: 1px;
+}
+.chat-card-rows {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.chat-card-row {
+  flex: none;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-paper);
+  background: none;
+  color: var(--color-frost);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-card-row.is-agent {
+  color: var(--color-agent);
+}
+.chat-card-row:focus-visible {
+  outline: 2px solid var(--color-pulse);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .chat-card-row:hover {
+    background: var(--color-panel);
+  }
+}
+.chat-card-row-mark {
+  flex: none;
+  width: 20px;
+  display: grid;
+  place-items: center;
+  color: var(--color-mist);
+}
+.chat-card-row-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-card-new {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.chat-card-keeps {
+  flex: none;
+  margin: 0;
+  max-width: none;
+}
+.chat-card-rows > .chat-card-dim {
+  margin: var(--space-3) var(--space-1);
+}
+
+/* narrow (the card's smallest, 360): the faces give way before the name does */
+@container chatcard (max-width: 380px) {
+  .chat-card-head {
+    padding-left: var(--space-3);
+  }
+  .chat-card-face:nth-child(n + 4) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-card-face {
+    transition: none;
+  }
+}
+
+/* ---------- #/design ---------- */
+
+.chat-card-demo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  align-items: flex-start;
+}
+.chat-card-demo figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.chat-card-demo figcaption {
+  color: var(--color-dim);
+  font-size: var(--text-12);
+}
+.chat-card-demo-slot {
+  position: relative;
+  width: 360px;
+  height: 480px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  box-shadow: var(--shadow-sheet);
+}
+.chat-card-demo-slot.is-short {
+  height: 260px;
+}
+
+/* ---------- pinned in the right panel (chat/PinnedChat.tsx) ---------- */
+
+.chat-pinned {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* the panel is its own place: no in-use ring (that is a card's, on a grid) */
+.chat-pinned.is-in-use::after {
+  content: none;
+}
+.chat-pin-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.chat-card-row.is-current {
+  background: var(--color-agent-dim);
+}
+.chat-card-row .chat-count {
+  margin-left: auto;
+}
+/* something from the grid held over a conversation: it rings, and says what letting go does */
+[data-chat-drop-zone].is-carry-target,
+[data-chat-drop-zone].is-hit-target {
+  outline: 2px solid var(--color-pulse);
+  outline-offset: -2px;
+}
+/* a message's gutter is its handle: pulled out onto a grid it becomes a note */
+.chat-msg-gutter[draggable="true"] {
+  cursor: grab;
+}
+.chat-chip.is-place .chat-chip-thumb {
+  display: grid;
+  place-items: center;
+  color: var(--color-mist);
+}

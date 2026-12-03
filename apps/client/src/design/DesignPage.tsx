@@ -4,6 +4,7 @@
  * from the real tokens so it can't drift. New UI behaviour lands here first.
  */
 
+import { ErrorCard } from "../components/ErrorCard";
 import { CouncilTalkView } from "../shell/CouncilTalk";
 import { VmSetupView, VmStatusView } from "../panels/LocalVm";
 import { ProgressiveImageDemo } from "./ProgressiveImageDemo";
@@ -35,13 +36,25 @@ import type { UpdatePhase } from "../update/updater";
 import { NightOrb } from "../shell/NightOrb";
 import { InfoGlyph } from "../shell/TopBar";
 import { WindowControls } from "../shell/WindowControls";
-import { GearGlyph, MicGlyph, PresentGlyph, SearchGlyph, SlidersGlyph } from "../shell/glyphs";
+import { SunGlyph, MicGlyph, PanelGlyph, PresentGlyph, SearchGlyph, SendGlyph } from "../shell/glyphs";
 import { CouncilGlyph } from "../characters/CouncilGlyph";
+import { TrailSpecimen } from "../trail/TrailGrid";
+import type { TrailLane } from "../trail/model";
+import { FitGlyph, LayoutGlyph, OsGlyph } from "../components/SectionView";
+import { MoreGlyph, ToolSheetBody, sectionTools } from "../components/SectionTools";
+import { SectionStartBody } from "../components/SectionStartPicker";
+import type { Section } from "../state/store";
+import { ExpandGlyph } from "../components/Fullscreen";
 import { TOOLS } from "../shell/Tools";
 import { pipeCrossings, polyline, route, routeSides, sideToward, type Side } from "../shell/wireGeometry";
 import { tunnelGeometry } from "../shell/wireGeometry";
-import { AppChip, AppRow, FocusRow, GoalRow, ShibaRoom } from "../today/Today";
+import { AppChip, AppRow, FocusRow, GoalRow, HyperFormLine, ShibaRoom } from "../today/Today";
+import type { HyperFormState } from "../today/hyperformLogic";
 import type { CompanyApp, CompanyGoal, FocusItem, Goal, Mood } from "../today/model";
+import { IS_NOTICE } from "../today/Today";
+import { NoticeList, todayNotices } from "../today/TodayNotices";
+import { BellButton } from "../chat/Bell";
+import type { Notice, Seen } from "../chat/notifyLogic";
 
 const NOW = Date.now();
 const SAMPLE_COMPANY: CompanyGoal[] = [
@@ -52,10 +65,26 @@ const SAMPLE_FOCUS: FocusItem[] = [
   { id: "goal:cg1", kind: "goal", title: "Fly the PTHP demonstrator", why: "A company goal you carry · 45% · due 24 Dec", board: "company", boardName: "Form Industries", href: "#", at: NOW },
   { id: "ask:a", kind: "ask", title: "Upload the latest stator STEP", why: "Kai asked you for CAD · 1 d overdue", board: "rim-drive", boardName: "Rim drive", href: "#", at: NOW, tone: "bad" },
   { id: "stage:s", kind: "stage", title: "03 · CAD", why: "You own this stage · 2 to tick", board: "company", boardName: "Form Industries", href: "#", at: NOW, tone: "warn" },
-  { id: "mention:m", kind: "mention", title: "@Ada can you sign off the bearing loads before Friday?", why: "You're tagged in a note on Rim drive", board: "rim-drive", boardName: "Rim drive", href: "#", at: NOW },
+  { id: "mention:m", kind: "mention", title: "@Ada can you sign off the bearing loads before Friday?", why: "You're tagged in a note on Rim drive", board: "rim-drive", boardName: "Rim drive", objectId: "note_m", sectionId: "sec_b", sectionName: "Bearings", href: "#", at: NOW - 3 * 3600e3 },
   { id: "changes:c", kind: "changes", title: "6 changes on Form Industries", why: "Foundation Agent, Kai · latest: laid out 4 images", board: "company", boardName: "Form Industries", href: "#", at: NOW, tone: "agent" },
   { id: "related:r", kind: "related", title: "Winding thermal model", why: "Matches “thermal”, from your work", board: "motors", boardName: "Motors", href: "#", at: 0 },
 ];
+/** what was said to Ada in ChatForm, as the bell's list has it: a mention (not seen), a DM (not seen), an agent's @channel (seen) */
+const SAMPLE_PARTY = {
+  kai: { kind: "person" as const, id: "u_kai", name: "Kai Moreno", color: "var(--viz-3)" },
+  mei: { kind: "person" as const, id: "u_mei", name: "Mei Tan", color: "var(--viz-5)" },
+  wren: { kind: "agent" as const, id: "Wren", name: "Wren", via: "claude" as const, forName: "Kai Moreno" },
+};
+const sampleMsg = (id: string, author: Notice["message"]["author"], minsAgo: number, text: string, channel: string, seq: number, root: string | null = null): Notice["message"] => ({
+  id, channel, seq, author, type: "text", text, root, createdAt: NOW - minsAgo * 60_000, editedAt: null, deletedAt: null, files: [], reactions: [], replyCount: 0, lastReplyAt: null, pinned: false, mentions: [],
+});
+const SAMPLE_NOTICES: Notice[] = [
+  { id: "n1", why: "mention", channel: { id: "ch_rim", name: "rim-drive", kind: "open" }, message: sampleMsg("n1", SAMPLE_PARTY.kai, 4, "@ada the stator STEP is the old rev, can you re-export before Mei quotes it?", "ch_rim", 41, "m_root") },
+  { id: "n2", why: "direct", channel: { id: "ch_mei", name: "Mei Tan", kind: "dm" }, message: sampleMsg("n2", SAMPLE_PARTY.mei, 38, "Quote's in for the bearings. Shall I confirm it today?", "ch_mei", 12) },
+  { id: "n3", why: "everyone", channel: { id: "ch_gen", name: "general", kind: "open" }, message: sampleMsg("n3", SAMPLE_PARTY.wren, 300, "@channel the flow report for rev C is on the grid.", "ch_gen", 88) },
+];
+const SAMPLE_SEEN: Seen = { allAt: 0, ids: ["n3"] };
+
 const SAMPLE_GOALS: Goal[] = [
   { id: "g1", title: "Freeze the rim-drive CAD for the PTHP build", detail: "Stator and bearings signed off", status: "active", progress: 0.6, dueAt: NOW + 8 * 864e5, board: null, objectId: null, source: "foundation" },
   { id: "g2", title: "Onboard Kai to FactoryForm work orders", detail: "", status: "done", progress: 1, dueAt: null, board: null, objectId: null, source: "foundation" },
@@ -65,6 +94,14 @@ const SAMPLE_APPS: CompanyApp[] = [
   { id: "partform", name: "PartForm", role: "Every part and BOM", url: "#", glyph: "▤", signIn: "hyperform" },
   { id: "fleetform", name: "FleetForm", role: "The fleet", url: null, glyph: "⛬" },
 ];
+const HOUR = 3600_000;
+/** what a person with HyperForm linked sees: each row's deploys, and a project the list doesn't name */
+const SAMPLE_HYPERFORM_APPS: CompanyApp[] = [
+  { id: "deployform", name: "DeployForm", role: "Unit inventory and installs", url: "#", glyph: "⚑", signIn: "hyperform", deploy: { project: "deployform", service: "web", status: "active", lastDeploy: "active", deployedAt: Date.now() - 2 * HOUR, access: "members" } },
+  { id: "gantt", name: "Form Gantt", role: "Gantt charts, shared by group", url: "#", glyph: "▬", signIn: "hyperform", deploy: { project: "gnatt-chart", service: "web", status: "active", lastDeploy: "failed", deployedAt: Date.now() - 26 * HOUR, access: "project" } },
+  { id: "hf-metal-quotes-web", name: "Metal Quotes", role: "On HyperForm", url: "#", glyph: "◇", signIn: "hyperform", deploy: { project: "metal-quotes", service: "web", status: "building", lastDeploy: "building", deployedAt: null, access: "project" } },
+];
+const SAMPLE_HYPERFORM: HyperFormState = { connected: true, server: "dock.apps.normallab.co", readAt: Date.now() - 3 * 60_000, projects: 9, error: null };
 
 function TodayDemo() {
   const [mood, setMood] = useState<Mood>("idle");
@@ -96,11 +133,17 @@ function TodayDemo() {
             <GoalRow key={g.id} goal={g} onDone={() => {}} />
           ))}
         </section>
+        {/* what was said to you (2026-11-26): ChatForm's mentions and DMs, and a note that tags you on a grid; each a
+            press from where it was said. Unseen rows carry the accent's dot; the empty state below */}
+        <NoticeList rows={todayNotices({ notices: SAMPLE_NOTICES, seen: SAMPLE_SEEN, focus: SAMPLE_FOCUS })} unseen={2} now={NOW} onOpen={() => {}} onAll={() => {}} onSeeAll={() => {}} />
+        <div data-design-notices-empty>
+          <NoticeList rows={[]} unseen={0} />
+        </div>
         <section className="today-group">
           <h2 className="f-eyebrow">
-            Todos <span className="today-count">8</span>
+            Todos <span className="today-count">7</span>
           </h2>
-          {SAMPLE_FOCUS.map((f, i) => (
+          {SAMPLE_FOCUS.filter((f) => !IS_NOTICE(f)).map((f, i) => (
             <FocusRow key={f.id} item={f} pointed={i === 2} />
           ))}
           {SAMPLE_GOALS.map((g, i) => (
@@ -113,6 +156,15 @@ function TodayDemo() {
           {SAMPLE_APPS.map((a, i) => (
             <AppRow key={a.id} app={a} status={i === 0 ? "ok" : i === 1 ? "warn" : undefined} />
           ))}
+          <HyperFormLine state={{ ...SAMPLE_HYPERFORM, connected: false, readAt: null, projects: 0 }} />
+        </section>
+        {/* with the person's HyperForm linked: where each app is in its deploys, and what the list didn't name */}
+        <section className="today-group" data-design-hyperform>
+          <h2 className="f-eyebrow">Apps · HyperForm linked</h2>
+          {SAMPLE_HYPERFORM_APPS.map((a) => (
+            <AppRow key={a.id} app={a} />
+          ))}
+          <HyperFormLine state={SAMPLE_HYPERFORM} />
         </section>
       </div>
       <nav className="today-chips design-today-chips">
@@ -123,8 +175,8 @@ function TodayDemo() {
     </div>
   );
 }
-import { CardMenuDemo, ReleasePageDemo, ThemesDemo } from "./ThemeDemos";
-import { PlanBoard, ReleasesTab, type NewCardInput, type SyncState } from "../settings/SettingsPage";
+import { CardMenuDemo, ReleaseHistoryDemo, ReleasePageDemo, ThemesDemo } from "./ThemeDemos";
+import { HISTORY, POSTS, PlanBoard, ReleasesTab, type NewCardInput, type SyncState } from "../settings/SettingsPage";
 import type { ReleasePost } from "../settings/releases";
 import { syncSentence } from "../settings/plan";
 import type { Plan } from "../settings/plan";
@@ -133,10 +185,16 @@ import { SlackMarkView } from "../components/SlackMark";
 import { SectionCrewView, type CrewFace } from "../components/SectionCrew";
 import { SectionAgentsChipView, SectionAgentsView } from "../components/SectionAgents";
 import { RichToolbar } from "../components/RichText";
+import { BareGlyph, MarkdownGlyph, PageGlyph } from "../components/NoteView";
+import { rankBlocks, renderNote } from "../notes/blocks";
+import "../notes/blocks.css";
 import { AgentRow, AgentsPaneBody, T3AddForm, T3BlockView, type AgentRowData, type AgentsPlace, type T3Host, type T3Preset } from "../shell/AgentsPane";
 import { KeysLine, MachineAskList, MachinePickerView, StartLine } from "../panels/MachineView";
 import { MachineTools } from "../panels/MachineTools";
 import { MachineHeadSpecimens } from "./MachineSpecimens";
+import { FlowSpecimens } from "./FlowSpecimens";
+import { NeuronDemo } from "./NeuronDemo";
+import { TwinSpecimens } from "./TwinSpecimens";
 import { AgentsMayLine, AgentUseLine, DesktopWell, ViewSwitch } from "../panels/MachineViewDesktop";
 import { IoLines } from "../panels/MachineViewIo";
 import type { MachineAsk, SlackSectionState } from "@foundation/protocol";
@@ -163,6 +221,9 @@ import { ChatFormDemo } from "../chat/ChatDesign";
 import { UploaderDemo } from "./UploaderDemo";
 import { UsabilityDemo } from "./UsabilityDemo";
 import { AgentSetupDemo } from "./AgentSetupDemo";
+import { CadFeedDemo } from "./CadFeedDemo";
+import { MediaNotesDemo } from "./MediaNotesDemo";
+import { TimelineDemo } from "../timeline/TimelineDesign";
 
 const SURFACES = ["void", "abyss", "panel", "raise"];
 const INKS = ["frost", "mist", "dim"];
@@ -183,14 +244,14 @@ export const CHAPTER_SECTIONS: Record<DesignChapter, string[]> = {
   foundations: ["The mark", "Surfaces", "Ink & accents", "Usability & contrast", "Themes", "Type", "Shape"],
   controls: ["Controls", "Key labels", "Panels that adapt"],
   motion: ["Motion", "Effects"],
-  floor: ["The floor", "Chrome on call", "Server switch", "Signing in an app", "Desktop updates"],
-  cards: ["Using a card", "A card's menu, pinned and minimized", "Adding files", "Progressive cached images", "Text box", "Pictures and links from elsewhere", "Writing together"],
+  floor: ["The floor", "Chrome on call", "Timeline", "Server switch", "Signing in an app", "Desktop updates"],
+  cards: ["Using a card", "A card's menu, pinned and minimized", "Adding files", "Progressive cached images", "Note", "Voice and video notes", "Pictures and links from elsewhere", "Writing together"],
   search: ["Out of search, into the hand"],
   live: ["Huddles and Slack", "The Slack board"],
   chat: ["ChatForm"],
   machines: ["Machines"],
   agents: ["Running a job", "The crew", "Agents in a section", "Agents in the section"],
-  council: ["The council", "Collections", "Foundation's avatars"],
+  council: ["The council", "Behind the grid", "Collections", "Foundation's avatars"],
   today: ["Today and the Shiba", "Today's row, what the Shiba says, adding an agent"],
   own: ["Settings, and grids inside grids", "People on a hosted server", "What agents may send outside", "Plan board", "Release notes", "Release page", "Rune renderer", "This computer"],
 };
@@ -610,7 +671,7 @@ function DesignSections() {
           <div key={h} className="adapt-row keys-sections">
             {[260, 400, 560].map((w) => (
               <div key={w} className="keys-section" style={{ width: w, height: h }}>
-                <SectionEmpty name={`Section · ${w} × ${h}`} onUpload={() => {}} onNote={() => {}} onText={() => {}} onAsk={() => {}} onFocus={() => {}} />
+                <SectionEmpty name={`Section · ${w} × ${h}`} onUpload={() => {}} onNote={() => {}} onAsk={() => {}} onFocus={() => {}} />
               </div>
             ))}
           </div>
@@ -645,6 +706,18 @@ function DesignSections() {
         <button className="f-pill" onClick={() => setReplay((r) => r + 1)}>
           Replay
         </button>
+      </Section>
+
+      <Section title="What flows along a wire" note="A port's card opens on the page's top layer, beside its pill, never under the next card: its name, type, a peek and a sample of the value (rows as a small table, a picture as a thumbnail, fields, text), and where it's wired. A wire with something on it carries a chip at a constant screen size: a peek, or what the card it feeds is doing, from real state only (the server's word on a fed table, a character stage's progress, a card running or failed); a spinner in the agent violet while it works. Pressing a wire opens its bar with the sample and Disconnect (⌫ too; ⌘Z puts it back). A table wired into shows its lens: where its rows come from, what passed, Rows where and Columns.">
+        <FlowSpecimens />
+      </Section>
+
+      <Section title="Neuron view" note="A stage. A grid, a section or a card is a column outlined down the middle: its council on top, the subject, its console at the foot. What feeds it floats in the field to its left, what it feeds or could feed in the field to its right, each a node with its tags and a look at what it carries. A thick road runs from each node to a port on the column's edge on the grid's own rules (square out, one long 45°, square in), tinted by the type of data; packets ride it only while its source holds a value, and a road that isn't wired yet is dots. Each road carries its label on its last straight run before the column. Pick a node up: it lifts, its road follows, and let go it glides on and settles inside its field. Under 1040 px the stage folds: the subject first, plain lists, no roads.">
+        <NeuronDemo />
+      </Section>
+
+      <Section title="FactoryForm's twin" note="FactoryForm's digital twin on a card (the factoryform-twin connector). Simulated run: the run FactoryForm plays, always marked Simulated (an outline, not a state colour), its state in words, the step, and a bar in the accent that glides between the stream's states; then station twins, open alerts and whether the twin page is current. CAD: the floor (glTF, DXF) and each station cell, a format tag and what it is. Not answering, or an older FactoryForm with no twin API, is said in the hatched well, with Start FactoryForm for an admin at the server's computer and who can start it for anyone else.">
+        <TwinSpecimens />
       </Section>
 
       <Section title="Effects" note="ASCII wind (sign-in), the paper shader (grid), agent rings, live wires. Each has a frame budget and a reduced-motion still.">
@@ -778,7 +851,7 @@ function DesignSections() {
             <section className="pane-band pane-low pane-low-row">
               <span className="pane-row pane-place">
                 <span className="pane-glyph">
-                  <GearGlyph />
+                  <SunGlyph />
                 </span>
                 <span className="pane-label">Settings</span>
               </span>
@@ -874,21 +947,24 @@ function DesignSections() {
                 <span className="hud-icon-text">{COMMANDS_GLYPH}</span>
               </span>
             </div>
-            <button className="hud-icon hud-council f-glass">
-              <CouncilGlyph />
-            </button>
-            <div className="hud-ask-pill f-glass">
-              <button className="hud-ask">
-                <span className="hud-glyph">✦</span>
-                <span className="hud-label">Ask</span>
+            <div className="hud-ask-pill f-glass" data-design-hud-ask>
+              <span className="hud-glyph">✦</span>
+              <input className="hud-ask-text" placeholder="Ask all 3 agents…" readOnly />
+              <button className="hud-ask-send" disabled aria-label="Send">
+                <SendGlyph size={14} />
               </button>
-              <span className="hud-ask-gear">
-                <SlidersGlyph size={15} />
+            </div>
+            <div className="hud-icons hud-agents f-glass">
+              <span className="hud-icon hud-council">
+                <CouncilGlyph />
+              </span>
+              <span className="hud-icon">
+                <PanelGlyph size={15} />
               </span>
             </div>
           </div>
         </div>
-        <div className="floor-demo-caption">The bottom bar · search opens over its pill (the pin moves it to the right) · when the grid's council stands at the bottom right, the bar steps to the bottom left</div>
+        <div className="floor-demo-caption">The bottom bar · search opens over its pill (the pin moves it to the right) · Ask is a line to every agent on the grid (a tap of Space puts the caret in it); beside it, the council and the panel with all the agents · when the grid's council stands at the bottom right, the bar steps to the bottom left</div>
       </Section>
 
       <Section title="Chrome on call" note="The grid runs edge to edge. Everything else waits to be called: search is a small pill at the bottom, a card's bar drops in on hover, and an image's icons slide out from behind it.">
@@ -900,10 +976,6 @@ function DesignSections() {
                 <span className="hud-label">Search</span>
                 <span className="f-kbd">{keys("mod+F")}</span>
               </button>
-              <button className="hud-ask f-glass">
-                <span className="hud-glyph">✦</span>
-                <span className="hud-label">Ask</span>
-              </button>
               <button className="hud-talk f-glass">
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
                   <rect x="5.5" y="1.5" width="5" height="9" rx="2.5" />
@@ -913,7 +985,7 @@ function DesignSections() {
               </button>
               <button className="hud-zoom f-glass">64%</button>
             </div>
-            <div className="effect-label">The search pill, talk (hold Space: what you say goes to the crew) and the zoom</div>
+            <div className="effect-label">The search pill, talk (hold Space: what you say goes to the grid's agents) and the zoom</div>
           </div>
           <div className="oncall-cell">
             <div className="oncall-talking">
@@ -947,47 +1019,114 @@ function DesignSections() {
           </div>
           <div className="oncall-cell">
             <div className="frame-anchor chrome-icons oncall-static is-hover" style={{ width: 200 }}>
-              <div className="frame-icons">
-                <span className="frame-icon is-on">♪</span>
-                <span className="frame-icon is-remove">✕</span>
-              </div>
               <div className="frame-card">
                 <div className="frame-body oncall-media" />
+                <div className="frame-corner">
+                  <span className="frame-icon is-on">♪</span>
+                  <span className="frame-icon">⤢</span>
+                </div>
               </div>
             </div>
-            <div className="effect-label">Video, hovered: a ghost rail carries the pointer out to mute and remove</div>
+            <div className="effect-label">Video, hovered: mute and full screen in its top-right corner; the rest of it is the handle</div>
           </div>
           <div className="oncall-cell">
-            <div className="section-card oncall-static oncall-section is-hover" style={{ width: 460, height: 120 }}>
+            <div className="section-card oncall-static oncall-section is-hover" style={{ width: 800, height: 120 }}>
               <div className="section-header" style={{ height: 42 }}>
                 <span className="section-name">Design</span>
                 <span className="section-coords">B1</span>
                 <span className="section-count">3</span>
+                <div className="sec-layout">
+                  <span className="sec-tool sec-layout-more"><LayoutGlyph /></span>
+                  <div className="sec-layout-items">
+                    <span className="sec-tool">◫</span>
+                    <span className="sec-tool">⬓</span>
+                    <span className="sec-tool"><FitGlyph /></span>
+                    <span className="sec-tool">▦</span>
+                  </div>
+                </div>
                 <div className="section-tools">
                   <div className="sec-group">
                     <span className="sec-tool">◳</span>
                     <span className="sec-tool">⊞</span>
                     <span className="sec-tool">◍</span>
-                    <span className="sec-tool">▤</span>
+                    <span className="sec-tool">¶</span>
                     <span className="sec-tool">⇪</span>
+                  </div>
+                  <div className="sec-group">
                     <span className="sec-tool">▣</span>
+                    <span className="sec-tool"><OsGlyph /></span>
+                    <span className="sec-tool">◱</span>
+                    <span className="sec-tool"><ExpandGlyph /></span>
                   </div>
                   <div className="sec-group">
-                    <span className="sec-tool">◫</span>
-                    <span className="sec-tool">⬓</span>
-                    <span className="sec-tool">⤢</span>
-                  </div>
-                  <div className="sec-group">
-                    <span className="sec-tool sec-agent">✦</span>
+                    <span className="sec-tool sec-agent"><CouncilGlyph size={14} /></span>
                     <span className="sec-tool">✕</span>
                   </div>
                 </div>
               </div>
             </div>
-            <div className="f-tip is-on oncall-tip">
-              Ask the agent about this section <span className="f-kbd">{keys("mod+J")}</span>
+            <div className="effect-label">Section, hovered: no bar. Its shape on the left (◫ ⬓ split, fit to the screen, ▦ open as its own grid); on the right, add · machines and how its app shows (as a card, full screen last) · council · remove. Each names itself on roll-over</div>
+          </div>
+          <div className="oncall-cell">
+            <div className="section-card oncall-static oncall-section is-hover" style={{ width: 420, height: 170 }}>
+              <div className="section-header" style={{ height: 42 }}>
+                <span className="section-name">Notes</span>
+                <span className="section-coords">C1</span>
+                <div className="sec-layout is-out">
+                  <span className="sec-tool sec-layout-more"><LayoutGlyph /></span>
+                  <div className="sec-layout-items">
+                    <span className="sec-tool">◫</span>
+                    <span className="sec-tool">⬓</span>
+                    <span className="sec-tool"><FitGlyph /></span>
+                    <span className="sec-tool">▦</span>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div className="effect-label">Section, hovered: no bar — tools wait top-right (add · arrange · agent · remove), each names itself on roll-over</div>
+            <div className="effect-label">A narrow section (under 760 wide): its shape folds into one button, pressed here</div>
+          </div>
+          <div className="oncall-cell">
+            <div className="section-card oncall-static oncall-section is-hover" style={{ width: 460, height: 64 }}>
+              <div className="section-header" style={{ height: 42 }}>
+                <span className="section-name">Notes</span>
+                <span className="section-coords">C1</span>
+                <div className="sec-layout">
+                  <span className="sec-tool sec-layout-more"><LayoutGlyph /></span>
+                </div>
+                <div className="section-tools is-sheet">
+                  <div className="sec-group">
+                    <span className="sec-tool">◳</span>
+                    <span className="sec-tool">⊞</span>
+                    <span className="sec-tool">¶</span>
+                    <span className="sec-tool">⇪</span>
+                  </div>
+                  <div className="sec-group">
+                    <span className="sec-tool sec-more is-on"><MoreGlyph /><span className="sec-more-n">5</span></span>
+                  </div>
+                  <div className="sec-group">
+                    <span className="sec-tool sec-agent"><CouncilGlyph size={14} /></span>
+                    <span className="sec-tool">✕</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="tool-sheet is-static" role="menu" aria-label="More tools for Notes">
+              <ToolSheetBody title="Notes" tools={DEMO_FOLDED} onPick={() => {}} />
+            </div>
+            <div className="effect-label">
+              The tools on the right, too narrow for all of them: the ones it can spare (lowest first: the OS VM, the machine, the neuron view, the map,
+              the voice note) fold into <b>⋯ 5</b>. Pressed, a sheet on the screen (not scaled with the grid) under it: each tool as a tile, a 76 × 58
+              picture of what it makes on its group's tint (add pulse, machines moss, see volt), its name and a sentence. Arrows move, Esc closes
+            </div>
+          </div>
+          <div className="oncall-cell">
+            <div className="tool-sheet section-start-sheet is-static" role="menu" aria-label="Start the new section as">
+              <SectionStartBody hover="note" onPick={() => {}} />
+            </div>
+            <div className="effect-label">
+              What a new section starts as: a press on a section's + adds one as your default (empty until you choose); a press dragged out of the +
+              (held, or right-clicked) opens these tiles beside it. Over one, its sentence below; let go on one to add it; ★ makes it the default
+            </div>
           </div>
           <div className="oncall-cell">
             <div className="section-card oncall-static oncall-section" style={{ width: 420, height: 220 }}>
@@ -1220,14 +1359,14 @@ function DesignSections() {
 
       <Section
         title="Today and the Shiba"
-        note="Home, before the boards. Vision's ethereal shiba fills the room and is the agent's face: warm paper at rest, lilac while it listens, frosted blue while it thinks, dusk while it speaks. Its words are set at 40 (the one size above 32). The day sits beside it on glass: focus rows by kind (overdue red, owned amber, agent violet), goals with a blue bar, and the company apps as chips in the top bar (dashed when not linked). What the Shiba talks about wears the violet ring."
+        note="Home, before the boards. Vision's ethereal shiba fills the room and is the agent's face: warm paper at rest, lilac while it listens, frosted blue while it thinks, dusk while it speaks. Its words are set at 40 (the one size above 32). The day sits beside it on glass: focus rows by kind (overdue red, owned amber, agent violet), goals with a blue bar, and the company apps as chips in the top bar (dashed when not linked). What the Shiba talks about wears the violet ring. Notifications (2026-11-26) list what was said to you, newest first: a ChatForm mention or DM with its author's face, a note that tags you on a grid with @ and its section; each row is a link to where it happened, one not seen yet bold with the accent's dot on its pill, and Mark all read is the bell's."
       >
         <TodayDemo />
       </Section>
 
       <Section
         title="Today's row, what the Shiba says, adding an agent"
-        note="Today's row in the side menu is a pill: the Shiba at 18 px (two soft lights turning in a disc, CSS only), the word, and a badge when something waits on you. Over the Shiba's room everything is white: an answer's prose, its plan as a card, and anything long and literal folded to one line that opens on the right. Adding an agent is four steps on one sheet in the agents panel: who, connect, avatar, add; the open step is ringed violet, a settled one ticks green, a waiting one steps back."
+        note="Today in the top bar's corner is a pill: the Shiba at 16 px (two soft lights turning in a disc, CSS only), the word, and a badge when something waits on you; the bell sits right against it, one pair (2026-11-26), with its own count of what was said to you. Over the Shiba's room everything is white: an answer's prose, its plan as a card, and anything long and literal folded to one line that opens on the right. Adding an agent is four steps on one sheet in the agents panel: who, connect, avatar, add; the open step is ringed violet, a settled one ticks green, a waiting one steps back."
       >
         <TodayPartsDemo />
       </Section>
@@ -1401,6 +1540,10 @@ function DesignSections() {
         </div>
       </Section>
 
+      <Section title="CAD from an app" note="An agent pulls a part's model out of an app card (Airform BOM) into a CAD card to its right, wired from the app's cad port to the card's model port. The model fills the card; a strip on top says where it comes from, when it last changed and was checked, and Refresh (people who can write). Waiting is amber with what it waits on, an error says why in the bad colour, and a card whose wire was cut (or that was pasted) says it is unlinked and keeps its last model. Shown at 260, 400 and 560 px.">
+        <CadFeedDemo />
+      </Section>
+
       <Section title="Running a job" note="A job an agent queued (reverse-engineering with REA, a Vision hand-off) waits on its card for a person. Before Run the card shows what will run, from the job itself, never the card's text: the whole target and the whole goal, in code type, wrapping anywhere and scrolling, never cut. Run asks first, on a raised pane inside the card: which program will run (Claude Code, rea-agents, Vision Code), the target and goal again, Run it in violet and Cancel. The press names exactly what it showed; the server runs only that, and refuses if the job changed since. A finished job's text starts with whose output it is.">
         <div className="job-demos">
           {[false, true].map((asking) => (
@@ -1434,6 +1577,9 @@ function DesignSections() {
         <CouncilDemo />
         <CharacterStudioDemo />
       </Section>
+      <Section title="Behind the grid" note="2026-11-26, Josh: “show how the agent council is thinking, even opening up a hidden grid … the T3 agents … visualized somewhere that you can look at to see what they are working on concurrently.” agenttrail's map (github.com/sodiumsun/agenttrail, MIT) on these tokens, opened by Expand on an agent's thinking (its pane) or See their work (the agents pane's T3 block), over the grid. The grid's sections are cards (raised paper, 300 × 104, card radius) in columns along their wires (the longest chain; five to a column, then the next), a status ring at each corner: an agent's violet arc spinning while one is in it, ok with a check once written, bad with ! when its last step there failed, a mist ring when only read. Editing / Revising / Retrying beside a small spinner when it changed in the last minute; a warn outline and Two at once when two agents write in it within two minutes. Each agent's way through is a dotted line (1 7) in its crew colour, quieter once it has finished; a handoff (one picked up where another finished, within ten minutes) is a dashed bar in the newcomer's colour with “A ⇢ B”. A T3 agent's folder is a dashed agent-tinted card of its files (a glyph by kind, + added, ~ changed, struck when removed). Run cards at the right: the face with a spinning ring at work, where it was asked, what it's doing behind beating dots, its plan, its last five steps with how long each took (bad in red). Pressing one follows it: the others dim and its chain hangs under where it stands on a dashed tether: the ask, then each thought (dashed, italic), tool (filled when it wrote, ringed when it read, red when it failed) and answer, 80 ms apart. Reasoning, a tool's arguments and its answer are the asker's alone; the rest of the grid sees the shape. Wheel zooms, drag pans; near, a section lists the cards changed in it; far, only the names.">
+        <TrailDemo />
+      </Section>
 
       <Section title="Collections" note="A collection gathers what the cards wired into it make: from the Character studio's flow, a stage's wire brings the pictures drawn there (sheets, expression sheets, portraits) and Output's brings the finished characters; another collection brings what it holds. ❖ in a section's right-click menu, and Character pipeline lays the whole flow into a section with one after Output. Folded (360 × 420) it is a stack of the five newest, fanned 9 px and 2.2° apart and opening wider on roll-over on the spring; Expand opens it to 920 × 700, a grid of tiles at least 140 wide, each on raised paper with a hairline (a character's tinted violet, as an agent's work is). A tile is pressed and pulled out as a copy, lifted as a carried card is; the tile stays, at 45 %, while its copy is out. Lay out in pipes it into a section, where each thing becomes a docked card the section arranges; its output dragged onto a section does the same. On tokens only.">
         <CollectionDemo />
@@ -1464,8 +1610,16 @@ function DesignSections() {
         <EgressDemo />
       </Section>
 
-      <Section title="Text box" note={`A note written as formatted text: what you see is what's kept. Click in it to write; a toolbar rides the card's foot while it has the caret (raised paper, card radius, 34 tall): the style (Body, Title, Heading, Subheading), bold, italic, underline, strikethrough, bulleted and numbered lists, quote, link, clear. A mark that's on is the pulse tint. ${keys("mod+B")}, ${keys("mod+I")} and ${keys("mod+U")} work as in any word processor. Under it, it is the note's own markdown in the note's shared text, so search, agents and the other renderer read it as they read any note; underline is kept as <u>. From the right-click menu (Text box), and from an empty section's Write.`}>
-        <TextBoxDemo />
+      <Section title="Note" note={`One kind of note (2026-11-24: the text box and the markdown note are the same card). It is written as formatted text: what you see is what's kept. Click in it to write; a toolbar rides the card's foot while it has the caret (raised paper, card radius, 34 tall): the style (Body, Title, Heading, Subheading), the text size (a small A and a large A: a step smaller or larger, the whole note's, five sizes), bold, italic, underline, strikethrough, bulleted and numbered lists, quote, link, clear. A mark that's on is the pulse tint. ${keys("mod+B")}, ${keys("mod+I")} and ${keys("mod+U")} work as in any word processor. It is kept as markdown in the note's shared text, so search, agents and the other renderer read what was written; underline is kept as <u>. The card's bar carries two buttons of the note's own, at its right: Background (a sheet; dashed when the paper is off) takes the paper, edge and shadow away so the words stand on the section, and Markdown (the M and arrow) turns the card to its markdown, in the editor's mono on the abyss, and back. On, each is the pulse on its tint. From the right-click menu (Note), a section's toolbar, and an empty section's Write.`}>
+        <NoteDemo />
+      </Section>
+
+      <Section title="Note pages and blocks" note={`2026-11-26 (docs/notes.md): a note is also a page of its own. The side menu's Notes lists them as a tree (a note inside a note, ＋ makes one inside); one opens full size on the floor's paper: the pages it sits inside, its title in display 32 (renaming it renames it everywhere), Put on a grid, People and activity, Archive (asks first; nothing is deleted). Dragged from Notes onto a section, or put there from the page, it is a card on that grid: the same note, not a copy, with Open the page (the sheet) in its bar; an edit in either place is in both, live. A grid's own note becomes a page from its card's menu (Make it a page). The words are written in blocks: a slash (/) at a word's start opens the block menu at the caret (raised paper, pane radius, 264 wide: a glyph tile, the name, a hint, its markdown shortcut; the picked row is the pulse tint; recent ones first), and markdown at a block's start turns it (# ## ### - 1. [] > >> ! \`\`\` ---). To-dos are a box in the item's gutter (the pulse, ticked; the words go quiet and struck), Tab and ${keys("shift+Tab")} take an item a level in or out, a callout is a box of its kind's state colour (note pulse, tip ok, important agent, warning warn, caution bad), a toggle folds what's under it from an arrow in its gutter, a page inside is a row with its sheet, a link card shows its host and opens on a press (nothing loads on sight). The handle (six dots, dim) sits beside the block under the pointer: drag it (a pulse line shows where it lands) or press it for Turn into, Duplicate, Move up and down, Delete. Kept as markdown: - [ ], > [!NOTE], <details>, [Title](note:id).`}>
+        <NotePagesDemo />
+      </Section>
+
+      <Section title="Voice and video notes" note={`2026-11-25, Josh: "where you can leave a short video note for someone to play back." A section's microphone (its tools, next to the note), its right-click menu and ${keys("mod+K")} (Voice note, Video note) open the recorder: raised paper off the section's top-right, drawn on the screen, 300 wide. Voice or Video, then Record: the microphone (and camera) opens only then, and every track stops when the recording stops, is discarded or the recorder closes. While it records, the state colour (red by day, orange at night) breathes on a dot, a meter or the mirrored camera shows it's live, the time counts up in tabular figures to the cap (5 minutes of voice, 2 of video), and the last ten seconds count down in the waiting colour. Review: play it back, Leave it here (the one blue action), Record again, Discard. It uploads, then the card is put down whole (never a placeholder). An upload that fails keeps the clip, with Try again; closing over a clip asks first. A viewer has no microphone. A voice note is a player on paper, 320 × 100 (240 to 560 wide; its height is its own): play, the wave from its 48 steps with what's played in ink (press or drag to go there; arrows step 5 s), elapsed / total, who and when, and 1× · 1.5× · 2×. A video note is the clip at its own shape (320 on its long side) over its first frame, a round play button, who / when / how long under it; it never plays by itself and plays with its sound, in place or full screen. Both are picked up anywhere, and ask before they go: the clip stays in the archive.`}>
+        <MediaNotesDemo />
       </Section>
 
       <Section title="Pictures and links from elsewhere" note="Text an agent, a tool, Slack, a README or another app wrote is drawn as markdown, and what it points at stays put until a person chooses. A picture from any address but Foundation's own files (or one written into the text) is a dashed pill on raised paper: Image from and its host in ink, and Load image, which loads that one picture, this time; nothing is remembered. A link says where it really goes: its host in code type, dim 11, beside the words (unless the words already name it), and it opens in a new tab that can't reach back. Only web addresses become links.">
@@ -1488,8 +1642,16 @@ function DesignSections() {
         <UpdateDemo />
       </Section>
 
-      <Section title="Server switch" note="Bottom right, wherever the app can point at another server (the desktop app, or a page on another site's server), over the sign-in page too: a glass pill with a dot for whether the server this app uses answers (green), is starting or being checked (amber, breathing) or can't be reached (red), and its address. Pressed, it opens upward into both ways to have a server, on paper: This computer, where Start the server is the one blue action (the desktop app runs Foundation's server from a checkout; once it answers, the app uses it and reloads), and a remote server by address, where Connect reloads onto it to sign in. The one in use is ringed and tagged. A server that won't start says why in its own words, in red. Esc or a press outside puts it away. The call chip and the upload tray move up while it's there. Signed in (2026-11-20), the panel first says which server this is: This computer, Another computer on your network or A hosted Foundation, with its address, version, what it serves (grids, files and ChatForm: conversations are kept on it), since when it's up, who's here, and its data folder to an admin; then On your network, a switch only an admin at the server's computer can press, with the addresses to copy, the page, Invite someone (a code and a link, once, for 15 minutes) and who is signed in from other computers, each with Sign out; the honest notes (plain http, huddles' camera and microphone) in dim; and the two ways to change server fold under Use another server while this one answers. ChatForm's strip ends in a dim note saying which server it is on; pressed, this panel opens.">
+      <Section title="Timeline" note="2026-11-25, Josh: “a time icon in the section and grid header.” Every grid has a timeline, and every section its part. A clock in the grid's tab beside ⓘ (H, or ⌘K Timeline) opens the band along the grid's foot, on the floor: a hairline above, the paper under it, and it takes its height from the grid as a pane takes its width (framing fits above it; the bottom bar and the grid's council stand on it); it rises from the foot on --dur-pane. It opens on the smallest range that holds the grid's history, fitted to it: a young grid's marks spread across the bar, the unknown before keeping began at most 12 %. The transport (play, 1× 2× 4× where 1× plays the range in a minute, the moment in words in tabular figures, Back to now, the range: Hour, Day, Week, All, close), then six lanes, named: People in their colours, Agents in violet, Behind the scenes hollow violet under them, Changes as ink ticks (removals dim), Chat, Voice and video as round and square marks; a lane with nothing in range folds to a line; the changes' density is the track's texture; before keeping began is hatched behind a dashed edge that says History begins. One pulse playhead through all lanes; hover a mark for who, what and when; press it to go there and frame what it names. The moment sits in a 300 px column at the right (the nearest line marked in the pulse tint, what is withheld its own quiet line, notes play in place); under 900 px it and the lane names fold away and the nearest line rides the transport. While the playhead is off now every section draws its cards as they were, for you only, with a glass banner under the top bar and Back to now (Esc); keys that write stand down. A section's clock (beside its name, always there, and among its tools with the council) opens a slim bar along its foot over its body: its own range and playhead, two condensed rows; scrubbing it takes only that section back (a 2 px pulse ring) and, with the band open, detaches it: its playhead shows on the band as a named marker and Follow the grid joins them again.">
+        <TimelineDemo />
+      </Section>
+
+      <Section title="Server switch" note="Bottom right, wherever the app can point at another server (the desktop app, or a page on another site's server), over the sign-in page too: a glass pill with a dot for whether the server this app uses answers (green), is starting or being checked (amber, breathing) or can't be reached (red), and its address. Pressed, it opens upward into both ways to have a server, on paper: This computer, where Start the server is the one blue action (the desktop app runs Foundation's server from a checkout; once it answers, the app uses it and reloads), and a remote server by address, where Connect reloads onto it to sign in. The one in use is ringed and tagged. A server that won't start says why in its own words, as an error card. Esc or a press outside puts it away. The call chip and the upload tray move up while it's there. Signed in (2026-11-20), the panel first says which server this is: This computer, Another computer on your network or A hosted Foundation, with its address, version, what it serves (grids, files and ChatForm: conversations are kept on it), since when it's up, who's here, and its data folder to an admin; then On your network, a switch only an admin at the server's computer can press, with the addresses to copy, the page, Invite someone (a code and a link, once, for 15 minutes) and who is signed in from other computers, each with Sign out; the honest notes (plain http, huddles' camera and microphone) in dim; and the two ways to change server fold under Use another server while this one answers. ChatForm's strip ends in a dim note saying which server it is on; pressed, this panel opens.">
         <ServerSwitchDemo />
+      </Section>
+
+      <Section title="Error card" note="Wherever the app reports an error: a small card with the system's code as a chip when the text carries one (EACCES, an exit), the one line that says why, Copy (the whole text), and a cross that puts it away until the error is raised again. More than one line stays behind Details. Where the app knows a way out, it says so and shows the command; the app never runs it. An error that is part of a record (a line in a session's transcript) has no cross. Shown at 260 and 400 px.">
+        <ErrorCardDemo />
       </Section>
 
       <Section title="Signing in an app" note="The desktop app (or a page on another site's server) signs in through Google in the system browser, like a device sign-in. While it waits it shows a code of eight, grouped in fours, from letters and digits that can't be mixed up (no 0/O, 1/I/L, 5/S, 2/Z), in code type, under the waiting line. After Google the browser lands on Foundation's own page (server-rendered, no script, never framed) that says, in plain words, an app on a computer is asking to sign in as this person, shows the same code large, and asks: This is me, sign that app in, or Not me. The app gets its session only after This is me, once; Not me ends it; the whole sign-in is over in five minutes.">
@@ -1513,6 +1675,10 @@ function DesignSections() {
 
       <Section title="Release page" note="The Changes tool's first face, and what heads a post in Settings → Releases: a release drawn from its own post. A cover (the mark in pulse, the version in display 300/32, the date, THIS APP on the one running) on a wash of the accent and the agent tint over the panel well; the title in display 20/600; the post's opening paragraph as the description (mist 13/1.55); one bar cut in proportion to the post's parts in the data colours, with the counts (changes · fixes) in dim tabular 11; then each part as a tile on raised paper: its icon on a 14 % wash of its colour, its name 13/600, how many things it lists, and one sentence in mist 12. A tile opens the full notes at its part. On tokens only: white over the room on Today, ink on paper elsewhere.">
         <ReleasePageDemo post={DEMO_POSTS[0]} />
+      </Section>
+
+      <Section title="Release history" note="The Changes panel's Releases face (2026-11-27): this app first, then every release Foundation has had (docs/releases.json, from the v* tags; each CI build writes itself on top). The head is raised paper: the mark in pulse, an eyebrow (THIS APP, or THIS APP · FROM THE CHECKOUT), the version in display 300/40 tabular (a checkout adds +n in dim 20), released date and commit in mist 12; then What's new (or a checkout's Not released yet, then what its release changed) as rows of 13/1.4 with each change's kind glyph in dim. The faces' bar carries the version again as a code-face pill at its right, on every face. History: the tally (releases · changes · days since the first) in mist with frost numbers; the rhythm, one bar per day in pulse (a line-coloured stub on days without one); then each day's eyebrow and its releases as rows: a code pill with the version (pulse with on-fill text on the running one), the title 13/500, changes and time in dim 11, NOTES in moss where a person wrote a post. A row opens to its changes, its commit, and the post. The Code face marks the commit each release was cut from with the same pill.">
+        <ReleaseHistoryDemo releases={HISTORY} posts={POSTS} />
       </Section>
 
       <Section title="A card's menu, pinned and minimized" note="Right-click any card: its name, then Frame it, Full screen and Minimize; Pin to the section or Unpin (a table), Let it fill the section or Show as a card (an app), Float or Dock; Inputs and outputs… (the right pane: every port with its type, what is on it now in full, and each card it is wired to); Open as a tab (an app); Copy a link; Remove in the bad colour, last. A viewer gets the ones that change nothing. A table's cells keep their own menu. Pinned, a table leaves the flow and spans its section on the section's own paper: no card under it, its rules only, at the section's exact width; the flow's cards lie over it. A section a person adds starts with one. Minimized, a card is its bar alone (40 tall), always showing, with ▢ to restore.">
@@ -1922,30 +2088,172 @@ function ElsewhereDemo() {
   );
 }
 
-/** a text box at rest and while it's written in (the toolbar's marks on) */
-function TextBoxDemo() {
-  const html = renderMarkdown("# Launch plan\n\nShip the **desktop app** this week, _signed_ and <u>notarised</u>.\n\n- Sign the build\n- ~~Email the list~~ post in #launch\n\n> Nothing ships on a Friday.");
+/**
+ * The note (one kind since 2026-11-24): at rest, while it's written in (the toolbar's marks on, the two As
+ * of its text size), turned to its markdown (the bar's Markdown button on), and set large with its paper
+ * taken away (the bar's Background button on).
+ */
+function NoteDemo() {
+  const md = "# Launch plan\n\nShip the **desktop app** this week, _signed_ and <u>notarised</u>.\n\n- Sign the build\n- ~~Email the list~~ post in #launch\n\n> Nothing ships on a Friday.";
+  const html = renderMarkdown(md);
   const box = (writing: boolean) => (
-    <div className="frame-card oncall-static" style={{ position: "relative", width: 400, height: 300 }}>
+    // writing (2026-11-25): the toolbar hangs under the card's foot, outside it, so the words keep their place
+    <div className="frame-card note-card oncall-static" style={{ position: "relative", width: 400, height: 300, marginBottom: writing ? "calc(var(--space-7) + var(--space-3))" : undefined }}>
       <div className="note-inner" style={{ height: 300 }}>
-        <div className={`note-rendered rich-text${writing ? " is-writing" : ""}`} style={writing ? { paddingTop: 14 } : undefined} dangerouslySetInnerHTML={{ __html: html }} />
-        {writing && (
-          <div className="rich-bar-slot">
-            <RichToolbar marks={{ bold: true, italic: false, underline: false, strike: false, ul: false, ol: false, quote: false, style: "p" }} />
+        <div className={`note-rendered rich-text${writing ? " is-writing" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />
+      </div>
+      {writing && (
+        <div className="rich-bar-slot is-under">
+          <RichToolbar marks={{ bold: true, italic: false, underline: false, strike: false, ul: false, ol: false, quote: false, style: "p" }} size="m" />
+        </div>
+      )}
+    </div>
+  );
+  /** a note with its bar showing (risen above the card, 2026-11-25): which of its two buttons is on */
+  const barred = (on: "markdown" | "bare", body: React.ReactNode, size = "m") => (
+    <div className="frame-anchor chrome-bar bar-rise oncall-static is-hover" style={{ width: 400, marginTop: "var(--space-6)" }}>
+      <div className={`frame-card note-card${on === "bare" ? " is-bare" : ""}`}>
+        <div className="frame-header">
+          <div className="grip mini">
+            <span />
+            <span />
           </div>
-        )}
+          <span className="frame-title">Launch plan</span>
+          <div className="header-actions">
+            <span className={`icon-btn note-bare-btn${on === "bare" ? " is-on" : ""}`}>
+              <BareGlyph off={on === "bare"} />
+            </span>
+            <span className={`icon-btn note-md-btn${on === "markdown" ? " is-on" : ""}`}>
+              <MarkdownGlyph />
+            </span>
+            <span className="icon-btn">⛶</span>
+            <span className="icon-btn">⌗</span>
+            <span className="icon-btn">✕</span>
+          </div>
+        </div>
+        <div className="frame-body note-body">
+          <div className="note-inner bar-reflow" style={{ ["--h" as string]: "300px" }} data-size={size}>
+            {body}
+          </div>
+        </div>
       </div>
     </div>
   );
   return (
-    <div className="adapt-row text-box-demo">
+    <div className="adapt-row note-demo">
       <div className="oncall-cell">
         {box(false)}
         <div className="effect-label">At rest</div>
       </div>
       <div className="oncall-cell">
         {box(true)}
-        <div className="effect-label">Writing: the caret is in bold text</div>
+        <div className="effect-label">Writing: the caret is in bold text; the two As set the note's text size</div>
+      </div>
+      <div className="oncall-cell">
+        {barred("markdown", <div className="note-cm"><div className="note-cm-waiting">{md}</div></div>)}
+        <div className="effect-label">Markdown on: the same text, as its markdown</div>
+      </div>
+      <div className="oncall-cell">
+        {barred("bare", <div className="note-rendered rich-text" dangerouslySetInnerHTML={{ __html: renderMarkdown("# Launch week\n\nEverything for **0.4** lives here.") }} />, "xl")}
+        <div className="effect-label">Background off, extra large: a label on the section's own paper (the dashed edge shows under the pointer)</div>
+      </div>
+    </div>
+  );
+}
+
+/** a note page's blocks at rest, the slash menu, the handle, and a card showing a page (docs/notes.md) */
+function NotePagesDemo() {
+  const md = [
+    "## Rotor plan",
+    "",
+    "- [x] Balance the rotor",
+    "- [ ] Ask Acme for a quote",
+    "  - [ ] Check the lead time",
+    "",
+    "> [!TIP] Spin it up slowly the first time.",
+    "",
+    "> [!WARNING] Hot when it runs.",
+    "",
+    "<details open>",
+    "<summary>Specs</summary>",
+    "",
+    "- 12 V, 3 A",
+    "- 1,200 rpm",
+    "",
+    "</details>",
+    "",
+    "<details>",
+    "<summary>Folded: the test log</summary>",
+    "",
+    "Nothing here yet.",
+    "",
+    "</details>",
+    "",
+    "[Supplier calls](note:supplier-calls)",
+    "",
+    "https://example.com/datasheets/rotor-r3",
+    "",
+    "```ts",
+    "const rpm = 1200;",
+    "```",
+  ].join("\n");
+  const html = renderNote(md).replace(/>\n</g, "><");
+  const found = rankBlocks("");
+  return (
+    <div className="adapt-row note-pages-demo">
+      <div className="oncall-cell">
+        <div className="frame-card oncall-static" style={{ position: "relative", width: 440 }}>
+          <div className="note-inner">
+            <div className="note-rendered rich-text" dangerouslySetInnerHTML={{ __html: html }} />
+            <span className="note-block-handle" style={{ top: 14, left: 0, position: "absolute" }} aria-hidden>
+              <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+                <circle cx="3" cy="3" r="1.1" />
+                <circle cx="7" cy="3" r="1.1" />
+                <circle cx="3" cy="7" r="1.1" />
+                <circle cx="7" cy="7" r="1.1" />
+                <circle cx="3" cy="11" r="1.1" />
+                <circle cx="7" cy="11" r="1.1" />
+              </svg>
+            </span>
+          </div>
+        </div>
+        <div className="effect-label">The blocks at rest: to-dos (one ticked, one a level in), a tip and a warning, a toggle open and one folded, a page inside, a link card, code with its language; the handle beside the heading</div>
+      </div>
+      <div className="oncall-cell">
+        <div className="note-slash" style={{ position: "relative", zIndex: 0 }} role="listbox" aria-label="Turn into (example)">
+          {found.slice(0, 8).map((b, i) => (
+            <div key={b.id} className={"note-slash-item" + (i === 1 ? " is-picked" : "")}>
+              <span className="note-slash-glyph" data-block={b.id} aria-hidden />
+              <span className="note-slash-words">
+                <span className="note-slash-name">{b.name}</span>
+                <span className="note-slash-hint">{b.hint}</span>
+              </span>
+              {b.md && <kbd className="note-slash-md">{b.md}</kbd>}
+            </div>
+          ))}
+        </div>
+        <div className="effect-label">The slash menu: every block, its markdown shortcut beside it; the picked one is the pulse tint</div>
+      </div>
+      <div className="oncall-cell">
+        <div className="frame-card note-card is-page oncall-static" style={{ position: "relative", width: 360 }}>
+          <div className="frame-header">
+            <span className="frame-title">Rotor plan</span>
+            <div className="header-actions">
+              <span className="icon-btn note-open-btn">
+                <PageGlyph />
+              </span>
+              <span className="icon-btn">⛶</span>
+              <span className="icon-btn">✕</span>
+            </div>
+          </div>
+          <div className="note-inner" style={{ height: 160 }}>
+            <div className="note-rendered rich-text" dangerouslySetInnerHTML={{ __html: renderNote("- [x] Balance the rotor\n- [ ] Ask Acme for a quote\n\n> [!NOTE] The same note as the page: edit it here or there.").replace(/>\n</g, "><") }} />
+          </div>
+        </div>
+        <div className="note-locked" style={{ width: 360 }}>
+          A note page you can't open: it's members-only, or it isn't there any more.
+        </div>
+        <div className="effect-label">On a grid: the page as a card (Open the page in its bar), and what someone sees who can't open it</div>
       </div>
     </div>
   );
@@ -2170,25 +2478,6 @@ function CrewDemo() {
           </div>
         </div>
         <div className="effect-label">Holding Space: the level, the words, the crew at work</div>
-        <div className="talk-sheet f-glass is-open crew-demo-still" data-mode="typing">
-          <div className="talk-input">
-            <span className="talk-level">
-              {[0, 1, 2, 3, 4].map((i) => (
-                <span key={i} />
-              ))}
-            </span>
-            <textarea className="talk-field" rows={1} placeholder="Ask the crew: make a section for…, hook up FactoryForm…" readOnly />
-          </div>
-          <div className="talk-hints">
-            <span>
-              <span className="f-kbd">↵</span> sends
-            </span>
-            <span>
-              Hold <span className="f-kbd">Space</span> on the board to talk
-            </span>
-          </div>
-        </div>
-        <div className="effect-label">A tap of Space: typing</div>
       </div>
     </div>
   );
@@ -2337,15 +2626,22 @@ function TodayPartsDemo() {
     <div className="design-today-parts" data-design-today-parts>
       <div className="design-today-menu">
         {/* in the top bar's left corner (2026-11-17): what's waiting sits right beside the word */}
-        <button className="top-today is-on">
-          <ShibaDot size={16} />
-          Today
-          <span className="pane-badge">3</span>
-        </button>
-        <button className="top-today">
-          <ShibaDot size={16} />
-          Today
-        </button>
+        {/* Today and the bell, one pair (2026-11-26): the bell right against the word, never drifting off */}
+        <span className="top-today-pair" data-design-today-pair>
+          <button className="top-today is-on">
+            <ShibaDot size={16} />
+            Today
+            <span className="pane-badge">3</span>
+          </button>
+          <BellButton count={2} />
+        </span>
+        <span className="top-today-pair">
+          <button className="top-today">
+            <ShibaDot size={16} />
+            Today
+          </button>
+          <BellButton count={0} />
+        </span>
       </div>
       <div className="design-today-room">
         <ShibaRoom mood="speaking" maxFps={24} />
@@ -2496,10 +2792,27 @@ function CouncilDemo() {
       <div data-design-council-main style={{ display: "flow-root" }}>
         <CouncilView title="Supply" kind="section" seats={seats} ghost={others[3]} canAsk onSay={() => {}} onAdd={() => {}} onAbout={() => {}} onPanel={() => {}} onClose={() => {}} inline />
       </div>
-      {/* pressed: the line to that agent is the last row of the same bar, its name and marks above it */}
-      <div className="f-eyebrow update-demo-label">Pressed: the bar over its head becomes the line to it</div>
+      {/* pressed: the bar stays as it is and the line to that agent is a pill of its own under it (2026-11-26) */}
+      <div className="f-eyebrow update-demo-label">Pressed: its bar stays, and the line to it is a pill under the bar (no box around them)</div>
       <div data-design-council-say style={{ display: "flow-root" }}>
         <CouncilView title="Supply" kind="section" seats={[seats[2]]} ghost={others[3]} canAsk onSay={() => {}} onAdd={() => {}} onAbout={() => {}} onClose={() => {}} inline hot="c" />
+      </div>
+      <div className="f-eyebrow update-demo-label">What each said back to the last line rests under its bar (two lines; pressed, the whole conversation in the panel), or why you can't read it</div>
+      <div data-design-council-answers style={{ display: "flow-root" }}>
+        <CouncilView
+          title="Supply"
+          kind="section"
+          seats={seats.slice(0, 2).map((s) => ({ ...s, status: "idle" as const, doing: undefined }))}
+          canAsk
+          onSay={() => {}}
+          onAbout={() => {}}
+          onPanel={() => {}}
+          inline
+          answers={new Map([
+            [seats[0]?.name ?? "Claude", { text: "Short of three: the 48-slot stator laminations (30 of 48), the M4 rotor bolts and the Hall sensor boards. They're in a table under Supply.", at: Date.now() }],
+            [seats[1]?.name ?? "Codex", { withheld: "It read beyond the grid while it worked: only the person it worked for reads its answer", at: Date.now() }],
+          ])}
+        />
       </div>
       <div className="f-eyebrow update-demo-label">The run card: starting, the plan with its reasoning, done</div>
       <div className="design-council-run" style={{ ["--crew" as string]: "var(--color-crew-0)" }}>
@@ -2509,13 +2822,58 @@ function CouncilDemo() {
         <RunCard run={{ status: "done" }} variant="row" />
       </div>
       <div className="design-council-talk agents-pane" style={{ height: 360, display: "flex", flexDirection: "column" }}>
-        <CouncilTalkView title="Supply" seats={seats} said={[{ id: 1, at: Date.UTC(2026, 10, 17, 9, 30), text: "Which of the parts are we still short of?", to: seats.map((s) => s.name), all: true }]} viewer={false} onSay={() => {}} onAdd={() => {}} onAbout={() => {}} />
+        <CouncilTalkView
+          title="Supply"
+          seats={seats}
+          lines={[
+            {
+              id: "l1",
+              place: "s1",
+              text: "Which of the parts are we still short of?",
+              by: "You",
+              mine: true,
+              at: Date.UTC(2026, 10, 17, 9, 30),
+              all: true,
+              replies: [
+                { name: seats[0]?.name ?? "Claude", state: "answered", session: "ses_demo", text: "Short of three: the 48-slot stator laminations (we have 30 of 48), the M4 rotor bolts, and the Hall sensor boards. I've put them in a table under Supply." },
+                { name: seats[1]?.name ?? "Codex", state: "working" },
+                { name: seats[2]?.name ?? "Vision", state: "elsewhere" },
+              ],
+            },
+            {
+              id: "l2",
+              place: "s1",
+              text: "And who supplies the laminations?",
+              by: "Kai Moreno",
+              mine: false,
+              at: Date.UTC(2026, 10, 17, 9, 34),
+              all: false,
+              replies: [{ name: seats[0]?.name ?? "Claude", state: "answered", withheld: "It read beyond the grid while it worked: only the person it worked for reads its answer" }],
+            },
+          ]}
+          viewer={false}
+          onSay={() => {}}
+          onAdd={() => {}}
+          onAbout={() => {}}
+          onSession={() => {}}
+        />
       </div>
       <div className="design-agent-info agents-pane agent-info">
         <header className="agents-head">
           Codex <span className="agents-head-n">at rest</span>
         </header>
-        <AgentInfoBody seat={seats[1]} seats={seats} sectionId={null} viewer={false} still />
+        <AgentInfoBody
+          seat={seats[1]}
+          seats={seats}
+          sectionId={null}
+          viewer={false}
+          still
+          lines={[
+            { id: "a1", place: "board", text: "Which of the parts are we still short of?", by: "You", mine: true, at: Date.now() - 9 * 60_000, all: true, replies: [{ name: seats[1]?.name ?? "Codex", state: "answered", text: "Three: the stator laminations, the M4 rotor bolts and the Hall sensor boards." }] },
+            { id: "a2", place: "board", text: "Who supplies the laminations?", by: "Kai Moreno", mine: false, at: Date.now() - 3 * 60_000, all: false, replies: [{ name: seats[1]?.name ?? "Codex", state: "answered", withheld: "It read beyond the grid while it worked: only the person it worked for reads its answer" }] },
+            { id: "a3", place: "board", text: "And put their lead times beside them", by: "You", mine: true, at: Date.now() - 20_000, all: false, replies: [{ name: seats[1]?.name ?? "Codex", state: "waiting" }] },
+          ]}
+        />
       </div>
       <div className="design-agent-info agents-pane agent-info" data-design-agent-working>
         <header className="agents-head">
@@ -2805,11 +3163,39 @@ const SWITCH_STATES: Array<{ label: string; props: Partial<ServerSwitchViewProps
       message: "Foundation's server needs Node 22.16 or newer (its search needs SQLite's FTS5), and this computer has v22.13.1. Install it with winget install OpenJS.NodeJS.LTS, or start the built-in server instead.",
     },
   },
+  {
+    label: "It didn't start: Windows reserved the port (the error as a card: Copy, Details, the cross)",
+    props: {
+      reach: "down",
+      local: "failed",
+      localListening: false,
+      localOurs: false,
+      windows: true,
+      message:
+        "The server stopped (exit code: 1):\n[app 1795394649] Foundation started its server\n(node:51948) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)\nFoundation's server can't listen on 127.0.0.1:4410 (EACCES): another program holds that port, or Windows has reserved it.",
+    },
+  },
   { label: "On a remote server; this computer's is running too", props: { current: "https://server.formresearch.ai", localOurs: false } },
   { label: "A remote address that isn't one", props: { current: "https://server.formresearch.ai", reach: "down", local: "stopped", localListening: false, localOurs: false, remote: "ftp://files", remoteError: "A server's address starts with https:// or http://." } },
   { label: "In a browser on another site's server (can't start one)", props: { desktop: false, builtIn: false, current: "https://server.formresearch.ai", local: "stopped", localListening: false, localOurs: false } },
 ];
 
+function ErrorCardDemo() {
+  const log = ["The server stopped (exit code: 1):", "(node:51948) ExperimentalWarning: localStorage is not available", "Error: file is not a database"].join("\n");
+  return (
+    <div className="update-demo">
+      {[260, 400].map((w) => (
+        <div key={w} style={{ width: w, display: "grid", gap: 8 }}>
+          <div className="f-eyebrow update-demo-label">{w}px</div>
+          <ErrorCard message="Can't reach the Foundation server (localhost:4410)." />
+          <ErrorCard message={log} />
+          <ErrorCard message="Foundation's server can't listen on 127.0.0.1:4410 (EADDRINUSE)." help="Another program is listening on port 4410. Close it, then try again." />
+          <ErrorCard message="The agent's run ended: OAuth session expired." fixed />
+        </div>
+      ))}
+    </div>
+  );
+}
 // which server this is, and On your network (2026-11-20; server/ServerAbout.tsx): a still clock so the stills don't move
 const NET_NOW = Date.UTC(2026, 10, 20, 15, 30);
 const INFO_BASE: ServerInfo = {
@@ -2871,6 +3257,10 @@ const NET_STATES: Array<{ label: string; props: Partial<ServerSwitchViewProps> }
     props: { current: "http://192.168.1.20:4410", info: { ...NET_ON, you: "network", canManage: false, data: undefined, address: "http://192.168.1.20:4410" }, network: NET_BASE, now: NET_NOW, desktop: false },
   },
   { label: "Use another server, unfolded", props: { info: INFO_BASE, network: NET_BASE, optionsOpen: true, now: NET_NOW } },
+  {
+    label: "The server runs older code than this app: it says so, with Restart (started here)",
+    props: { info: { ...INFO_BASE, build: "v0.3.12-2-g4f0c2a91" }, network: NET_BASE, now: NET_NOW, desktop: true, localListening: true, localOurs: true, local: "running", onRestart: () => {} },
+  },
 ];
 
 function ServerSwitchDemo() {
@@ -2900,7 +3290,7 @@ function ServerSwitchDemo() {
       {SWITCH_STATES.map((d, i) => (
         <div key={i} style={{ width: 360 }}>
           <div className="f-eyebrow update-demo-label">{d.label}</div>
-          <ServerSwitchView {...SWITCH_BASE} {...d.props} />
+          <ServerSwitchView {...SWITCH_BASE} {...d.props} onDismissError={() => {}} />
         </div>
       ))}
     </div>
@@ -3076,3 +3466,75 @@ function PeopleSectionDemo() {
     </div>
   );
 }
+
+
+/** the grid behind the grid, still: two of T3's agents and a council agent, one section shared, one handoff */
+function TrailDemo() {
+  const now = useMemo(() => Date.now(), []);
+  const t = (s: number) => now - s * 1000;
+  const sections = [
+    { id: "bom", name: "BOM", c0: 0, r0: 0 },
+    { id: "prices", name: "Unit prices", c0: 1, r0: 0 },
+    { id: "suppliers", name: "Suppliers", c0: 1, r0: 1 },
+    { id: "report", name: "Cost report", c0: 2, r0: 0 },
+  ];
+  const wires = [
+    { from: "bom", to: "prices" },
+    { from: "suppliers", to: "prices" },
+    { from: "prices", to: "report" },
+  ];
+  type Step = TrailLane["steps"][number];
+  const tool = (o: Partial<Step>): Step => ({ kind: "tool", at: t(30), ms: 120, tool: "add_note", label: "making a note", read: false, ok: true, section: null, card: null, ...o });
+  const lanes: TrailLane[] = [
+    {
+      crew: "kimi", name: "Kimi", hue: 1, via: "t3:kimi", kind: "t3", askerName: "Ada", mine: true, task: "Reconcile the unit prices with the supplier list", status: "working", doing: "filling “Prices”", started: t(140), ended: null, private: false,
+      home: { id: "prices", name: "Unit prices" },
+      sections: [{ id: "prices", name: "Unit prices", reads: 1, writes: 3 }, { id: "suppliers", name: "Suppliers", reads: 2, writes: 0 }],
+      cards: [{ id: "c1", name: "Prices", section: "prices", writes: 3 }],
+      steps: [
+        tool({ at: t(120), tool: "read_board", label: "reading the board", read: true, ms: 40 }),
+        tool({ at: t(110), tool: "concurrent_work", label: "seeing who else is at work", read: true, ms: 12, summary: "1 other agent is working on this grid now: Wren in “Cost report” …" }),
+        tool({ at: t(90), tool: "read_card", label: "reading “Supplier list”", read: true, section: "suppliers", ms: 60, input: { id: "Supplier list" } }),
+        tool({ at: t(70), tool: "read_card", label: "reading “Quotes”", read: true, section: "suppliers", ms: 30, ok: false, summary: "no card “Quotes” on this board" }),
+        { kind: "thought", at: t(60), tool: "", label: "thinking", read: true, ok: true, section: null, card: null, summary: "The supplier list has two prices for the hub bearing; the newer quote is the one the BOM points at, so I'll take that and note the other." },
+        tool({ at: t(40), tool: "set_cells", label: "filling “Prices”", section: "prices", card: "c1", ms: 210, input: { table: "Prices", range: "B2:B9" } }),
+        tool({ at: t(4), tool: "set_cells", label: "filling “Prices”", section: "prices", card: "c1", ms: undefined }),
+      ],
+      files: [
+        { path: "src/reconcile.ts", change: "changed", at: t(8), bytes: 2140 },
+        { path: "data/suppliers.csv", change: "added", at: t(50), bytes: 812 },
+      ],
+      thread: "th1",
+      plan: { goal: "Prices that match the supplier list", steps: [{ text: "Read the supplier list", status: "done" }, { text: "Fill the unit prices", status: "active" }, { text: "Note what didn't match", status: "pending" }] },
+    },
+    {
+      crew: "wren", name: "Wren", hue: 2, via: "claude", kind: "council", askerName: "Kai", mine: false, task: "Total the cost per assembly", status: "working", doing: "filling “Cost per assembly”", started: t(200), ended: null, private: false,
+      home: { id: "report", name: "Cost report" },
+      sections: [{ id: "prices", name: "Unit prices", reads: 1, writes: 1 }, { id: "report", name: "Cost report", reads: 0, writes: 2 }],
+      cards: [{ id: "c1", name: "Prices", section: "prices", writes: 1 }, { id: "c2", name: "Cost per assembly", section: "report", writes: 2 }],
+      steps: [
+        tool({ at: t(150), tool: "read_board", label: "reading the board", read: true }),
+        tool({ at: t(80), tool: "set_cells", label: "filling “Prices”", section: "prices", card: "c1" }),
+        tool({ at: t(20), tool: "add_table", label: "making “Cost per assembly”", section: "report", card: "c2" }),
+        tool({ at: t(6), tool: "set_cells", label: "filling “Cost per assembly”", section: "report", card: "c2" }),
+      ],
+      files: [], thread: null, plan: null,
+    },
+    {
+      crew: "tern", name: "Tern", hue: 4, via: "t3:claudeAgent", kind: "t3", askerName: "Ada", mine: true, task: "Pull the BOM out of the STEP export", status: "done", doing: "done", started: t(900), ended: t(400), private: false,
+      home: { id: "bom", name: "BOM" },
+      sections: [{ id: "bom", name: "BOM", reads: 1, writes: 2 }],
+      cards: [{ id: "c3", name: "Parts", section: "bom", writes: 2 }],
+      steps: [tool({ at: t(800), section: "bom", card: "c3", label: "making “Parts”" }), tool({ at: t(500), section: "bom", card: "c3", label: "filling “Parts”" })],
+      files: [], thread: "th2", plan: null,
+    },
+  ];
+  return (
+    <div className="live-specimen" style={{ position: "relative" }} data-design-trail>
+      <TrailSpecimen lanes={lanes} sections={sections} wires={wires} name="Rim drive" focus="kimi" now={now} />
+    </div>
+  );
+}
+
+/** the sheet specimen: what a 460-wide section folds */
+const DEMO_FOLDED = sectionTools({ id: "demo", name: "Notes" } as Section, { host: null, hostable: null, viewer: false, upload() {} }).filter((t) => ["map", "voice", "machine", "os", "neuron"].includes(t.id));

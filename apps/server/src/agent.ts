@@ -34,8 +34,9 @@ import { all, one, run } from "./db.ts";
 import { boardDigest, editBoard } from "./boards.ts";
 import { runTool, toolContent, TOOLS, type ToolCtx } from "./tools.ts";
 import { CODE_MODE_TOOLS } from "./codemode.ts";
-import { audit } from "./audit.ts";
+import { actorScope, audit } from "./audit.ts";
 import { canWrite } from "./roles.ts";
+import { runEnded, runStarted } from "./timeline.ts";
 import { createSession, revokeSession } from "./auth.ts";
 import { logActivity } from "@foundation/protocol";
 import { todayDigest, todayFor } from "./today.ts";
@@ -63,6 +64,7 @@ function contextBlock(opts: { boardId: string; user: UserInfo; persona?: "shiba"
   if (opts.persona === "shiba") return `<today person="${opts.user.name}"${access}>\n${todayDigest(todayFor(opts.user))}\n</today>`;
   return `<board name="${opts.boardId}" person="${opts.user.name}"${access}>\n${boardDigest(opts.boardId)}\n</board>`;
 }
+import { trailNote } from "./worktrail.ts";
 import { describeCrewWork, joinCrew, leaveCrew, setDoing, setThought, type CrewMember, seatName } from "./crew.ts";
 import { setHelperStarter } from "./tools.ts";
 import { runScript } from "./script.ts";
@@ -92,6 +94,7 @@ How you work:
 - When a design needs CAD or a decision you don't have, use ask_person rather than guessing.
 - Building pages: when asked to lay out, gather, or make a board, page or document of things ("lay out all the images from Slack about the Airform PTHP"), call find_images, choose what belongs, then lay_out with a fitting style (grid for a set, board for a mood board, document to be read top to bottom with captions, timeline when the order in time matters) and a short intro. Say how many you placed and where, and what you couldn't search (e.g. Slack not connected).
 - Unless the ask is a single question, call set_plan first (the goal and two to six short steps; reading and then writing is already two), and again as each step starts and finishes. Everyone on the grid sees it as a card beside you while you work, and the person follows along in the session tab.
+- A part's 3D model out of an app on the grid (CAD, STL): app_tools on its card to find the tool that gives a part's model, then add_cad with from: { panel, tool, args } for each part (named for the part, in the section the person said): the card draws it in 3D and stays wired to the app, so it follows the part. An app whose card has no MCP address can't be reached that way: say so plainly, and what would open it (its MCP address saved in Foundation's app registry).
 - Be brief and concrete. No preamble.
 
 You are one of the crew: people see you on the board as a named cursor (your name is in <you>), moving to whatever you're working on, and every change you make is signed with your name. So work in the open:
@@ -254,6 +257,8 @@ export async function runAgent(opts: {
   persona?: "shiba";
   /** a council seat's own name ("Zephyr"): its cursor goes by it (posted.ts) */
   as?: string;
+  /** the section it was asked in (the route checked it is one of this board's); null/absent: the grid */
+  section?: string | null;
   runId?: string;
   /** the visible agent doing this run */
   crew?: CrewMember;
@@ -283,8 +288,8 @@ export async function runAgent(opts: {
     const runtime = picked.runtime;
     const runId = opts.runId ?? newRunId();
     run(
-      "insert into agent_runs (id, board_id, runtime, prompt, status, created_by, created_at, session_id) values (?, ?, ?, ?, 'running', ?, ?, ?)",
-      runId, opts.boardId, runtime, opts.prompt, opts.user.id, Date.now(), opts.session ?? null,
+      "insert into agent_runs (id, board_id, runtime, prompt, status, created_by, created_at, session_id, crew_name, section_id) values (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)",
+      runId, opts.boardId, runtime, opts.prompt, opts.user.id, Date.now(), opts.session ?? null, opts.crew?.name ?? null, opts.section ?? null,
     );
     const transcript: AgentEvent[] = [];
     // the transcript is saved as the turn runs, so a reload mid-turn replays it
@@ -336,6 +341,8 @@ function crewFollower(m: CrewMember | undefined): (e: AgentEvent) => void {
   const early = () => m.state.crew.doing === "reading the ask" || m.state.crew.doing.startsWith("called in by ");
   return (e) => {
     if (m.left) return;
+    // the asker's own trail (worktrail.ts): every stretch of reasoning and of its answer, never shown to the grid
+    if (e.type === "thinking" || e.type === "text") trailNote(m, e.type === "thinking" ? "thought" : "said", e.text);
     if (e.type === "thinking") {
       thinking = (thinking + e.text).slice(-2000);
       if (early() || m.state.crew.doing === "writing its answer") setDoing(m, "thinking");
@@ -427,12 +434,21 @@ export function startRun(opts: Omit<Parameters<typeof runAgent>[0], "emit" | "si
     if (e.type === "error") failed = true;
     emit(e);
   };
+  // the timeline (timeline.ts): a run on a grid is a span in the agents' lane, a person's ask and the answer are in its chat
+  const tl = crew ? { board: opts.boardId, section: opts.section ?? null, runId: r.id, agent: { id: crew.id, name: crew.name }, user: { id: opts.user.id, name: opts.user.name } } : null;
+  // a helper's brief is its lead's, not a person's ask; a viewer's ask isn't in the board's activity, so its words stay the asker's
+  const askShown = opts.lead ? true : canWrite(opts.user.id, opts.boardId);
+  if (tl) runStarted({ ...tl, ...(opts.lead ? {} : { ask: { shown: askShown } }) });
+  const go = () => runAgent({ ...opts, prompt, crew, runId: r.id, emit: watch, signal: r.ctrl.signal });
   // runAgent ends every throw as an error event; this catch is the fence behind it, so nothing escapes as an unhandled rejection
-  void runAgent({ ...opts, prompt, crew, runId: r.id, emit: watch, signal: r.ctrl.signal })
+  void (crew ? actorScope.run({ kind: "agent", id: crew.id, name: crew.name, for: opts.user.name, forId: opts.user.id }, go) : go())
     .catch((e) => {
       if (!r.ctrl.signal.aborted) watch({ type: "error", message: scrub((e as Error)?.message ?? String(e)) });
     })
     .finally(() => {
+      // its answer is shared with the grid as its reasoning is: not once it has read beyond the grid (crew.ts markPrivate),
+      // and not when the ask itself was the asker's alone (a viewer's ask isn't on the board, so neither is its answer)
+      if (tl && crew) runEnded({ ...tl, answered: r.events.some((e) => e.type === "text" && e.text.trim()), private: Boolean(crew.private) || !askShown, why: crew.private ? "read" : "ask" });
       if (crew) {
         leaveCrew(crew, r.ctrl.signal.aborted ? "stopped" : failed ? "error" : "done");
         crewUsers.delete(crew.id);
@@ -1032,6 +1048,22 @@ export function sessionTurns(sessionId: string, userId: string) {
     "select id, prompt, status, runtime, transcript_json, created_at from agent_runs where session_id = ? and created_by = ? order by created_at asc",
     sessionId, userId,
   ).map((r) => ({ id: r.id, prompt: r.prompt, status: r.status, runtime: r.runtime, at: r.created_at, events: JSON.parse(r.transcript_json) as AgentEvent[] }));
+}
+
+/**
+ * A council seat's last runs for this person, newest first (2026-11-25, Josh: "one of the agents tried and failed, but
+ * there was no trace"): matched by the name its cursor wore (the seat's own, or "<name> 2" beside another). Only the
+ * person's own runs: the transcript holds its full reasoning and what it read, which is the asker's alone.
+ */
+export function seatRuns(boardId: string, userId: string, name: string, limit = 3) {
+  const n = name.trim().slice(0, 80);
+  if (!n) return [];
+  return all<{ id: string; session_id: string | null; prompt: string; status: string; runtime: string; transcript_json: string | null; created_at: number; finished_at: number | null }>(
+    `select id, session_id, prompt, status, runtime, transcript_json, created_at, finished_at from agent_runs
+      where board_id = ? and created_by = ? and (crew_name = ? or crew_name like ? escape '\\')
+      order by created_at desc limit ?`,
+    boardId, userId, n, `${n.replace(/[\\%_]/g, (c) => `\\${c}`)} %`, Math.max(1, Math.min(10, limit)),
+  ).map((r) => ({ id: r.id, session: r.session_id, prompt: r.prompt, status: r.status, runtime: r.runtime, at: r.created_at, finishedAt: r.finished_at, events: JSON.parse(r.transcript_json ?? "[]") as AgentEvent[] }));
 }
 
 export function titleOf(prompt: string) {

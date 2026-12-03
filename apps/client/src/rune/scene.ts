@@ -38,7 +38,7 @@ import { colName, gutterRuns } from "../lib/gridLines";
 import { formatValue } from "../lib/cellText";
 import { cardChrome, removeQuestion, sectionTools, type SceneTool } from "./tools";
 
-export const SCENE_VERSION = 5;
+export const SCENE_VERSION = 6;
 
 /** sRGB, straight alpha, 0..1 */
 export type Rgba = [number, number, number, number];
@@ -102,6 +102,8 @@ export interface Scene {
   view: { left: number; top: number; right: number };
   paper: boolean;
   readOnly: boolean;
+  /** the camera is far out (`FAR_ZOOM`): a note's text is drawn as bars, its words too small to read (plan rune-frame-cost) */
+  far: boolean;
   tokens: SceneTokens;
   grid: {
     w: number;
@@ -138,6 +140,8 @@ export interface SceneOptions {
   tokens: SceneTokens;
   /** Rune paints the paper (its canvas isn't see-through here) */
   paper: boolean;
+  /** the camera is past FAR_ZOOM (host.ts says so as it crosses) */
+  far?: boolean;
   /** the address Rune can fetch an image from, or "" when it can't (a blob: the web renderer made, a file behind a bearer) */
   imageSrc?(src: string): string;
 }
@@ -154,9 +158,10 @@ export function isIsland(st: AppState, o: AnyObject, opts: Pick<SceneOptions, "i
   if (isPanel(o)) return true;
   if ("sourceTableId" in o) return true;
   if ("cols" in o) return st.focusLevel === "object" && st.activeObjectId === o.id;
-  if ("media" in o) return o.media === "video" || !imageSrcOf(o, opts);
-  // a text box is written in the page's own editing surface
-  if ("text" in o) return !!o.rich;
+  // Rune draws pictures: a video, a sound and a voice or video note (players, 2026-11-25) are the page's
+  if ("media" in o) return o.media !== "image" || !!o.note || !imageSrcOf(o, opts);
+  // a note made as a text box, set at a size of its own or left without its paper: the page's to draw (Rune draws a plain note itself)
+  if ("text" in o) return !!o.rich || !!o.bare || (!!o.size && o.size !== "m");
   return false;
 }
 
@@ -251,6 +256,7 @@ export function buildScene(st: AppState, opts: SceneOptions): Scene {
     view: opts.insets,
     paper: opts.paper,
     readOnly: opts.readOnly,
+    far: opts.far ?? false,
     tokens: opts.tokens,
     grid: {
       w: size.w,

@@ -44,7 +44,7 @@ import { HttpError, json, readJson, type Req, type Router } from "./http.ts";
 import { createSession, fromLoopback, hashToken, isAllowed, isPerson, isServiceToken, requirePerson, tokenFrom, upsertUser, userFromRequest, userFromSessionHash } from "./auth.ts";
 import { DESKTOP_PAGE_ORIGINS, isNetworkHost, originAllowedFor, setNetworkNames } from "./origins.ts";
 import { audit } from "./audit.ts";
-import { SERVER_VERSION } from "./clientversion.ts";
+import { SERVER_BUILD, SERVER_VERSION } from "./clientversion.ts";
 import { childOptions, spawnChild } from "./child.ts";
 
 db.exec(`
@@ -439,6 +439,7 @@ export const LOCAL_ONLY: Array<[string | null, RegExp, string]> = [
   ["POST", /^\/api\/chat\/bridges\/[^/]+\/(keys|check)$/, "A bridge's credentials"],
   ["POST", /^\/api\/chat\/slack\/(token|check)$/, "The Slack app's token"],
   [null, /^\/api\/t3host\/(start|stop|agents|local|open)(\/|$)/, "T3 on this computer"],
+  ["POST", /^\/api\/factoryform\/start$/, "Starting FactoryForm on this computer"],
   ["POST", /^\/api\/boards\/[^/]+\/(machines|clusters)\//, "Machines on this computer"],
   ["POST", /^\/api\/boards\/[^/]+\/clusters$/, "Machines on this computer"],
   ["GET", /^\/api\/boards\/[^/]+\/clusters\/[^/]+\/kubeconfig$/, "A cluster's kubeconfig"],
@@ -728,6 +729,8 @@ export function serverInfo(req: Req) {
   Object.assign(out, {
     address: isNetworkHost(req) ? `http://${String(req.headers.host)}` : config.publicUrl,
     startedAt,
+    // the code it runs, so the app can say when the server is older than itself (clientversion.ts SERVER_BUILD)
+    build: SERVER_BUILD,
     people: connectedPeople(),
     chat: { channels: chatChannels() },
     network: {

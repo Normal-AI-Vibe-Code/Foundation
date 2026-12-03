@@ -38,9 +38,20 @@ So the card over an agent's head is the same for everyone on the grid. The asker
 
 A run that says nothing for `FOUNDATION_AGENT_SILENCE_MS` (90 s) ends with an `error` that names the likely cause (the sign-in has expired, the CLI is waiting on a prompt) and what its error output said. The clock stops while one of Foundation's own tools is running for it (a person's Run press is our silence, not the model's). A lost sign-in on Claude Code's error output is said at once; a Foundation MCP that Claude Code reports `failed` stops the run (it would otherwise only talk).
 
-**What the grid never sees.** From the moment a run calls a tool that reads beyond the board (`PRIVATE_READS` in `crew.ts`: chat_read, chat_search, chat_channels, slack_read, search, flowform, huddle_transcript, replay_timeline, today, read_file, places, bring_file, browser_read, browser_tabs, desktop_screenshot, find_images, read_repo, find_repo, company, read_collection, call_app_tool, app_tools), directly or as an inner call of `run_code` (each goes through `runTool`, which names its step to the crew), its presence's `thought` is cleared and stays empty until the run ends. `doing` carries no free text of the model's own (a `focus` note reads "pointing it out"), and `bring_view` loses its note. Its status still says it is thinking. The full reasoning goes on only to the asker's own event stream and the run's transcript. A DM's words, or the model's thoughts about them, reach only the DM's members.
+**What the grid never sees.** From the moment a run calls a tool that reads beyond the board (`PRIVATE_READS` in `crew.ts`: chat_read, chat_search, chat_channels, slack_read, search, flowform, huddle_transcript, replay_timeline, today, read_file, places, bring_file, browser_read, browser_tabs, desktop_screenshot, find_images, read_repo, find_repo, company, read_collection, call_app_tool, app_tools), directly or as an inner call of `run_code` (each goes through `runTool`, which names its step to the crew), its presence's `thought` is cleared and stays empty until the run ends. `doing` carries no free text of the model's own (a `focus` note reads "pointing it out"), and `bring_view` loses its note. Its status still says it is thinking. The full reasoning goes on only to the asker's own event stream and the run's transcript. A DM's words, or the model's thoughts about them, reach only the DM's members. `read_timeline` (a grid's timeline as lines, `READ_TOOLS`; apps/server/src/timeline.ts) is not in `PRIVATE_READS` because most of it is the grid's own, but when its answer carries a conversation's words or an agent's answer it marks the run private itself (`markPrivate`); and a run's own answer on the timeline follows the same flag: shown to the grid only if the run never went private.
 
 `doing` goes "reading the ask" → "thinking" (and "writing its answer" as words come) → a line per tool step. `thought` is written at most every 250 ms and cleared when the run ends. Claude Code is run with `--include-partial-messages --thinking-display summarized` (2.1.331; without the latter a `-p` run's thinking arrives empty); a CLI that rejects them is run again without. The API runtimes ask for `thinking: { type: "adaptive", display: "summarized" }` (4.7+/5.x), adaptive on 4.6, a budget on older models.
+
+### The work trail (2026-11-26, `worktrail.ts`)
+
+Every tool call a crew member makes (a Foundation run or a T3 thread with board tools) is recorded with:
+
+- its cursor's words;
+- the section and card it touched;
+- whether it worked, and how long it took;
+- its arguments and a line of its answer, for the asker only.
+
+A Foundation run also keeps its reasoning and its words, for the asker only. A T3 thread's folder is watched for the files it writes, by path and size. `GET /api/boards/:id/trail` gives anyone who can see the grid its shape; once a run has read beyond the grid (`PRIVATE_READS`), others see neither step words nor card or file names. `concurrent_work` (a read tool) tells an agent who else is at work on the grid, where, and on which cards and files, without their words; a T3 agent's brief asks it to call that tool before changing anything. The client draws all of this in `apps/client/src/trail/`, the grid behind the grid (SPEC §0.23).
 
 ## 3. Code mode
 

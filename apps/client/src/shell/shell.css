@@ -1739,7 +1739,7 @@ body.is-carrying * {
   margin: 0 auto 0 var(--space-5);
 }
 /* narrower than the whole bar: the words go, the icons stay (search, talk and Ask keep their glyphs and their tips) */
-@container hud (max-width: 700px) {
+@container hud (max-width: 910px) {
   .hud .hud-label,
   .hud .hud-search .f-kbd,
   .hud .hud-talk .f-kbd {
@@ -1749,20 +1749,23 @@ body.is-carrying * {
     min-width: 0;
     padding: 0 var(--space-4);
   }
-  .hud .hud-ask {
-    padding: 0 var(--space-3) 0 var(--space-4);
+  .hud .hud-ask-text {
+    width: 124px;
   }
 }
-/* narrower still: the zoom and the renderer's mark go too (the keys still zoom) */
-@container hud (max-width: 470px) {
+/* narrower still: the zoom and the renderer's mark go too (the keys still zoom), and Ask's line is a short one */
+@container hud (max-width: 620px) {
   .hud .hud-zoom,
   .hud .rune-mark {
     display: none;
   }
+  .hud .hud-ask-text {
+    width: 64px;
+  }
 }
-/* and at the last: present and commands (P and the command key still work) */
-@container hud (max-width: 380px) {
-  .hud .hud-icons {
+/* and at the last: present and commands (P and the command key still work); the agents' two icons stay */
+@container hud (max-width: 424px) {
+  .hud .hud-icons:not(.hud-agents) {
     display: none;
   }
 }
@@ -1795,50 +1798,67 @@ body.is-carrying * {
 .hud-icon-text {
   font: 500 var(--text-14) / 1 var(--font-sans);
 }
-/* the council: its own round button, next to Ask */
-.hud-icon.hud-council {
-  width: 36px;
-  height: 36px;
-  color: var(--color-agent);
-}
-.hud-icon.hud-council.is-on {
-  box-shadow:
-    0 0 0 1.5px var(--color-agent),
-    0 0 0 6px var(--color-agent-dim);
-}
-/* Ask and, at the pill's end, the agents' settings */
+/* Ask (2026-11-26, Josh): a pill to type into, and the line goes to every agent on this grid (shell/Talk.tsx HudAsk) */
 .hud-ask-pill {
   height: 36px;
   display: inline-flex;
   align-items: center;
+  gap: var(--space-3);
+  padding: 0 4px 0 var(--space-4);
   border-radius: var(--radius-pill);
-  padding-right: 4px;
+  color: var(--color-agent);
+  cursor: text;
 }
-.hud-ask-pill .hud-ask {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.hud-ask-pill.is-on {
+.hud-ask-pill:focus-within {
   box-shadow:
     0 0 0 1.5px var(--color-agent),
     0 0 0 6px var(--color-agent-dim);
 }
-.hud-ask-gear {
+.hud-ask-text {
+  width: 210px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-frost);
+  font: 500 var(--text-13) / 1 var(--font-sans);
+}
+.hud-ask-text::placeholder {
+  color: var(--color-mist);
+}
+.hud-ask-send {
+  flex: none;
   width: 28px;
   height: 28px;
   display: inline-grid;
   place-items: center;
-  margin-left: 2px;
   border: 0;
-  border-left: 1px solid var(--color-line);
-  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: var(--color-mist);
+  color: var(--color-agent);
   cursor: pointer;
 }
-.hud-ask-gear:hover,
-.hud-ask-gear.is-on {
+.hud-ask-send:disabled {
+  color: var(--color-dim);
+  opacity: 0.6;
+  cursor: default;
+}
+@media (hover: hover) {
+  .hud-ask-send:hover:not(:disabled) {
+    background: var(--color-agent-dim);
+  }
+}
+/* beside Ask, two icons on one pill: the council (the agents as characters) and the panel with all of them */
+.hud-agents .hud-icon {
+  position: relative;
+}
+.hud-agents .hud-council {
+  color: var(--color-agent);
+}
+.hud-agents .hud-icon.is-on {
+  background: var(--color-agent-dim);
   color: var(--color-agent);
 }
 .hud-search.is-on {
@@ -2637,6 +2657,81 @@ body.is-connecting .port-in.is-snap {
   display: flex;
   gap: var(--space-3);
   margin-top: var(--space-3);
+}
+/* a model fills its card: the card is the 3D node; the strip and the actions keep to its edges */
+.cad-card.is-model {
+  padding: var(--space-2);
+  gap: var(--space-2);
+  align-items: stretch;
+}
+.cad-card.is-model .cad-view {
+  gap: var(--space-1);
+}
+.cad-card.is-model .cad-stage {
+  min-height: 0;
+}
+.cad-card.is-model .cad-actions {
+  margin-top: 0;
+  justify-content: center;
+}
+
+/* a fed CAD card's strip: where its model comes from and how the last fetch went (cad/CadFeedStrip.tsx) */
+.cad-feed {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 28px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-raise);
+  text-align: left;
+  container-type: inline-size;
+}
+.cad-feed .f-dot {
+  flex: none;
+}
+.cad-feed-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cad-feed-source {
+  color: var(--color-frost);
+  font: 600 var(--text-12) / 1.3 var(--font-sans);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cad-feed-meta {
+  color: var(--color-dim);
+  font: 500 var(--text-11) / 1.3 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.cad-feed.is-waiting .cad-feed-note {
+  color: var(--color-warn);
+}
+.cad-feed.is-error .cad-feed-note {
+  color: var(--color-bad);
+}
+.cad-feed.is-unlinked .cad-feed-note {
+  color: var(--color-mist);
+}
+.cad-feed-refresh {
+  flex: none;
+}
+@container (max-width: 300px) {
+  .cad-feed-meta {
+    -webkit-line-clamp: 3;
+  }
 }
 
 /* connectors */
@@ -4018,7 +4113,8 @@ body.is-connecting .port-in.is-snap {
   left: auto !important;
   align-self: flex-start;
 }
-.oncall-section .section-tools {
+.oncall-section .section-tools,
+.oncall-section .sec-layout {
   opacity: 1;
   translate: 0 0;
 }
@@ -4736,6 +4832,7 @@ body.is-viewer .add-btn,
 body.is-viewer .section-tools,
 body.is-viewer .gutter-knob,
 body.is-viewer .map-resize,
+body.is-viewer .frame-edge,
 body.is-viewer .frame-header .header-actions,
 body.is-viewer .frame-icon.is-remove,
 body.is-viewer .tab-new,
@@ -5507,6 +5604,7 @@ body.is-viewer .port {
 }
 .fs-able:fullscreen > .frame-header,
 .fs-able:fullscreen > .map-resize,
+.fs-able:fullscreen > .frame-edge,
 .fs-able:fullscreen > .port-rail,
 .fs-able:fullscreen .frame-engage,
 .fs-able:fullscreen .map-shield {
@@ -5651,6 +5749,21 @@ body.is-viewer .port {
   right: 0;
   border-left: 1px solid var(--color-line);
   background: var(--color-void);
+  /* its own width decides how much the menu says (2026-11-25: a narrow pane cut the menu off at its right side) */
+  container-type: inline-size;
+}
+/* narrow: the tools you're not in are their glyphs (named on hover), the one you're in keeps its name, and
+   Close stays in reach */
+@container (max-width: 520px) {
+  .tool-tab:not(.is-on) {
+    padding: 0 var(--space-3);
+  }
+  .tool-tab:not(.is-on) .tool-tab-name {
+    display: none;
+  }
+  .btool-agents-word {
+    display: none;
+  }
 }
 .tool-tabs {
   flex: none;
@@ -6043,7 +6156,7 @@ html[data-theme="room"] .tool-frame.is-themed {
   outline-offset: -2px;
 }
 
-:is(.hud-ask, .hud-ask-gear, .hud-council, .hud-talk, .top-btn.is-agent):focus-visible {
+:is(.hud-ask-send, .hud-agents .hud-icon, .hud-talk, .top-btn.is-agent):focus-visible {
   outline: 2px solid var(--color-agent);
   outline-offset: 2px;
 }

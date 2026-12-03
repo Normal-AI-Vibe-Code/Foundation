@@ -13,12 +13,16 @@ import type { CharacterState } from "./characters.ts";
 import type { CollectionState } from "./collections.ts";
 import type { UploaderState } from "./avatars.ts";
 import type { LocalProject, LocalWatch } from "./localdev.ts";
+import type { FlowState, TableFeed } from "./flows.ts";
 export * from "./characters.ts";
 export * from "./collections.ts";
 export * from "./chat.ts";
 export * from "./replay.ts";
+export * from "./timeline.ts";
 export * from "./avatars.ts";
 export * from "./localdev.ts";
+export * from "./flows.ts";
+export * from "./outlets.ts";
 
 // ---------- board document layout ----------
 
@@ -41,7 +45,9 @@ export const BOARD = {
   uploaders: "uploaders", // uploader panel id → UploaderState (Foundation's avatars wired into it, its timer and its last upload; kept by the server alone)
   local: "local", // project key → LocalProject (this computer's projects, on the LOCAL_GRID_ID grid; kept by the server alone)
   localWatch: "localWatch", // "state" → LocalWatch (whether this computer is being watched, and when it last looked; kept by the server alone)
+  flows: "flows", // fed card id → FlowState (what the server did with what's wired into it: working, ok, error; kept by the server alone, flows.ts)
   desktopLeave: "desktopLeave", // machine panel id → DesktopLeave (a person's leave for agents to use its desktop, and an agent's ask for it; kept by the server alone, off the card)
+  workers: "workers", // party id → WorkerDoc (who has worked on this grid, a person or an agent, and when last; kept by the server alone)
 } as const;
 
 /** the place that means "the whole grid" in the board's `agents` map */
@@ -167,6 +173,8 @@ export interface TableDoc extends ObjectBaseDoc {
   kind: "table";
   cols: number;
   rows: number;
+  /** the lens on what's wired into it (port `rows`), when a person set one (flows.ts) */
+  feed?: TableFeed;
 }
 export interface MapDoc extends ObjectBaseDoc {
   kind: "map";
@@ -186,19 +194,48 @@ export interface NoteDoc extends ObjectBaseDoc {
    */
   text?: string;
   /**
-   * A text box: the same markdown in the same Y.Text, written as formatted
-   * text (a toolbar, no markup on screen) instead of as markdown source.
+   * Retired (2026-11-24). It marked a "text box", a note written as formatted
+   * text, apart from a "markdown note" written as source. There is one note
+   * now: every note is written as formatted text and can show its markdown.
+   * Older cards still carry it; nothing reads it but Rune (which draws a note
+   * itself unless it was made as a text box).
    */
   rich?: boolean;
+  /** how large its text is set (unset: "m") */
+  size?: NoteSize;
+  /** no paper behind it: the words stand on the section itself */
+  bare?: boolean;
+  /**
+   * A note page shown here (2026-11-26, docs/notes.md): the id of a space of kind "note", whose board holds
+   * the words (its NOTE_BODY note). The card keeps where it sits and how it looks; it has no words of its
+   * own, so an edit on the grid or in the side pane is one edit to one text. Absent: the note lives on this
+   * grid (every note made before note pages).
+   */
+  ref?: string;
 }
+/** the one note on a note page's own board: the page's words */
+export const NOTE_BODY = "body";
+/** a page line in a note's markdown: `[Title](note:<id>)` alone on its line */
+export const NOTE_LINK = /^\[([^\]]*)\]\(note:([A-Za-z0-9_-]{1,80})\)$/;
+/** a note's text sizes, smallest first */
+export const NOTE_SIZES = ["s", "m", "l", "xl", "xxl"] as const;
+export type NoteSize = (typeof NOTE_SIZES)[number];
 export interface MediaDoc extends ObjectBaseDoc {
   kind: "media";
   w: number;
   h: number;
   src: string;
-  media: "image" | "video";
+  /** "audio" (2026-11-25) is a voice note, or a sound file put on the grid: it has no picture, only its player */
+  media: "image" | "video" | "audio";
   autoplay: boolean;
   muted: boolean;
+  /**
+   * A voice or video note (2026-11-25): recorded here by a person and left to be played back, not a file
+   * that was put on the grid. `by` is who recorded it (their user id and name, as the recorder knew them),
+   * `ms` how long it runs, `peaks` a voice note's loudness (0..1, about 48 steps) for its drawn wave. The
+   * clip itself is an ordinary archived file (`fileId`, also what `src` points at).
+   */
+  note?: { by: string; byName: string; at: number; ms: number; fileId: string; mime: string; peaks?: number[] };
   /**
    * Images only: shown inverted on a dark ground (night), for a dark drawing
    * or logo on a clear background that would vanish there. Day shows it as it is.
@@ -230,7 +267,8 @@ export type PanelKind =
   | "pipeline" // a node of the Character studio's flow for one set (`source`: the set; `node`: which one: inspiration, a stage, or output). Without `node`, the whole flow in one card (studios of 2026-11-16)
   | "character" // a character in the making: inspiration, its sheet, its 3D model or mesh avatar, and the presses that pay for each stage
   | "local" // one of this computer's projects (localdev.ts; `source`: the project key, `node`: preview, progress or changes), kept by the server
-  | "replay"; // a recorded huddle session's clock (ChatForm R1): scrub it and the section it sits in is drawn as it was then (`sessionId`: the huddle session)
+  | "replay" // a recorded huddle session's clock (ChatForm R1): scrub it and the section it sits in is drawn as it was then (`sessionId`: the huddle session)
+  | "chat"; // a ChatForm conversation on the grid (2026-11-25): `channel` is its id and `chatServer` the chat server it lives on. A reference only: who may read it, its name when it's private, and every word said stay the chat server's
 
 export interface Port {
   id: string;
@@ -238,6 +276,8 @@ export interface Port {
   dir: "in" | "out";
   /** free-form type hint: "json", "bom", "cad", "image", "text", "number" */
   type?: string;
+  /** an out port made for one of its card's lists (outlets.ts): the list's id. The server fills it; absent on an ordinary port */
+  outlet?: string;
 }
 
 export interface PanelDoc extends ObjectBaseDoc {
@@ -262,8 +302,19 @@ export interface PanelDoc extends ObjectBaseDoc {
   node?: string;
   /** connector id for panel === "connector" */
   connector?: string;
-  /** Slack channel id — a "slack" card's channel, or the channel a huddle was opened for */
+  /** Slack channel id — a "slack" card's channel, or the channel a huddle was opened for; a "chat" card's ChatForm channel id */
   channel?: string;
+  /**
+   * A "chat" card: the origin of the chat server its channel is on ("https://chat.example.app"); absent when that
+   * is the Foundation server the grid itself is on. A device whose ChatForm points somewhere else says so on the
+   * card instead of looking the id up on the wrong server.
+   */
+  chatServer?: string;
+  /**
+   * A "chat" card with no paper behind it (2026-11-25), as a note has (NoteDoc.bare): the conversation
+   * stands on the section itself. Kept on the card, for everyone on the grid.
+   */
+  bare?: boolean;
   /**
    * Only on boards older than schema 6. A huddle's live state lives in the
    * board's `huddles` map, written by the server alone, so a person moving
@@ -308,6 +359,45 @@ export interface PanelDoc extends ObjectBaseDoc {
   via?: "browser" | "frame";
   /** when the picture of a `via: "browser"` page was last saved (GET /api/boards/:id/pages/:panel/picture) */
   seenAt?: number;
+  /**
+   * A CAD card fed by an app (2026-11-25, docs/cad-feed.md): a "file" card whose model comes from an app card's tool.
+   * Written by the server alone. It refreshes only while a wire runs from that app card's `cad` port into this card's
+   * `model` port; cut the wire and it is an orphan that keeps its last model.
+   */
+  feed?: CadFeed;
+}
+
+/** the out port an app card feeds CAD cards from, and the in port a CAD card takes its model on */
+export const CAD_OUT_PORT = "cad";
+export const CAD_IN_PORT = "model";
+
+/** where a fed CAD card's model comes from, and how the last fetch went (docs/cad-feed.md) */
+export interface CadFeed {
+  /** the app card (panel id) and its name then */
+  app: string;
+  appName: string;
+  /** the app's MCP tool that returns the model, and its arguments (a part's id, say) */
+  tool: string;
+  args: Record<string, unknown>;
+  /** what this card stands for in the app, shown on the card ("Fan hub, rev C") */
+  label?: string;
+  /** the model's content hash: a fetch that returns the same bytes changes nothing */
+  sha?: string;
+  /** when it last asked the app, and when the model last changed */
+  checkedAt?: number;
+  changedAt?: number;
+  state: "ok" | "error" | "waiting";
+  /** what went wrong, or what it waits on (a person's Allow on the app's card) */
+  note?: string;
+  /** who set it up: refreshes run under their name and that board's Allow */
+  by: string;
+}
+
+/** is this CAD card still wired to the app it's fed from? (an orphan keeps its model and isn't refreshed) */
+export function cadLinked(links: Iterable<LinkDoc>, card: { id: string; feed?: CadFeed }): boolean {
+  if (!card.feed) return false;
+  for (const l of links) if (l.to.panel === card.id && l.to.port === CAD_IN_PORT && l.from.panel === card.feed.app) return true;
+  return false;
 }
 
 // ---------- machines: Linux machines and containers on a local engine ----------
@@ -777,6 +867,47 @@ export interface ActivityEntry {
   for?: string;
 }
 
+/**
+ * Who has worked on a grid (2026-11-27, Josh: "keep meta data like this who has been working in the board whether
+ * they are human or agent"): one row per party, kept by the server alone (a person's edits on their socket, an
+ * agent's tool calls), so a ping can be offered to them. A person's id is their user id; an agent's is
+ * `agent:<name>`, as a chat mention names it.
+ */
+export interface WorkerDoc {
+  id: string;
+  name: string;
+  kind: "person" | "agent";
+  firstAt: number;
+  lastAt: number;
+  /** how many times they've been noted at work (a pause between bursts of a person's, a tool call of an agent's) */
+  edits: number;
+  /** an agent's: the person it last worked for */
+  for?: string;
+}
+
+/** the most workers a grid keeps (the least recent go) */
+export const MAX_WORKERS = 200;
+
+/** an agent's id among a grid's workers (and in a chat mention) */
+export const agentWorkerId = (name: string) => `agent:${name}`;
+
+/** note a party at work on this grid: their row, brought up to date (call inside a transaction of the server's) */
+export function noteWorker(doc: Y.Doc, w: { id: string; name: string; kind: "person" | "agent"; for?: string }, now = Date.now()) {
+  if (!w.id || !w.name) return;
+  const map = boardMaps(doc).workers;
+  const was = map.get(w.id);
+  map.set(w.id, { id: w.id, name: w.name, kind: w.kind, firstAt: was?.firstAt ?? now, lastAt: now, edits: (was?.edits ?? 0) + 1, ...(w.for ? { for: w.for } : was?.for ? { for: was.for } : {}) });
+  if (map.size > MAX_WORKERS) {
+    const old = [...map.values()].sort((a, b) => a.lastAt - b.lastAt).slice(0, map.size - MAX_WORKERS);
+    for (const o of old) map.delete(o.id);
+  }
+}
+
+/** a grid's workers, the most recent first */
+export function workersOf(doc: Y.Doc): WorkerDoc[] {
+  return [...boardMaps(doc).workers.values()].sort((a, b) => b.lastAt - a.lastAt);
+}
+
 export const DEFAULT_COL_W = 1560;
 export const DEFAULT_ROW_H = 1160;
 
@@ -804,8 +935,10 @@ export function boardMaps(doc: Y.Doc) {
     collections: doc.getMap<CollectionState>(BOARD.collections),
     uploaders: doc.getMap<UploaderState>(BOARD.uploaders),
     desktopLeave: doc.getMap<DesktopLeave>(BOARD.desktopLeave),
+    flows: doc.getMap<FlowState>(BOARD.flows),
     local: doc.getMap<LocalProject>(BOARD.local),
     localWatch: doc.getMap<LocalWatch>(BOARD.localWatch),
+    workers: doc.getMap<WorkerDoc>(BOARD.workers),
   };
 }
 
@@ -980,6 +1113,9 @@ export function logActivity(doc: Y.Doc, entry: Omit<ActivityEntry, "at">) {
 export function describeBoard(doc: Y.Doc): string {
   const m = boardMaps(doc);
   const lines: string[] = [];
+  // a note page's board (docs/notes.md): no sections, one note, its words
+  const body = m.objects.get(NOTE_BODY);
+  if (body?.kind === "note" && !m.sections.size) return `## Note page "${body.name}" (its words are the card "${NOTE_BODY}"; update_card writes them)\n${noteTextOf(doc, body).slice(0, 2000)}`;
   const all = [...m.sections.values()];
   for (const s of all) {
     const host = s.host ? m.objects.get(s.host) : undefined;
@@ -996,6 +1132,8 @@ export function describeBoard(doc: Y.Doc): string {
         const ports = o.ports.map((p) => `${p.dir}:${p.name}`).join(",");
         lines.push(`- ${o.panel} "${o.name}" (${o.id}) ${extra}${ports ? ` ports[${ports}]` : ""}`);
         if (o.text) lines.push(`  ${o.text.slice(0, 240).replace(/\n/g, " ")}`);
+      } else if (o.kind === "note" && o.ref) {
+        lines.push(`- note "${o.name}" (${o.id}): shows the note page "${o.ref}" (its words are that page's; read_card reads them)`);
       } else if (o.kind === "note") {
         lines.push(`- note "${o.name}" (${o.id}): ${noteTextOf(doc, o).slice(0, 240).replace(/\n/g, " ")}`);
       } else if (o.kind === "table") {

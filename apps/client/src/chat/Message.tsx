@@ -12,6 +12,7 @@
  *  - `system`, `huddle`, `link` and `draft` messages are drawn as what they are.
  */
 
+import { CHAT_MESSAGE_MIME, type DraggedMessage } from "./chatDrop";
 import { memo, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ChatFile, ChatHuddleState, ChatMessage } from "@foundation/protocol";
@@ -74,7 +75,7 @@ export function ago(at: number, now = Date.now()) {
 
 export const MessageView = memo(function MessageView({ message: m, continued, me, inThread, flash, editing, actions, srcOf, liveHuddle }: MessageProps) {
   const [menu, setMenu] = useState(false);
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = useState<HTMLElement | null>(null);
   const [confirm, setConfirm] = useState(false);
   const mine = !!me && m.author.id === me.id && m.author.kind === "person";
   const removed = !!m.deletedAt;
@@ -98,7 +99,18 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
       data-seq={m.seq}
       data-author={m.author.name}
     >
-      <div className="chat-msg-gutter">
+      {/* the gutter is the message's handle: dragged onto a grid it lands as a note, its pictures with it (chat/chatDrop.ts) */}
+      <div
+        className="chat-msg-gutter"
+        draggable={!removed}
+        onDragStart={(e) => {
+          const d: DraggedMessage = { author: m.author.name, text: m.text, at: m.createdAt, channel: m.channel, files: m.files.map((f) => ({ name: f.name, mime: f.mime, src: `/files/${f.id}` })) };
+          e.dataTransfer.setData(CHAT_MESSAGE_MIME, JSON.stringify(d));
+          e.dataTransfer.setData("text/plain", `${m.author.name}: ${m.text}`);
+          e.dataTransfer.effectAllowed = "copy";
+        }}
+        data-tip={removed ? undefined : "Drag onto the grid to keep it as a note"}
+      >
         {continued ? (
           <time className="chat-msg-gutter-time" dateTime={new Date(m.createdAt).toISOString()} title={fullTime(m.createdAt)}>
             {timeOf(m.createdAt)}
@@ -137,7 +149,7 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
               );
             })}
             {actions && (
-              <button type="button" className="chat-reaction is-add" onClick={() => setPicker(true)} data-tip="Add a reaction" aria-label="Add a reaction">
+              <button type="button" className="chat-reaction is-add" onClick={(e) => setPicker(e.currentTarget)} data-tip="Add a reaction" aria-label="Add a reaction">
                 <IconReact />
               </button>
             )}
@@ -207,8 +219,15 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
               {e}
             </button>
           ))}
-          <span className="chat-hoverbar-rule" aria-hidden />
-          <button type="button" onClick={() => setPicker((p) => !p)} data-tip="Add a reaction" aria-label="Add a reaction" aria-expanded={picker}>
+          <span className="chat-hoverbar-rule" />
+          <button
+            onClick={(e) => {
+              const b = e.currentTarget;
+              setPicker((p) => (p ? null : b));
+            }}
+            data-tip="Add a reaction"
+            aria-label="Add a reaction"
+          >
             <IconReact />
           </button>
           {!inThread && (
@@ -243,10 +262,10 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
       )}
       {picker && actions && (
         <EmojiPicker
-          className="is-in-message"
-          onClose={() => setPicker(false)}
+          anchor={picker}
+          onClose={() => setPicker(null)}
           onPick={(e) => {
-            setPicker(false);
+            setPicker(null);
             actions.react(m, e, !(me && m.reactions.find((r) => r.emoji === e)?.by.includes(me.name)));
           }}
         />

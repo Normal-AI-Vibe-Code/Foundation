@@ -364,6 +364,45 @@
   background: var(--color-ok);
 }
 
+/* the person's HyperForm, under the apps: how old its read is, and one press to connect or read again */
+.today-hyperform {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+.today-source[data-bad]::before {
+  border: 0;
+  background: var(--color-warn);
+}
+.today-link {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: 600 var(--text-12) / 1.55 var(--font-sans);
+  color: var(--color-frost);
+  text-decoration: underline;
+  text-decoration-color: var(--color-line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: text-decoration-color var(--dur-quick) var(--ease-out-soft);
+}
+.today-link:hover:not(:disabled),
+.today-link:focus-visible {
+  text-decoration-color: currentColor;
+}
+.today-link:disabled {
+  color: var(--color-dim);
+  cursor: default;
+}
+.today-deploy[data-tone="bad"] {
+  color: var(--color-bad);
+}
+.today-dot[data-tone="bad"] {
+  background: var(--color-bad);
+}
+
 /* the agent's point: a violet ring while the Shiba talks about it */
 [data-pointed] {
   box-shadow:
@@ -1054,3 +1093,56 @@ a.today-chip:not(:disabled):active {
 }
 
 /* the window's own buttons (minimize, maximize, close) wear the room theme too: tokens.css and shell.css */
+
+/* ---- Notifications (2026-11-26): what was said to you, each a press from where it was said (today/TodayNotices.tsx).
+   The rows are Today's own; a chat row wears its author's face in the glyph's place, one not seen yet the accent's dot
+   on its pill. On tokens only. ---- */
+.today-notices h2 .today-notices-act {
+  margin-left: auto;
+}
+.today-notices-act {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-mist);
+  font: 600 var(--text-12) / 1.4 var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .today-notices-act:hover {
+    color: var(--color-frost);
+    text-decoration: underline;
+  }
+}
+.today-notices-act:focus-visible {
+  outline: 2px solid var(--color-over-room);
+  outline-offset: 2px;
+  border-radius: var(--radius-paper);
+}
+.today-notices-act.is-foot {
+  align-self: flex-start;
+  margin: var(--space-1) 0 0 var(--space-3);
+}
+.today-glyph.is-face {
+  background: transparent;
+}
+.today-notice .today-row-board {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.today-notice-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-pulse);
+}
+.today-notice.is-unseen .today-row-title {
+  color: var(--color-frost);
+}
+.today-notice:not(.is-unseen) .today-row-title {
+  font-weight: 500;
+}

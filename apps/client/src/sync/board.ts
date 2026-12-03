@@ -35,15 +35,20 @@ import * as awarenessProtocol from "y-protocols/awareness";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import { IndexeddbPersistence } from "y-indexeddb";
-import { BOARD_SCHEMA, LOCAL_GRID_ID, boardMaps, huddleStateOf, noteTextOf, setNoteText, setTableCells, tableCellMap, tableCellsOf, type HuddleState, type ObjectDoc, type SectionDoc, type UserInfo } from "@foundation/protocol";
+import { BOARD_SCHEMA, LOCAL_GRID_ID, boardMaps, workersOf, huddleStateOf, noteTextOf, setNoteText, setTableCells, tableCellMap, tableCellsOf, type HuddleState, type ObjectDoc, type SectionDoc, type UserInfo } from "@foundation/protocol";
 import { ROOT, applyRemote, getState, setSyncHook, type AnyObject, type AppState, type GridTracks, type PanelMeta, type Section } from "../state/store";
 import { workbook } from "../engine/workbook";
 import { api, openSocket } from "../lib/api";
 import { toast } from "../state/ui";
 
 const LOCAL = Symbol("local");
+/** this device's own housekeeping (a legacy note given its shared text): local, but not a step anyone can undo */
+const QUIET = Symbol("quiet");
+const mine = (origin: unknown) => origin === LOCAL || origin === QUIET;
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
+/** the server: this grid's timeline has something new (only the time; the timeline is read again as this person) */
+const MSG_TIMELINE = 2;
 
 export type SyncStatus = "connecting" | "live" | "offline";
 
@@ -159,12 +164,12 @@ class BoardSync {
       // and notifying re-rendered every presence and crew view on each move of your own pointer
     });
     const m = boardMaps(this.doc);
-    m.objects.observe((e) => e.transaction.origin !== LOCAL && this.pullObjects([...e.keysChanged]));
-    m.sections.observe((e) => e.transaction.origin !== LOCAL && this.pullSections());
-    m.grid.observe((e) => e.transaction.origin !== LOCAL && this.pullGrid());
-    m.links.observe((e) => e.transaction.origin !== LOCAL && this.pullLinks());
+    m.objects.observe((e) => !mine(e.transaction.origin) && this.pullObjects([...e.keysChanged]));
+    m.sections.observe((e) => !mine(e.transaction.origin) && this.pullSections());
+    m.grid.observe((e) => !mine(e.transaction.origin) && this.pullGrid());
+    m.links.observe((e) => !mine(e.transaction.origin) && this.pullLinks());
     m.cells.observeDeep((events, tx) => {
-      if (tx.origin === LOCAL) return;
+      if (mine(tx.origin)) return;
       const ids = new Set<string>();
       for (const e of events) {
         if (e.target === m.cells) for (const k of (e as Y.YMapEvent<unknown>).keysChanged) ids.add(k);
@@ -173,7 +178,7 @@ class BoardSync {
       this.pullCells([...ids]);
     });
     m.noteText.observeDeep((events, tx) => {
-      if (tx.origin === LOCAL) return;
+      if (mine(tx.origin)) return;
       const ids = new Set<string>();
       for (const e of events) {
         if (e.target === m.noteText) for (const k of (e as Y.YMapEvent<Y.Text>).keysChanged) ids.add(k);
@@ -184,6 +189,7 @@ class BoardSync {
     // the server's word on who's in each huddle: only the server writes it, so every change is remote
     m.huddles.observe((e) => this.pullHuddles([...e.keysChanged]));
     m.activity.observe(() => this.notify());
+    m.workers.observe(() => this.notify());
     void this.start();
   }
 
@@ -296,6 +302,8 @@ class BoardSync {
         } else if (this.ready && this.status !== "live") this.setStatus("live");
       } else if (type === MSG_AWARENESS) {
         awarenessProtocol.applyAwarenessUpdate(this.awareness, decoding.readVarUint8Array(dec), this);
+      } else if (type === MSG_TIMELINE) {
+        window.dispatchEvent(new CustomEvent("foundation:timeline", { detail: { board: this.boardId, at: decoding.readVarUint(dec) } }));
       }
     };
     ws.onclose = (ev) => {
@@ -357,6 +365,13 @@ class BoardSync {
       this.pullCells(null);
     }
     setSyncHook((next, prev) => this.push(next, prev));
+    // from here on, what this device changes on the grid can be taken back (and put again): see undo()
+    this.gridUndo = new Y.UndoManager([m.grid, m.sections, m.objects, m.links, m.cells, m.noteText], {
+      trackedOrigins: new Set([LOCAL]),
+      captureTimeout: 800,
+    });
+    this.gridUndo.on("stack-item-added", () => this.notify());
+    this.gridUndo.on("stack-item-popped", () => this.notify());
     this.unsubWorkbook = workbook.subscribeAll((tableId) => {
       if (!this.applyingCells && tableId) {
         if (this.readOnly) this.revert();
@@ -527,16 +542,30 @@ class BoardSync {
         }
       }
     }
-    // the workbook must know every table before cells arrive
-    for (const t of Object.values(slices.tables ?? {}) as Array<{ id: string; name: string; cols: number; rows: number }>) {
-      const existing = workbook.getTable(t.id);
-      if (!existing) workbook.addTable(t.id, t.name, t.cols, t.rows);
-      else {
-        if (existing.name !== t.name) workbook.renameTable(t.id, t.name);
-        if (existing.cols !== t.cols || existing.rows !== t.rows) workbook.resize(t.id, t.cols, t.rows);
+    // the workbook must know every table before cells arrive. These are someone else's changes arriving: the
+    // workbook's own change events mustn't be taken for this person's edit and pushed back (a remote resize
+    // used to push this tab's cells, stale, over the board's: the rows a server or teammate had just written
+    // in the same change were deleted — 2026-11-24, a fed table filled and grown at once came out empty)
+    const resized: string[] = [];
+    this.applyingCells = true;
+    try {
+      for (const t of Object.values(slices.tables ?? {}) as Array<{ id: string; name: string; cols: number; rows: number }>) {
+        const existing = workbook.getTable(t.id);
+        if (!existing) workbook.addTable(t.id, t.name, t.cols, t.rows);
+        else {
+          if (existing.name !== t.name) workbook.renameTable(t.id, t.name);
+          if (existing.cols !== t.cols || existing.rows !== t.rows) {
+            workbook.resize(t.id, t.cols, t.rows);
+            resized.push(t.id);
+          }
+        }
       }
+    } finally {
+      this.applyingCells = false;
     }
     applyRemote(slices as Partial<AppState>);
+    // cells that came in the same change, before the table grew to hold them: read them again at its new size
+    if (resized.length && keys !== null) this.pullCells(resized);
   }
 
   private pullNoteText(ids: string[]) {
@@ -607,9 +636,47 @@ class BoardSync {
       // a legacy note with no Y.Text yet: give it one, from what the card shows
       const n = getState().notes[id];
       if (!n) return null;
-      this.doc.transact(() => setNoteText(this.doc, id, n.text), LOCAL);
+      this.doc.transact(() => setNoteText(this.doc, id, n.text), QUIET);
     }
     return m.noteText.get(id) ?? null;
+  }
+
+  // ---------- undo and redo on the grid ----------
+
+  /**
+   * The grid's undo stack: everything *you* changed on this board (a card
+   * moved, resized, removed or added, a section split or moved, a wire, a
+   * table's cells, a card's flags), never what someone else or an agent did,
+   * so taking a step back can't undo a teammate's work. It sits on the board's
+   * Y.Doc: an undo is an ordinary change to the shared board (everyone sees the
+   * card come back), and the store follows it the way it follows a remote
+   * edit. Writing in a note keeps its own stack (noteUndoManager), so the
+   * grid's never takes back a keystroke. A new press or key starts a new step
+   * (gridStep); the frames of one drag or resize are one.
+   */
+  private gridUndo: Y.UndoManager | null = null;
+
+  /** close the step in progress: the next change is a step of its own */
+  gridStep() {
+    this.gridUndo?.stopCapturing();
+  }
+  get canUndo() {
+    return !this.readOnly && (this.gridUndo?.canUndo() ?? false);
+  }
+  get canRedo() {
+    return !this.readOnly && (this.gridUndo?.canRedo() ?? false);
+  }
+  /** take back your last change on the grid; false when there was none */
+  undo(): boolean {
+    if (this.readOnly || !this.gridUndo?.canUndo()) return false;
+    this.gridUndo.undo();
+    return true;
+  }
+  /** put back what the last undo took; false when there was none */
+  redo(): boolean {
+    if (this.readOnly || !this.gridUndo?.canRedo()) return false;
+    this.gridUndo.redo();
+    return true;
   }
 
   private undoers = new Map<string, Y.UndoManager>();
@@ -727,11 +794,18 @@ class BoardSync {
     return boardMaps(this.doc).activity.toArray();
   }
 
+  /** who has worked on this grid, people and agents, the most recent first (kept by the server: protocol `workers`) */
+  workers() {
+    return workersOf(this.doc);
+  }
+
   destroy() {
     this.closed = true;
     setSyncHook(null);
     for (const u of this.undoers.values()) u.destroy();
     this.undoers.clear();
+    this.gridUndo?.destroy();
+    this.gridUndo = null;
     this.unsubWorkbook?.();
     awarenessProtocol.removeAwarenessStates(this.awareness, [this.doc.clientID], "local");
     this.ws?.close();

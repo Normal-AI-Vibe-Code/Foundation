@@ -220,10 +220,13 @@ export function searchTools(query: string, limit = 5) {
       if (props.has(w)) score += 1;
       if (!nameWords.has(w) && [...nameWords].some((x) => x.startsWith(w) || w.startsWith(x))) score += 1;
     }
+    // asked for a thing by name ("table with rows"), the tool that makes it (add_table) comes before the ones that change it (set_table_lens)
+    if (score > 0 && t.name.startsWith("add_") && q.some((w) => nameWords.has(w))) score += 1.5;
     if (t.name === query.trim()) score += 10;
     return { t, score };
   })
     .filter((x) => x.score > 0)
+    // (sorted by score; a tool that makes the thing got its nudge above)
     .sort((a, b) => b.score - a.score || a.t.name.localeCompare(b.t.name));
   return { matches: scored.slice(0, n).map((x) => entry(x.t)), more: Math.max(0, scored.length - n) };
 }

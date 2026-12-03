@@ -25,6 +25,8 @@ export interface PendingMessage {
   text: string;
   /** archive file ids, and what to draw for them while they go */
   files: Array<{ id: string; name: string; mime: string; size: number }>;
+  /** a card on a grid this links to (a message of type "link") */
+  place?: { board: string; boardName?: string; section?: string; object?: string; label: string };
   createdAt: number;
   state: "sending" | "failed";
   error?: string;
@@ -426,19 +428,33 @@ export function requestId(): string {
   return `rq_${r}`;
 }
 
+/**
+ * How a link preview is drawn: a link straight to a picture or a GIF (the server gives its picture and no words, or
+ * the address itself ends like a picture) is the picture; anything else is a card of its site, title and description.
+ */
+export function previewShape(p: { url: string; title?: string; description?: string; image?: string }): "picture" | "card" {
+  if (!p.image) return "card";
+  if (!p.title && !p.description) return "picture";
+  let path = "";
+  try {
+    path = new URL(p.url).pathname;
+  } catch { /* not an address: a card */ }
+  return /\.(gif|png|jpe?g|webp|avif)$/i.test(path) && p.image === p.url ? "picture" : "card";
+}
+
 /** the route's rest: a channel, a thread in it, or a message to show in place */
 export interface ChatRest {
   channel: string | null;
   thread: string | null;
   at: number | null;
-  view: "threads" | "browse" | "search" | null;
+  view: "threads" | "browse" | "search" | "mentions" | null;
   q: string;
 }
 
 export function parseRest(rest: string): ChatRest {
   const parts = rest.split("/").filter(Boolean).map((p) => decodeURIComponent(p));
   const out: ChatRest = { channel: null, thread: null, at: null, view: null, q: "" };
-  if (parts[0] === "threads" || parts[0] === "browse") {
+  if (parts[0] === "threads" || parts[0] === "browse" || parts[0] === "mentions") {
     out.view = parts[0];
     return out;
   }
@@ -463,4 +479,9 @@ export function restOf(r: Partial<ChatRest>): string {
   if (r.view) return r.view;
   if (!r.channel) return "";
   return [encodeURIComponent(r.channel), r.thread ? `thread/${encodeURIComponent(r.thread)}` : "", r.at != null ? `at/${r.at}` : ""].filter(Boolean).join("/");
+}
+
+/** a link to a grid's card, in words, where the chat server can't carry the link (one of its own: chat/chatDrop.ts) */
+export function placeWords(place: { label: string; boardName?: string }): string {
+  return `🔗 ${place.label}${place.boardName ? ` · ${place.boardName}` : ""}`;
 }

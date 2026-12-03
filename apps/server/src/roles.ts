@@ -38,6 +38,7 @@ export const READ_TOOLS = new Set([
   "pipeline_status",
   "huddle_transcript",
   "replay_timeline", // a recorded session's timeline; reads only
+  "read_timeline", // a grid's timeline (timeline.ts); reads only
   "slack_read",
   "set_plan", // shows the session's plan; writes nothing to the board
   "find_images",
@@ -58,6 +59,8 @@ export const READ_TOOLS = new Set([
   // so a viewer's script reads and each write inside it is refused here like any other
   "search_tools",
   "run_code",
+  // the agents at work on the grid (worktrail.ts): the grid's shape, never another run's words
+  "concurrent_work",
 ]);
 
 function accountRole(userId: string): BoardRole {

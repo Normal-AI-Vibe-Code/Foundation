@@ -4,21 +4,25 @@
  * what Rune drew (GridViewport). One list, so the two can't drift.
  */
 
+import { openNeuron } from "../neuron/open";
 import { openCouncil } from "../lib/councilOpen";
 import { newCharacter } from "../lib/characterStudio";
 import { addCollection, addCharacterPipeline } from "../lib/collections";
 import { api } from "../lib/api";
 import { activeBoard } from "../sync/board";
-import { toast } from "../state/ui";
+import { getUi, toast } from "../state/ui";
+import { openNoteRecorder } from "../notes/open";
+import { addSectionAs } from "./SectionStartPicker";
+import { sectionStartDefault } from "../lib/sectionStart";
 import {
   CONTENT_PAD,
   SECTION_HEADER,
   addNote,
+  NOTE_H,
+  NOTE_W,
   addPanel,
   startMachine,
   startVm,
-  addTextBox,
-  addSectionAdjacent,
   createMap,
   createTable,
   getState,
@@ -35,12 +39,18 @@ import {
   type Section,
 } from "../state/store";
 import { openAgentsPane } from "./SectionCrew";
-import { openAsGrid } from "../lib/subgrid";
+import { askGrid, gridOfSection, openAsGrid } from "../lib/subgrid";
+import { openGrid } from "../lib/grids";
 import { keepAgentsCard } from "./SectionAgents";
 import { setUi } from "../state/ui";
 import type { MenuGroup, MenuItem } from "./menuLayout";
+import { addChatPicker } from "../chat/gridChatPlace";
+import { pingAboutSection } from "../chat/ping";
+import { CHAT_CARD } from "../chat/gridChat";
 
 export interface SectionMenuContext {
+  /** where the menu was opened, on screen (the ping picker opens there) */
+  screen?: { x: number; y: number };
   /** the app the section hosts, or the one card that could fill it */
   host: PanelMeta | null;
   hostable: PanelMeta | null;
@@ -54,7 +64,7 @@ export interface SectionMenuContext {
 }
 
 /** `pt`: where it was right-clicked, in the grid's world (live things land there, not in the flow) */
-export function sectionMenuItems(section: Section, pt: { x: number; y: number } | null, { host, hostable, isOpen, isGrid, canRemove, upload }: SectionMenuContext): MenuItem[] {
+export function sectionMenuItems(section: Section, pt: { x: number; y: number } | null, { host, hostable, isOpen, isGrid, canRemove, upload, screen }: SectionMenuContext): MenuItem[] {
   // live things land where you clicked, not in the flow
   const at = (w: number, h: number) => {
     const st = getState();
@@ -83,10 +93,13 @@ export function sectionMenuItems(section: Section, pt: { x: number; y: number } 
   return [
     // an agent first: the section is somewhere agents build with you
     { icon: "⚇", label: "Council: ask this section's agents…", agent: true, action: () => openCouncil({ kind: "section", id: section.id }) },
+    // someone, in ChatForm, about this section (chat/ping.ts)
+    { icon: "@", label: "Ping someone about this section…", action: () => pingAboutSection(section.id, screen?.x ?? window.innerWidth / 2 - 150, screen?.y ?? 120) },
     ...tag("add", [
     { heading: "Add" },
-    { icon: "¶", label: "Text box", action: () => addTextBox(section.id, at(480, 320)) },
-    { icon: "▤", label: "Markdown note", action: () => addNote(section.id) },
+    { icon: "¶", label: "Note", action: () => addNote(section.id, undefined, at(NOTE_W, NOTE_H)) },
+    // a voice or video note opens the recorder (notes/); never a viewer's
+    ...(getUi().role === "viewer" ? [] : [{ icon: "◉", label: "Voice or video note…", action: () => openNoteRecorder(section.id) }]),
     { icon: "⊞", label: "Table", action: () => createTable(section.id) },
     { icon: "◍", label: "Map", action: () => createMap(section.id) },
     { icon: "⇪", label: "Image, video or file…", action: () => upload() },
@@ -103,6 +116,7 @@ export function sectionMenuItems(section: Section, pt: { x: number; y: number } 
     { heading: "Live" },
     { icon: "✦", label: "Agents card", agent: true, action: () => keepAgentsCard(section.id, at(380, 440)) },
     { icon: "◐", label: "Huddle", action: () => addPanel(section.id, { panel: "huddle", name: "Huddle", ...at(560, 420) }) },
+    { icon: "#", label: "ChatForm channel", action: () => void addChatPicker(section.id, at(CHAT_CARD.w, CHAT_CARD.h)) },
     { icon: "#", label: "Slack channel", action: () => addPanel(section.id, { panel: "slack", name: "Slack", ...at(420, 520) }) },
     { icon: "▣", label: "Machine", action: () => startMachine(section.id, at(760, 520)) },
     { icon: "▣", label: "Full operating system / WildOS VM", action: () => startVm(section.id, at(800, 700)) },
@@ -116,14 +130,26 @@ export function sectionMenuItems(section: Section, pt: { x: number; y: number } 
     ]),
     ...tag("grid", [
     ...(host
-      ? [{ icon: "⤢", label: "Fill the screen with it", action: () => requestSnap({ kind: "section" as const, id: section.id }) }]
+      ? [
+          { icon: "⤢", label: "Fill the screen with it", action: () => requestSnap({ kind: "section" as const, id: section.id }) },
+          // a grid's card: open it, or put it back (the undo of Open as its own grid); a hosted app's section can still become a grid
+          ...(gridOfSection(host)
+            ? [
+                { icon: "▦", label: "Open the grid", action: () => openGrid(gridOfSection(host)!) },
+                { icon: "⤓", label: "Put the grid back into this section…", action: () => askGrid(section.id, "back") },
+              ]
+            : isOpen
+              ? []
+              : [{ icon: "▦", label: "Open as its own grid", action: () => askGrid(section.id) }]),
+        ]
       : isOpen
         ? [{ icon: "⤡", label: "Back up a level", action: () => levelUp() }]
         : [{ icon: "⤢", label: isGrid ? "Open its grid" : "Open as its own grid", action: () => (isGrid ? openLevel(section.id) : openAsGrid(section.id, host)) }]),
-    { icon: "←", label: "Insert section left", action: () => addSectionAdjacent(section.id, "left") },
-    { icon: "→", label: "Insert section right", action: () => addSectionAdjacent(section.id, "right") },
-    { icon: "↑", label: "Insert section above", action: () => addSectionAdjacent(section.id, "above") },
-    { icon: "↓", label: "Insert section below", action: () => addSectionAdjacent(section.id, "below") },
+    { icon: "⌬", label: "Neuron view: what flows in and out", action: () => openNeuron({ kind: "section", id: section.id }) },
+    { icon: "←", label: "Insert section left", action: () => addSectionAs(section.id, "left", sectionStartDefault()) },
+    { icon: "→", label: "Insert section right", action: () => addSectionAs(section.id, "right", sectionStartDefault()) },
+    { icon: "↑", label: "Insert section above", action: () => addSectionAs(section.id, "above", sectionStartDefault()) },
+    { icon: "↓", label: "Insert section below", action: () => addSectionAs(section.id, "below", sectionStartDefault()) },
     { icon: "◫", label: "Split column", action: () => splitSection(section.id, "h") },
     { icon: "⬓", label: "Split row", action: () => splitSection(section.id, "v") },
     ...(host

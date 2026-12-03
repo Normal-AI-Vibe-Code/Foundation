@@ -28,6 +28,7 @@
  * place; closing the pane ends the shell.
  */
 
+import { ErrorCard } from "../components/ErrorCard";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
@@ -50,15 +51,24 @@ import { Draggable } from "./SearchPane";
 import { Clipboard } from "./Clipboard";
 import { glyphOf } from "../lib/hits";
 import { useBoardTick } from "./Presence";
-import { POSTS, RUNNING } from "../settings/SettingsPage";
+import { HISTORY, POSTS, RUNNING, STANDING } from "../settings/SettingsPage";
+import { ReleaseHistory, ReleaseNow } from "../settings/ReleaseHistory";
+import { releaseAt, sinceRelease } from "../settings/history";
 import { releaseKind } from "../settings/releases";
 import { ReleaseCard, ReleaseKindGlyph } from "../settings/ReleasePage";
+
+/** the commit a release was cut from → its version: the Code face marks where releases were cut */
+const RELEASE_AT = releaseAt(HISTORY);
 import { BrowserGlyph, ChangesGlyph, ExpandGlyph, FilesGlyph, T3Glyph, TerminalGlyph } from "./glyphs";
 import { openAppTab } from "../lib/grids";
 import { frameAllow, frameFor } from "../panels/frameSandbox";
 import { useFrameContext } from "../lib/frames";
+import { ChatMark } from "../chat/Icons";
+import { PinnedChat } from "../chat/PinnedChat";
+import { ChatToolButton } from "../chat/ChatButton";
 
 export const TOOLS: Array<{ id: ToolId; name: string; tip: string; glyph: ReactNode }> = [
+  { id: "chat", name: "ChatForm", tip: "ChatForm: a conversation pinned beside your work", glyph: <ChatMark size={16} /> },
   { id: "terminal", name: "Terminal", tip: "Terminal: a shell on the server's computer (admins)", glyph: <TerminalGlyph /> },
   { id: "browser", name: "Browser", tip: "Browser: a page, here, and onto the grid", glyph: <BrowserGlyph /> },
   { id: "files", name: "Files", tip: "Files: this grid's, and this computer's folders", glyph: <FilesGlyph /> },
@@ -72,7 +82,7 @@ export function ToolButtons() {
   const { t3 } = useAvailable();
   return (
     <div className="tool-buttons" role="group" aria-label="Tools">
-      {TOOLS.map((t) => (
+      {TOOLS.map((t) => t.id === "chat" ? <ChatToolButton key={t.id} /> : (
         <button
           key={t.id}
           type="button"
@@ -106,9 +116,9 @@ export function ToolPane() {
       <FloorEdge side="left" value={ui.toolW} {...WIDTHS.tool} onChange={(w) => setUi({ toolW: w })} label={at.name} />
       <nav className="tool-tabs" role="tablist" aria-label="Tools">
         {TOOLS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={ui.tool === t.id} className={`tool-tab${ui.tool === t.id ? " is-on" : ""}`} onClick={() => setUi({ tool: t.id })} data-tool-tab={t.id}>
+          <button key={t.id} type="button" role="tab" aria-selected={ui.tool === t.id} className={`tool-tab${ui.tool === t.id ? " is-on" : ""}`} onClick={() => setUi({ tool: t.id })} aria-label={t.name} data-tip={ui.tool === t.id ? undefined : t.name} data-tool-tab={t.id}>
             {t.glyph}
-            <span>{t.name}</span>
+            <span className="tool-tab-name">{t.name}</span>
           </button>
         ))}
         <button type="button" className="top-btn tool-close" onClick={() => setUi({ tool: null })} aria-label="Close tools pane" data-tip="Close">
@@ -117,7 +127,7 @@ export function ToolPane() {
       </nav>
       {seen.map((id) => (
         <div key={id} className="tool-body" hidden={id !== ui.tool} data-tool-body={id}>
-          {id === "terminal" ? <TerminalTool shown={id === ui.tool} /> : id === "browser" ? <BrowserTool /> : id === "files" ? <FilesTool /> : id === "changes" ? <ChangesTool /> : <T3Tool shown={id === ui.tool} />}
+          {id === "chat" ? <PinnedChat shown={id === ui.tool} /> : id === "terminal" ? <TerminalTool shown={id === ui.tool} /> : id === "browser" ? <BrowserTool /> : id === "files" ? <FilesTool /> : id === "changes" ? <ChangesTool /> : <T3Tool shown={id === ui.tool} />}
         </div>
       ))}
     </aside>
@@ -442,7 +452,8 @@ function ChangesTool() {
   const [open, setOpen] = useState<string | null>(null);
   const board = useBoardTick();
   useEffect(() => {
-    if (face !== "code" || log) return;
+    // the Code face, and the Releases face of a checkout (its commits not released yet)
+    if (log || !(face === "code" || (face === "releases" && STANDING.kind === "checkout"))) return;
     void api<NonNullable<typeof log>>("/api/changelog?n=80")
       .then(setLog)
       .catch((e: Error) => setLog({ available: false, commits: [], why: e.message }));
@@ -457,6 +468,10 @@ function ChangesTool() {
           </button>
         ))}
         {face === "code" && log?.branch && <span className="tool-note is-inline">on {log.branch}</span>}
+        <span className="history-faces-version" data-tip={STANDING.kind === "checkout" ? `${STANDING.ahead} commits past ${STANDING.version}` : "this app's version"}>
+          {STANDING.version}
+          {STANDING.kind === "checkout" ? "+" : ""}
+        </span>
       </div>
       <div className="tool-scroll">
         {face === "code" &&
@@ -477,6 +492,11 @@ function ChangesTool() {
                         {day} <span>{log.commits.filter((x) => dayOf(x.at) === day).length}</span>
                       </div>
                     )}
+                    {RELEASE_AT(c.hash) && (
+                      <div className="history-cut" data-release-cut={RELEASE_AT(c.hash)}>
+                        <span className="history-pill">{RELEASE_AT(c.hash)}</span> released from here
+                      </div>
+                    )}
                     <button className="tool-log-head has-kind" onClick={() => setOpen(open === c.hash ? null : c.hash)} aria-expanded={open === c.hash}>
                       <span className="tool-log-kind">
                         <ReleaseKindGlyph kind={releaseKind(c.subject)} size={14} />
@@ -492,7 +512,15 @@ function ChangesTool() {
               })}
             </ol>
           ))}
-        {face === "releases" && (POSTS.length === 0 ? <p className="tool-note">No release notes yet: they go in docs/blog/&lt;version&gt;.md.</p> : POSTS.map((p) => <ReleaseCard key={p.version} post={p} running={p.version === RUNNING} />))}
+        {face === "releases" &&
+          (HISTORY.length === 0 ? (
+            POSTS.length === 0 ? <p className="tool-note">No release notes yet: they go in docs/blog/&lt;version&gt;.md.</p> : POSTS.map((p) => <ReleaseCard key={p.version} post={p} running={p.version === RUNNING} />)
+          ) : (
+            <>
+              <ReleaseNow st={STANDING} posts={POSTS} unreleased={STANDING.kind !== "checkout" ? [] : log === null ? null : sinceRelease(log.commits, STANDING.release?.sha)} />
+              <ReleaseHistory releases={HISTORY} posts={POSTS} running={STANDING.kind === "release" ? STANDING.version : ""} />
+            </>
+          ))}
         {face === "grid" &&
           (activity.length === 0 ? (
             <p className="tool-note">Nothing has happened on this grid yet.</p>
@@ -631,7 +659,7 @@ export function T3Tool({ shown, full = false }: { shown: boolean; full?: boolean
         <div className="tool-empty">
           <b>This computer's agents</b>
           <p>T3 runs Claude, Codex, Antigravity (Gemini) and more from one place, with their sign-ins and keys, and its page is where their threads, diffs and sign-ins live: Vision's build of it, here beside the grid. It's a program on this computer, so a person starts it.</p>
-          {failed && <p className="tool-note is-bad">{failed}</p>}
+          {failed && <ErrorCard message={failed} />}
           {viewer ? (
             <p className="tool-note">Viewers can't start T3.</p>
           ) : t3 === "running" ? (

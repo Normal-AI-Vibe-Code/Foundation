@@ -28,7 +28,7 @@ function loadShelf() {
   return shelfPromise;
 }
 
-export function SectionEmpty({ name, onUpload, onNote, onText, onAsk, onFocus }: { name: string; onUpload(): void; onNote(): void; onText(): void; onAsk(): void; onFocus(): void }) {
+export function SectionEmpty({ name, onUpload, onNote, onAsk, onFocus, onChannel }: { name: string; onUpload(): void; onNote(): void; onAsk(): void; onFocus(): void; /** put a ChatForm conversation here (the card asks which) */ onChannel?(): void }) {
   const [apps, setApps] = useState<AppRow[]>(shelfCache ?? []);
   useEffect(() => {
     if (!shelfCache) void loadShelf().then(setApps);
@@ -70,29 +70,22 @@ export function SectionEmpty({ name, onUpload, onNote, onText, onAsk, onFocus }:
               <small>It works here under its own name, with you</small>
             </span>
           </button>
-          <div className="empty-action is-split" data-tip="Write in a text box: formatted as you type">
-            <button
-              type="button"
-              className="empty-action-cover"
-              aria-label="Write in a text box"
-              onClick={onText}
-            >
-              <span className="empty-glyph" aria-hidden="true">¶</span>
-            </button>
+          <button className="empty-action" data-tip="Write a note: formatted as you type, kept as markdown" onClick={onNote}>
+            <span className="empty-glyph">¶</span>
             <span>
               <b>Write</b>
-              <small>
-                A text box, formatted as you type · or a{" "}
-                <button
-                  type="button"
-                  className="empty-inline"
-                  onClick={onNote}
-                >
-                  markdown note
-                </button>
-              </small>
+              <small>A note, formatted as you type · its markdown is one press away</small>
             </span>
-          </div>
+          </button>
+          {onChannel && (
+            <button className="empty-action" data-tip="Put a ChatForm conversation here: read it, write in it and talk, where the work is" onClick={onChannel} data-empty-channel>
+              <span className="empty-glyph">#</span>
+              <span>
+                <b>Bring a channel</b>
+                <small>A ChatForm conversation, with who's on this grid</small>
+              </span>
+            </button>
+          )}
         </div>
         {apps.length > 0 && (
           <>

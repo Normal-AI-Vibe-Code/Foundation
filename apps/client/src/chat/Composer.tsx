@@ -8,8 +8,11 @@
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import type { ChatAgentRef, ChatChannelView, ChatParty } from "@foundation/protocol";
-import { uploadFile, type UploadedFile } from "../lib/api";
+import { chatMentionHandles, type ChatAgentRef, type ChatChannelView, type ChatParty } from "@foundation/protocol";
+import type { UploadedFile } from "../lib/api";
+import { chatUpload } from "./chatFiles";
+import { everyoneAsk } from "./notifyLogic";
+import "./bell.css";
 import { keys } from "../lib/keys";
 import { toast } from "../state/ui";
 import { PartyAvatar } from "./Avatar";
@@ -17,6 +20,8 @@ import { EmojiPicker } from "./EmojiPicker";
 import { AttachFrom } from "./AttachFrom";
 import { matchEmoji } from "./emoji";
 import { applyCompletion, applyFormat, bytes, findTrigger, matchChannels, matchMentions, readDraft, writeDraft, type Format, type MentionOption, type Trigger } from "./logic";
+import { CHAT_DROP, type ChatDropItem, type ChatPlace } from "./chatDrop";
+import { fetchFile } from "../lib/api";
 import { IconClip, IconCode, IconHash, IconLink, IconList, IconLock, IconQuote, IconReact, IconSend } from "./Icons";
 
 export interface ComposerHandle {
@@ -40,13 +45,18 @@ export interface ComposerProps {
   agents: ChatAgentRef[];
   channels: ChatChannelView[];
   meId?: string;
-  onSend(text: string, files: SentFile[]): void;
+  /** `place`: a card from the grid put down on the conversation (chat/chatDrop.ts), sent as a link to it */
+  onSend(text: string, files: SentFile[], place?: ChatPlace): void;
   onTyping?(): void;
   /** ↑ in an empty field: edit my last message (true when there was one) */
   onEditLast?(): boolean;
   upload?: (file: File, onProgress: (f: number) => void) => Promise<UploadedFile>;
-  /** files can't be sent here (a chat server of its own has no archive): the attach buttons are left out, and a drop or a paste says this */
+  /** files can't be sent here (a chat server that doesn't take them): the attach buttons are left out, and a drop or a paste says this */
   noFiles?: string;
+  /** no attaching from Vision or this computer's approved folders (those land in Foundation's archive, which a chat server of its own can't read) */
+  noAttachFrom?: boolean;
+  /** where this writes, for @channel and @here: over a few members, sending asks first */
+  audience?: Pick<ChatChannelView, "kind" | "memberCount">;
   /** why it can't send (archived, a viewer…): the field says so instead */
   disabled?: string;
   /** a fixture's text (the design page) */
@@ -82,11 +92,16 @@ let chipN = 0;
 export function Composer(p: ComposerProps) {
   const [text, setText] = useState(() => p.initial ?? readDraft(storage(), p.channel, p.root));
   const [chips, setChips] = useState<Chip[]>(p.initialChips ?? []);
+  /** a card from the grid, to be sent as a link to it (one at a time) */
+  const [place, setPlace] = useState<ChatPlace | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const [pick, setPick] = useState(0);
   const [emoji, setEmoji] = useState(false);
   const [drag, setDrag] = useState(false);
   const [from, setFrom] = useState(false);
+  /** @channel or @here in a big channel: asked once before it goes */
+  const [ask, setAsk] = useState<{ word: string; people: number } | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const filePick = useRef<HTMLInputElement>(null);
   const draftFor = useRef({ channel: p.channel, root: p.root });
@@ -97,7 +112,9 @@ export function Composer(p: ComposerProps) {
     draftFor.current = { channel: p.channel, root: p.root };
     setText(readDraft(storage(), p.channel, p.root));
     setChips([]);
+    setPlace(null);
     setTrigger(null);
+    setAsk(null);
     if (p.autoFocus !== false) requestAnimationFrame(() => field.current?.focus());
   }, [p.channel, p.root, p.autoFocus]);
 
@@ -123,7 +140,8 @@ export function Composer(p: ComposerProps) {
   const addFiles = (files: File[]) => {
     if (!files.length) return;
     if (p.noFiles) return toast(p.noFiles);
-    const up = p.upload ?? ((f: File, on: (x: number) => void) => uploadFile(f, "chat", on));
+    // to whichever server ChatForm is on, with that server's own sign-in (chat/chatFiles.tsx)
+    const up = p.upload ?? chatUpload;
     for (const f of files) {
       const key = `c${++chipN}`;
       const thumb = f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined;
@@ -142,6 +160,36 @@ export function Composer(p: ComposerProps) {
   };
 
   useImperativeHandle(p.ref, () => ({ addFiles, focus: () => field.current?.focus() }));
+
+  // something from the grid put down on this conversation (chat/chatDrop.ts): a picture comes as itself, a card as a
+  // link to it, words as words. It's a draft: nothing goes until the person sends it
+  const take = useRef<(items: ChatDropItem[]) => void>(() => {});
+  take.current = (items) => {
+    if (p.disabled) return toast(p.disabled);
+    for (const it of items) {
+      if (it.kind === "text") insert((text && !/\s$/.test(text) ? " " : "") + it.text);
+      else if (it.kind === "place") setPlace(it.place);
+      else if (p.noFiles) {
+        if (it.place) setPlace(it.place);
+      } else {
+        void fetchFile(it.src)
+          .then(async (res) => {
+            if (!res.ok) throw new Error(`${res.status}`);
+            const blob = await res.blob();
+            addFiles([new File([blob], it.name, { type: blob.type || "application/octet-stream" })]);
+          })
+          .catch(() => (it.place ? setPlace(it.place) : toast(`${it.name} couldn't be read`, "bad")));
+      }
+    }
+    field.current?.focus();
+  };
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const on = (e: Event) => take.current((e as CustomEvent<ChatDropItem[]>).detail ?? []);
+    el.addEventListener(CHAT_DROP, on);
+    return () => el.removeEventListener(CHAT_DROP, on);
+  }, []);
 
   const options = useMemo((): Array<{ key: string; label: string; detail?: string; insert: string; lead: React.ReactNode }> => {
     if (!trigger) return [];
@@ -202,23 +250,29 @@ export function Composer(p: ComposerProps) {
 
   const busy = chips.some((c) => !c.id && !c.error);
   const ready = chips.filter((c) => c.id);
-  const can = !p.disabled && !busy && (text.trim().length > 0 || ready.length > 0);
+  const can = !p.disabled && !busy && (text.trim().length > 0 || ready.length > 0 || place !== null);
 
-  const sendNow = () => {
+  const sendNow = (sure = false) => {
     if (!can) return;
+    const everyone = sure ? null : everyoneAsk(text, p.audience, chatMentionHandles);
+    if (everyone) return setAsk(everyone);
+    setAsk(null);
     p.onSend(
       text.trim(),
       ready.map((c) => ({ id: c.id!, name: c.name, mime: c.mime, size: c.size })),
+      place ?? undefined,
     );
     chips.forEach((c) => c.thumb && URL.revokeObjectURL(c.thumb));
     setText("");
     setChips([]);
+    setPlace(null);
     setTrigger(null);
     writeDraft(storage(), p.channel, "", p.root);
   };
 
   return (
     <div
+      ref={root}
       className={`chat-compose${drag ? " is-drop" : ""}${p.disabled ? " is-disabled" : ""}${p.compact ? " is-compact" : ""}`}
       onDragOver={(e) => {
         if (p.disabled || !e.dataTransfer.types.includes("Files")) return;
@@ -270,6 +324,42 @@ export function Composer(p: ComposerProps) {
           </motion.div>
         )}
       </AnimatePresence>
+      {ask && (
+        <div className="chat-confirm chat-everyone-ask" role="alertdialog" aria-label={`Send to everyone in this channel`} data-everyone-ask>
+          <span>
+            {ask.word} tells all {ask.people} people in this channel. Send it?
+          </span>
+          <button type="button" className="chat-confirm-yes is-send" onClick={() => sendNow(true)}>
+            Send to everyone
+          </button>
+          <button
+            type="button"
+            className="chat-confirm-no"
+            onClick={() => {
+              setAsk(null);
+              field.current?.focus();
+            }}
+          >
+            Keep editing
+          </button>
+        </div>
+      )}
+      {place && (
+        <div className="chat-chips">
+          <div className="chat-chip is-done is-place" data-chip-place={place.object ?? place.board}>
+            <span className="chat-chip-thumb is-file" aria-hidden>
+              <PlaceGlyph />
+            </span>
+            <span className="chat-chip-text">
+              <span className="chat-chip-name" title={place.label}>{place.label}</span>
+              <span className="chat-chip-meta">{place.boardName ? `On ${place.boardName}` : "A card on the grid"}</span>
+            </span>
+            <button type="button" className="chat-chip-x" onClick={() => setPlace(null)} aria-label={`Remove the link to ${place.label}`} data-tip="Remove">
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
       {chips.length > 0 && (
         <div className="chat-chips">
           {chips.map((c) => (
@@ -311,6 +401,7 @@ export function Composer(p: ComposerProps) {
         aria-activedescendant={trigger && options[pick] ? `chat-ac-${p.root ? "thread" : "channel"}-${pick}` : undefined}
         onChange={(e) => {
           setText(e.target.value);
+          if (ask) setAsk(null);
           look(e.target);
           if (e.target.value) p.onTyping?.();
         }}
@@ -362,7 +453,8 @@ export function Composer(p: ComposerProps) {
           }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            return sendNow();
+            // Enter again on the question is the yes
+            return sendNow(!!ask);
           }
           if (e.key === "ArrowUp" && !text && !chips.length && p.onEditLast) {
             if (p.onEditLast()) e.preventDefault();
@@ -399,11 +491,13 @@ export function Composer(p: ComposerProps) {
             <ToolBtn tip="Attach files" kbd={keys("mod+U")} onClick={() => filePick.current?.click()} label="Attach files">
               <IconClip />
             </ToolBtn>
-            <ToolBtn tip="Attach from Vision or this computer's approved folders" onClick={() => setFrom((x) => !x)} on={from} label="Attach from…">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M2.5 9.5v3a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3M8 2.5v7M5 6.5l3 3 3-3" />
-              </svg>
-            </ToolBtn>
+            {!p.noAttachFrom && (
+              <ToolBtn tip="Attach from Vision or this computer's approved folders" onClick={() => setFrom((x) => !x)} on={from} label="Attach from…">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M2.5 9.5v3a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3M8 2.5v7M5 6.5l3 3 3-3" />
+                </svg>
+              </ToolBtn>
+            )}
           </>
         )}
         <div className="chat-compose-emoji">
@@ -421,7 +515,7 @@ export function Composer(p: ComposerProps) {
             />
           )}
         </div>
-        <button type="button" className={`chat-send${can ? " is-ready" : ""}`} onClick={sendNow} disabled={!can} data-tip={busy ? "Waiting for the files to land" : "Send"} data-kbd="Enter" aria-label="Send">
+        <button type="button" className={`chat-send${can ? " is-ready" : ""}`} onClick={() => sendNow(!!ask)} disabled={!can} data-tip={busy ? "Waiting for the files to land" : "Send"} data-kbd="Enter" aria-label="Send">
           <IconSend />
         </button>
       </div>
@@ -436,7 +530,7 @@ export function Composer(p: ComposerProps) {
         }}
       />
       {drag && <div className="chat-drop-hint">Drop to attach</div>}
-      {from && <AttachFrom onPicked={addUploaded} onClose={() => setFrom(false)} />}
+      {from && !p.noAttachFrom && <AttachFrom onPicked={addUploaded} onClose={() => setFrom(false)} />}
     </div>
   );
 }
@@ -446,5 +540,15 @@ function ToolBtn({ tip, kbd, onClick, children, on, label }: { tip: string; kbd?
     <button type="button" className={`chat-tool${on ? " is-on" : ""}`} onMouseDown={(e) => e.preventDefault()} onClick={onClick} data-tip={tip} data-kbd={kbd} aria-label={label ?? tip}>
       {children}
     </button>
+  );
+}
+
+/** a card on a grid: a square with a corner turned */
+function PlaceGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
+      <rect x="2" y="2" width="12" height="12" rx="2.5" />
+      <path d="M5 6.5h6M5 9.5h4" strokeLinecap="round" />
+    </svg>
   );
 }

@@ -301,7 +301,7 @@ function publish(m: CrewMember) {
 export const PRIVATE_READS = new Set([
   "chat_read", "chat_search", "chat_channels", "slack_read", "search", "flowform", "huddle_transcript", "replay_timeline",
   "today", "read_file", "places", "bring_file", "browser_read", "browser_tabs", "desktop_screenshot", "find_images",
-  "read_repo", "find_repo", "company", "read_collection", "call_app_tool", "app_tools",
+  "read_repo", "find_repo", "company", "read_collection", "call_app_tool", "app_tools", "card_outlets",
 ]);
 
 /** steps whose `doing` is the model's own free text (a pointing note), shown as plain words once a run is private */
@@ -510,6 +510,8 @@ export function describeStep(name: string, input: Record<string, unknown>, board
       return "writing the daily digest";
     case "crew_work":
       return "checking the crew's work";
+    case "concurrent_work":
+      return "seeing who else is at work";
     case "machine_run":
       return `asking to run ${q("command")}`;
     case "desktop_screenshot":

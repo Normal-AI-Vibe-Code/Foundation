@@ -1,0 +1,69 @@
+/*
+ * A picture, full (components/ImageView.tsx): the window filled, on the void, over the floor and its panes, under
+ * the toasts. It zooms in out of its card; on tokens only.
+ */
+.image-view {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: var(--color-void);
+  color: var(--color-frost);
+  font: 400 var(--text-13) / 1.4 var(--font-sans);
+}
+.image-view-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+}
+.image-view-back {
+  gap: var(--space-2);
+}
+.image-view-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.image-view-count {
+  margin-left: auto;
+  color: var(--color-mist);
+  font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.image-view-steps {
+  display: inline-flex;
+  gap: var(--space-2);
+}
+.image-view-steps .top-btn {
+  font-size: var(--text-16);
+}
+.image-view-pic {
+  position: absolute;
+  transform-origin: 0 0;
+  will-change: transform;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  box-shadow: var(--shadow-pane);
+  background: var(--color-panel);
+}
+.image-view-pic > *,
+.image-view-pic img,
+.image-view-pic video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.image-view-pic .is-invert img {
+  filter: invert(1) hue-rotate(180deg);
+}
+.image-view :focus-visible {
+  outline: 2px solid var(--color-pulse);
+  outline-offset: 2px;
+}

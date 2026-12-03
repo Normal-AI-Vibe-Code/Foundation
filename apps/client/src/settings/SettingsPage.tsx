@@ -16,6 +16,7 @@
  * The night orb sits in the head, as on #/design.
  */
 
+import { ErrorCard } from "../components/ErrorCard";
 import { ReleaseCard } from "./ReleasePage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -27,8 +28,12 @@ import { PlacesTab } from "./PlacesTab";
 import { UpdatesSection } from "../update/UpdateCard";
 import { renderMarkdown } from "../utils/markdown";
 import clientPackage from "../../package.json";
+import { CLIENT_DESCRIBE } from "../lib/version";
+import { parseDescribe, standing, type HistoryRelease } from "./history";
 import { longDate, releasesFrom, type ReleasePost } from "./releases";
 import { RendererTab } from "../rune/RendererTab";
+import { hyperformLine, type HyperFormState } from "../today/hyperformLogic";
+import { connectHyperForm, disconnectHyperForm } from "../today/hyperformConnect";
 import { ago, boardColumns, counts, issueUrl, PLAN, syncSentence, waitingWords, type CardKind, type Plan, type PlanCard, type PlanFilter } from "./plan";
 
 type Tab = "plan" | "services" | "places" | "renderer" | "releases";
@@ -42,6 +47,9 @@ const TABS: Array<{ id: Tab; label: string }> = [
 
 /** the release notes, bundled: every docs/blog/<version>.md, read as text at build time */
 export const POSTS = releasesFrom(import.meta.glob("../../../../docs/blog/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>);
+
+/** every release Foundation has had, bundled: docs/releases.json (settings/history.ts) */
+export const HISTORY: HistoryRelease[] = (Object.values(import.meta.glob("../../../../docs/releases.json", { import: "default", eager: true }))[0] as { releases?: HistoryRelease[] } | undefined)?.releases ?? [];
 
 export function SettingsPage({ route }: { route: string }) {
   const tab: Tab = route.startsWith("#/settings/services") ? "services" : route.startsWith("#/settings/places") ? "places" : route.startsWith("#/settings/releases") ? "releases" : route.startsWith("#/settings/renderer") ? "renderer" : "plan";
@@ -304,7 +312,7 @@ export function PlanBoard({
           </motion.div>
         )}
       </AnimatePresence>
-      {error && <div className="kb-error" role="alert">{error}</div>}
+      {error && <ErrorCard message={error} />}
 
       <LayoutGroup>
         <div className="kb-board">
@@ -550,7 +558,7 @@ function NewCardForm({ plan, onCreate, onDone }: { plan: Plan; onCreate(input: N
           {busy ? "Adding…" : "Add card"}
         </button>
       </div>
-      {err && <div className="kb-error" id="kb-new-error" role="alert">{err}</div>}
+      {err && <div id="kb-new-error"><ErrorCard message={err} /></div>}
     </form>
   );
 }
@@ -559,6 +567,9 @@ function NewCardForm({ plan, onCreate, onDone }: { plan: Plan; onCreate(input: N
 
 /** the version this app was built as, so its post can say "this app" */
 export const RUNNING = clientPackage.version;
+
+/** where this app stands among the releases: a CI build is its stamped version, a dev client the tag it is ahead of */
+export const STANDING = standing(RUNNING, parseDescribe(CLIENT_DESCRIBE), HISTORY);
 
 export function ReleasesTab({ posts, route }: { posts: ReleasePost[]; route: string }) {
   // #/settings/releases/0.2.0 opens that post; otherwise the newest
@@ -755,6 +766,73 @@ function FlowformRow() {
   );
 }
 
+/**
+ * Your own link to HyperForm, read only: the projects it hosts for you show on Today, with their deploys.
+ * Connect opens HyperForm's approval page, where you choose Read only (Foundation won't keep more).
+ */
+function HyperFormRow() {
+  const [state, setState] = useState<HyperFormState | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const live = useRef(true);
+  const read = () => api<HyperFormState>("/api/hyperform").then((h) => (live.current && setState(h), h));
+  useEffect(() => {
+    live.current = true;
+    read().catch((e: Error) => setErr(e.message));
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const connect = async () => {
+    setErr(null);
+    setWaiting(true);
+    try {
+      if (await connectHyperForm(() => live.current)) await api("/api/hyperform/refresh", { method: "POST" }).catch(() => null);
+      await read();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      if (live.current) setWaiting(false);
+    }
+  };
+  const disconnect = async () => {
+    setErr(null);
+    try {
+      await disconnectHyperForm();
+      await read();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const on = Boolean(state?.connected);
+  return (
+    <div className="services-row">
+      <span className={`f-dot ${on && !state?.error ? "is-ok" : "is-warn"}`} />
+      <span className="services-name">HyperForm · your projects</span>
+      <span className="services-detail">
+        {!state ? "Asking the server…" : on ? `Read-only. ${hyperformLine(state)}` : waiting ? `Waiting for you to approve it on ${state.server}…` : "Not connected for you"}
+      </span>
+      <span className="services-act">
+        {on ? (
+          <button type="button" className="f-pill" onClick={disconnect} data-tip="Revokes Foundation's access at HyperForm and forgets it here">
+            Disconnect
+          </button>
+        ) : (
+          <button type="button" className="f-pill is-accent" onClick={connect} disabled={!state || waiting}>
+            {waiting ? "Waiting…" : "Connect HyperForm"}
+          </button>
+        )}
+      </span>
+      {!on && state && (
+        <span className="services-how">
+          Opens HyperForm's own page: choose Read only. Foundation reads the projects you can see there and their deploys (never deploys or changes anything), as you, and shows them on your Today.
+        </span>
+      )}
+      {err && <span className="services-how is-bad" role="alert">{err}</span>}
+    </div>
+  );
+}
+
 interface Integrations {
   slack: boolean;
   github: boolean | "cli";
@@ -781,10 +859,11 @@ export function ServicesTab() {
   return (
     <section className="services">
       <p className="design-lede">What this server is connected to. Every integration is off until its key exists; the server always starts. SPEC §6 has the full list.</p>
-      {err && <div className="kb-error" role="alert">{err}</div>}
+      {err && <ErrorCard message={err} />}
       {!s && !err && <div className="kb-col-empty" role="status">Asking the server…</div>}
       <div className="services-list">
         <FlowformRow />
+        <HyperFormRow />
         {rows.map((r) => (
           <div key={r.name} className="services-row">
             <span className={`f-dot ${r.on ? "is-ok" : "is-warn"}`} />

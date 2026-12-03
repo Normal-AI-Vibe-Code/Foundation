@@ -1,26 +1,43 @@
 /**
- * A text box: a note written as formatted text. What you see is what's kept:
- * bold is bold, a heading is a heading, and a toolbar along the card's foot
- * does what a word processor's does (style, bold, italic, underline, strike,
- * lists, quote, link, clear). No markup on screen.
+ * A note, as it is written: formatted text. What you see is what's kept: bold
+ * is bold, a heading is a heading, and a toolbar along the card's foot does
+ * what a word processor's does (style, text size, bold, italic, underline,
+ * strike, lists, quote, link, clear). No markup on screen.
  *
- * Under it, it is still a note: the same markdown in the same shared text
- * (`NoteDoc.rich`), so search, agents, Rune and "send to another board" read
- * a text box as they read any note, and an agent's `add_note` can be opened
- * and edited as one. The page's own editing (contenteditable) holds the
- * formatted text; after each change it is written back as markdown
- * (`htmlToMarkdown`), and the board's sync turns that into the smallest edit,
- * so someone else's words in another paragraph survive yours.
+ * Under it is the note's markdown in the note's shared text, so search,
+ * agents, Rune and "send to another board" read what was written, an agent's
+ * `add_note` is edited the same way, and the card's Markdown button shows
+ * that markdown itself (NoteView.tsx). The page's own editing
+ * (contenteditable) holds the formatted text; after each change it is written
+ * back as markdown (`htmlToMarkdown`), and the board's sync turns that into
+ * the smallest edit, so someone else's words in another paragraph survive
+ * yours. A note that is only looked at, or clicked in and left, is never
+ * rewritten: markdown an agent or a person wrote by hand stays as they wrote
+ * it until someone changes the words.
  *
- * Click in it to write (no double-click: it is a text box). Esc, or a click
- * anywhere else, puts the toolbar away. A viewer reads it; links open.
+ * Click in it to write (no double-click). Esc, or a click anywhere else, puts
+ * the toolbar away. A viewer reads it; links open.
+ *
+ * The toolbar sits just outside the card's foot, under it, and rises a few px
+ * into place (2026-11-25, Josh: "should actually animate up, not moving the
+ * text down, keep it steady"): it is drawn into the card itself, outside the
+ * clipped body, so the words keep their padding and their scroll while it
+ * shows and every line stays in view.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { takeFreshTextBox, updateNoteText, type NoteMeta } from "../state/store";
-import { getUi } from "../state/ui";
-import { renderMarkdown } from "../utils/markdown";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
+import { NOTE_SIZES, type NoteSize } from "@foundation/protocol";
+import { setNoteSize, takeFreshNote, updateNoteText, type NoteMeta } from "../state/store";
+import { getUi, toast } from "../state/ui";
+import { openContextMenu, type MenuItem } from "./ContextMenu";
+import { cardMenuItems } from "./cardMenu";
+import { IS_MAC, keys } from "../lib/keys";
+import { renderNote } from "../notes/blocks";
+import { NoteBlocks } from "../notes/BlockUi";
 import { openExternal } from "../utils/media";
+import { useSlackSection } from "./SlackMark";
 
 // ---------- formatted text → markdown ----------
 
@@ -78,28 +95,56 @@ export function htmlToMarkdown(root: HTMLElement): string {
   };
   const block = (el: HTMLElement) => {
     const tag = el.tagName;
+    // the blocks a note page writes (notes/blocks.ts says what each is kept as)
+    if (el.classList.contains("md-page") && el.dataset.note) {
+      const title = (el.querySelector(".md-page-title")?.textContent ?? "").replace(/[[\]\n]/g, "").trim();
+      out.push(`[${title}](note:${el.dataset.note})`);
+      return;
+    }
+    if (el.classList.contains("md-embed") && el.dataset.url) {
+      out.push(el.dataset.url);
+      return;
+    }
+    if (el.classList.contains("md-callout")) {
+      const kind = (el.dataset.kind ?? "note").toUpperCase();
+      const lines = [...el.children].flatMap((c) => linesOf(c));
+      out.push([`> [!${kind}]${lines[0] ? ` ${lines[0]}` : ""}`, ...lines.slice(1).map((l) => `> ${l}`)].join("\n"));
+      return;
+    }
+    if (el.classList.contains("md-toggle")) {
+      const head = el.querySelector(":scope > .md-toggle-head");
+      const body = el.querySelector(":scope > .md-toggle-body") as HTMLElement | null;
+      const inner = body ? htmlToMarkdown(body) : "";
+      out.push(`<details${el.dataset.open === "true" ? " open" : ""}>\n<summary>${head ? linesOf(head).join(" ") : ""}</summary>${inner ? `\n\n${inner}\n` : ""}\n</details>`);
+      return;
+    }
     if (/^H[1-6]$/.test(tag)) {
       const lvl = Math.min(4, Number(tag[1]));
       for (const l of linesOf(el)) out.push(`${"#".repeat(lvl)} ${l}`);
     } else if (tag === "UL" || tag === "OL") {
       let i = 0;
-      const items = (list: HTMLElement) => {
+      const items = (list: HTMLElement, depth: number) => {
+        const todos = list.classList.contains("md-todos");
         for (const li of list.children) {
           if (!(li instanceof HTMLElement)) continue;
           if (li.tagName === "UL" || li.tagName === "OL") {
-            items(li);
+            items(li, depth + 1);
             continue;
           }
-          // a list inside an item: its items follow, flat
+          // a list inside an item: its items follow, a level in
           const own = li.cloneNode(true) as HTMLElement;
           own.querySelectorAll("ul, ol").forEach((x) => x.remove());
           const text = linesOf(own).join(" ");
-          if (text) out.push(tag === "OL" ? `${++i}. ${text}` : `- ${text}`);
-          li.querySelectorAll(":scope > ul, :scope > ol").forEach((x) => items(x as HTMLElement));
+          const lead = "  ".repeat(Math.min(4, depth + Number(li.dataset.indent ?? 0)));
+          const todo = todos || li.classList.contains("md-todo");
+          // an empty to-do is still a to-do (the box is there to be filled in)
+          if (todo) out.push(`${lead}- [${li.dataset.checked === "true" ? "x" : " "}] ${text}`.trimEnd());
+          else if (text) out.push(`${lead}${tag === "OL" ? `${++i}.` : "-"} ${text}`);
+          li.querySelectorAll(":scope > ul, :scope > ol").forEach((x) => items(x as HTMLElement, depth + 1));
         }
       };
       const lines = out.length;
-      items(el);
+      items(el, 0);
       // a list is one block: its items on consecutive lines
       const made = out.splice(lines);
       if (made.length) out.push(made.join("\n"));
@@ -107,7 +152,7 @@ export function htmlToMarkdown(root: HTMLElement): string {
       const lines = linesOf(el);
       if (lines.length) out.push(lines.map((l) => `> ${l}`).join("\n"));
     } else if (tag === "PRE") {
-      out.push("```\n" + (el.textContent ?? "").replace(/\n+$/, "") + "\n```");
+      out.push("```" + (el.dataset.lang ?? "") + "\n" + (el.textContent ?? "").replace(/\n+$/, "") + "\n```");
     } else if (tag === "HR") {
       out.push("---");
     } else if (tag === "TABLE") {
@@ -181,7 +226,7 @@ export function mapCaret(at: number, before: string, after: string): number {
 }
 
 /** the note's markdown as the editing surface holds it: no line breaks between blocks, so its text is only its words */
-const surfaceHtml = (md: string) => renderMarkdown(md).replace(/>\n</g, "><");
+const surfaceHtml = (md: string) => renderNote(md).replace(/>\n</g, "><");
 
 // ---------- the toolbar ----------
 
@@ -229,10 +274,20 @@ const STYLES: Array<{ id: Style; label: string }> = [
   { id: "h3", label: "Subheading" },
 ];
 
-/** the toolbar alone, for the text box and the design page */
-export function RichToolbar({ marks, onCommand, onStyle, onLink }: { marks: Marks; onCommand?: (cmd: string, value?: string) => void; onStyle?: (s: Style) => void; onLink?: (url: string) => void }) {
+/** what each text size is called */
+export const SIZE_NAMES: Record<NoteSize, string> = { s: "Small", m: "Normal", l: "Large", xl: "Extra large", xxl: "Huge" };
+
+/**
+ * The toolbar alone, for the note, a character's words and the design page.
+ * With `size` it carries the text size: the whole note's, a step smaller or
+ * larger (markdown has no sizes of its own, so it is the card's, not a word's).
+ */
+export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, linkAsk = 0 }: { marks: Marks; size?: NoteSize; onCommand?: (cmd: string, value?: string) => void; onStyle?: (s: Style) => void; onLink?: (url: string) => void; onSize?: (s: NoteSize) => void; /** bumped to open the link field (the right-click menu's Link…) */ linkAsk?: number }) {
   const [linking, setLinking] = useState(false);
   const [url, setUrl] = useState("https://");
+  useEffect(() => {
+    if (linkAsk) setLinking(true);
+  }, [linkAsk]);
   const btn = (cmd: string, glyph: React.ReactNode, tip: string, on: boolean, kbd?: string, cls = "") => (
     <button
       type="button"
@@ -248,8 +303,83 @@ export function RichToolbar({ marks, onCommand, onStyle, onLink }: { marks: Mark
       {glyph}
     </button>
   );
+  const step = NOTE_SIZES.indexOf(size ?? "m");
+  const sizeBtn = (by: -1 | 1) => {
+    const to = NOTE_SIZES[step + by] as NoteSize | undefined;
+    const tip = by < 0 ? "Smaller text" : "Larger text";
+    return (
+      <button
+        type="button"
+        className={`rich-btn rich-size ${by < 0 ? "is-down" : "is-up"}`}
+        disabled={!to}
+        aria-label={tip}
+        data-tip={to ? `${tip}: ${SIZE_NAMES[to].toLowerCase()}` : `${tip}: this is the ${by < 0 ? "smallest" : "largest"}`}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => to && onSize?.(to)}
+      >
+        <span aria-hidden>A</span>
+      </button>
+    );
+  };
+  const items: Array<{ key: string; sep?: true; node: React.ReactNode }> = [
+    {
+      key: "style",
+      node: (
+        <select
+          className="rich-style"
+          value={marks.style}
+          aria-label="Text style"
+          data-tip="Text style"
+          onChange={(e) => onStyle?.(e.target.value as Style)}
+        >
+          {STYLES.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      ),
+    },
+    ...(size
+      ? [
+          {
+            key: "size",
+            node: (
+              <span className="rich-sizes" role="group" aria-label={`Text size: ${SIZE_NAMES[size].toLowerCase()}`} data-size={size}>
+                {sizeBtn(-1)}
+                {sizeBtn(1)}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    { key: "sep1", sep: true, node: <span className="rich-sep" /> },
+    { key: "bold", node: btn("bold", <b>B</b>, "Bold", marks.bold, "mod+B") },
+    { key: "italic", node: btn("italic", <i>I</i>, "Italic", marks.italic, "mod+I") },
+    { key: "underline", node: btn("underline", <u>U</u>, "Underline", marks.underline, "mod+U") },
+    { key: "strike", node: btn("strikeThrough", <s>S</s>, "Strikethrough", marks.strike) },
+    { key: "sep2", sep: true, node: <span className="rich-sep" /> },
+    { key: "ul", node: btn("insertUnorderedList", <ListGlyph />, "Bulleted list", marks.ul) },
+    { key: "ol", node: btn("insertOrderedList", <ListGlyph numbered />, "Numbered list", marks.ol) },
+    { key: "quote", node: btn("quote", <QuoteGlyph />, "Quote", marks.quote) },
+    { key: "sep3", sep: true, node: <span className="rich-sep" /> },
+    {
+      key: "link",
+      node: (
+        <button type="button" className="rich-btn" aria-label="Link" data-tip="Link the selected words" onMouseDown={(e) => e.preventDefault()} onClick={() => setLinking(true)}>
+          <LinkGlyph />
+        </button>
+      ),
+    },
+    { key: "clear", node: btn("removeFormat", <ClearGlyph />, "Clear formatting", false) },
+  ];
+  const { barRef, fit, more, setMore, moreUp } = useToolbarFit(items.map((i) => i.key), linking);
+  // one line: what doesn't fit goes under "More", last first; a line never ends on a divider
+  let shown = items.slice(0, fit);
+  while (shown.length && shown[shown.length - 1].sep) shown = shown.slice(0, -1);
+  const rest = items.slice(fit).filter((i) => !i.sep);
   return (
-    <div className="rich-bar" role="toolbar" aria-label="Text formatting" onPointerDown={(e) => e.stopPropagation()}>
+    <div ref={barRef} className="rich-bar" role="toolbar" aria-label="Text formatting" onPointerDown={(e) => e.stopPropagation()}>
       {linking ? (
         <form
           className="rich-link"
@@ -280,37 +410,129 @@ export function RichToolbar({ marks, onCommand, onStyle, onLink }: { marks: Mark
         </form>
       ) : (
         <>
-          <select
-            className="rich-style"
-            value={marks.style}
-            aria-label="Text style"
-            data-tip="Text style"
-            onChange={(e) => onStyle?.(e.target.value as Style)}
-          >
-            {STYLES.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-          <span className="rich-sep" />
-          {btn("bold", <b>B</b>, "Bold", marks.bold, "mod+B")}
-          {btn("italic", <i>I</i>, "Italic", marks.italic, "mod+I")}
-          {btn("underline", <u>U</u>, "Underline", marks.underline, "mod+U")}
-          {btn("strikeThrough", <s>S</s>, "Strikethrough", marks.strike)}
-          <span className="rich-sep" />
-          {btn("insertUnorderedList", <ListGlyph />, "Bulleted list", marks.ul)}
-          {btn("insertOrderedList", <ListGlyph numbered />, "Numbered list", marks.ol)}
-          {btn("quote", <QuoteGlyph />, "Quote", marks.quote)}
-          <span className="rich-sep" />
-          <button type="button" className="rich-btn" aria-label="Link" data-tip="Link the selected words" onMouseDown={(e) => e.preventDefault()} onClick={() => setLinking(true)}>
-            <LinkGlyph />
-          </button>
-          {btn("removeFormat", <ClearGlyph />, "Clear formatting", false)}
+          {shown.map((i) => (
+            <Fragment key={i.key}>{i.node}</Fragment>
+          ))}
+          {rest.length > 0 && (
+            <>
+              <button
+                type="button"
+                className={"rich-btn rich-more" + (more ? " is-on" : "")}
+                data-rich-more
+                aria-label="More formatting"
+                aria-haspopup="true"
+                aria-expanded={more}
+                data-tip="More formatting"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setMore((m) => !m)}
+              >
+                <MoreGlyph />
+              </button>
+              {more && (
+                <div className={"rich-more-menu" + (moreUp ? " is-up" : "")} role="group" aria-label="More formatting">
+                  {rest.map((i) => (
+                    <Fragment key={i.key}>{i.node}</Fragment>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </>
       )}
     </div>
   );
+}
+
+/**
+ * Keeps the toolbar to one line (2026-11-26, Josh: "the format bar itself should collapse into a drop down of
+ * more options, it should try to keep within one line"). Each item's width is measured as it's drawn (offsetWidth:
+ * the grid's zoom doesn't change it), and the line holds as many as fit its holder; the rest wait under "More".
+ */
+function useToolbarFit(keys: string[], paused: boolean) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const widths = useRef(new Map<string, number>());
+  const [fit, setFit] = useState(keys.length);
+  const [more, setMore] = useState(false);
+  const [moreUp, setMoreUp] = useState(false);
+  const sig = keys.join(",");
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+
+  const measure = useCallback(() => {
+    const bar = barRef.current;
+    const holder = bar?.parentElement;
+    if (!bar || !holder || paused) return;
+    const ks = sig.split(",");
+    // what's on the line now, in order (the More button, its menu, last)
+    const kids = Array.from(bar.children) as HTMLElement[];
+    // the line is always the first items, in order
+    // an item's room on the line is its box and its margins (a separator's 3 + 3, the size picker's 3): without
+    // them a narrow note's line ran a few px past the card's edge (2026-11-27, e2e/card-chrome.spec)
+    const span = (el: HTMLElement) => {
+      const cs = getComputedStyle(el);
+      return el.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
+    };
+    kids.forEach((el, i) => {
+      if (i < ks.length && !el.matches("[data-rich-more], .rich-more-menu")) widths.current.set(ks[i], span(el));
+    });
+    const bs = getComputedStyle(bar);
+    const hs = getComputedStyle(holder);
+    const gap = parseFloat(bs.columnGap) || 0;
+    const chrome = parseFloat(bs.paddingLeft) + parseFloat(bs.paddingRight) + parseFloat(bs.borderLeftWidth) + parseFloat(bs.borderRightWidth);
+    const room = holder.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight) - chrome;
+    const w = (key: string) => widths.current.get(key) ?? (key.startsWith("sep") ? 7 : 32);
+    const all = ks.reduce((s, key) => s + w(key), 0) + gap * (ks.length - 1);
+    let n = ks.length;
+    if (all > room) {
+      const moreEl = bar.querySelector<HTMLElement>("[data-rich-more]");
+      const moreW = (moreEl ? span(moreEl) : 32) + gap;
+      let used = 0;
+      n = 0;
+      while (n < ks.length) {
+        const next = used + (n ? gap : 0) + w(ks[n]);
+        if (next > room - moreW) break;
+        used = next;
+        n++;
+      }
+      n = Math.max(1, n);
+    }
+    if (n !== fitRef.current) setFit(n);
+  }, [sig, paused]);
+
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const holder = barRef.current?.parentElement;
+    if (!holder || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(holder);
+    return () => ro.disconnect();
+  }, [measure]);
+
+  // everything fits again: nothing to show under More
+  useEffect(() => {
+    if (fit >= keys.length) setMore(false);
+  }, [fit, keys.length]);
+
+  // the menu opens down, unless the bar is near the window's foot (a note full screen); a press elsewhere, or Esc, closes it
+  useLayoutEffect(() => {
+    if (!more) return;
+    const r = barRef.current?.getBoundingClientRect();
+    setMoreUp(!!r && window.innerHeight - r.bottom < 120);
+    const away = (e: PointerEvent) => {
+      if (!barRef.current?.contains(e.target as Node)) setMore(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMore(false);
+    };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", key, true);
+    };
+  }, [more]);
+
+  return { barRef, fit, more, setMore, moreUp };
 }
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -336,6 +558,14 @@ function LinkGlyph() {
     </svg>
   );
 }
+function MoreGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden {...stroke}>
+      <path d="M2.6 5.6h.01M7 5.6h.01M11.4 5.6h.01" strokeWidth="2.2" />
+      <path d="M5 9.6l2 1.6 2-1.6" />
+    </svg>
+  );
+}
 function ClearGlyph() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden {...stroke}>
@@ -344,15 +574,51 @@ function ClearGlyph() {
   );
 }
 
-// ---------- the text box ----------
+// ---------- the note's formatted text ----------
 
-export function RichNote({ note }: { note: NoteMeta }) {
+export function RichNote({ note, words, page }: { note: NoteMeta; /** a card showing a note page (docs/notes.md): its words are the page's, written to the page's board */ words?: { text: string; write(md: string): void; readOnly: boolean }; /** this is a note page's body (a page block made in it goes inside it) */ page?: string | null }) {
+  const text = words ? words.text : note.text;
   const el = useRef<HTMLDivElement>(null);
+  const wordsRef = useRef(words);
+  wordsRef.current = words;
+  /** the surface, once drawn, for the blocks beside it (notes/BlockUi.tsx) */
+  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   /** the markdown the surface shows: what we last wrote, or last drew */
   const shown = useRef<string | null>(null);
+  /**
+   * What the surface reads back as, as it was drawn (taken when the caret arrives), and whether anything has
+   * been written since. Markdown written by hand rarely reads back letter for letter (`*x*` comes back `_x_`,
+   * a nested list flat), so until the words themselves change, nothing is written.
+   */
+  const drawn = useRef<string | null>(null);
+  const wrote = useRef(false);
   const [focused, setFocused] = useState(false);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
-  const canWrite = getUi().role !== "viewer";
+  const [linkAsk, setLinkAsk] = useState(0);
+  const canWrite = getUi().role !== "viewer" && !words?.readOnly;
+  /** the card the toolbar is drawn into, under its foot (outside the body, which clips); none: in place, as before */
+  const [card, setCard] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setCard(el.current?.closest<HTMLElement>(".frame-card") ?? null), []);
+  /**
+   * A note Foundation keeps for a Slack channel (the Slack board: its section follows the channel) is read far more
+   * than written (2026-12-01, Josh: "Slack card should not show formatting until you roll over it"): its toolbar
+   * waits for the pointer on the card, even with the caret in it, and goes when the pointer leaves.
+   */
+  const slack = useSlackSection(note.sectionId);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!slack || !card) return;
+    const on = () => setOver(true);
+    const off = () => setOver(false);
+    card.addEventListener("pointerenter", on);
+    card.addEventListener("pointerleave", off);
+    setOver(card.matches(":hover"));
+    return () => {
+      card.removeEventListener("pointerenter", on);
+      card.removeEventListener("pointerleave", off);
+    };
+  }, [slack, card]);
+  const barShown = focused && canWrite && (!slack || over);
   /** where the caret was in the text, for a toolbar control that takes the focus (the style picker, the link field) */
   const range = useRef<Range | null>(null);
   const restore = () => {
@@ -369,18 +635,20 @@ export function RichNote({ note }: { note: NoteMeta }) {
   // draw the note's text, unless it's what the surface already holds (our own typing coming back)
   useLayoutEffect(() => {
     const host = el.current;
-    if (!host || shown.current === note.text) return;
+    if (!host || shown.current === text) return;
     const at = document.activeElement === host ? caretOffset(host) : null;
     const before = host.textContent ?? "";
-    host.innerHTML = surfaceHtml(note.text);
-    shown.current = note.text;
+    host.innerHTML = surfaceHtml(text);
+    shown.current = text;
+    wrote.current = false;
+    drawn.current = at !== null ? htmlToMarkdown(host) : null;
     // someone else wrote while the caret was here: it stays with the words it was among
     if (at !== null) placeCaret(host, mapCaret(at, before, host.textContent ?? ""));
-  }, [note.text]);
+  }, [text]);
 
-  // a text box you just made is ready to type in (it arrives on everyone else's board without taking their caret)
+  // a note you just made is ready to type in (it arrives on everyone else's board without taking their caret)
   useEffect(() => {
-    if (takeFreshTextBox(note.id) && canWrite) el.current?.focus({ preventScroll: true });
+    if (takeFreshNote(note.id) && canWrite) el.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -389,8 +657,12 @@ export function RichNote({ note }: { note: NoteMeta }) {
     if (!host) return;
     const md = htmlToMarkdown(host);
     if (md === shown.current) return;
+    // still what was drawn: the caret came and went, or a mark was put on and taken off again
+    if (!wrote.current && md === drawn.current) return;
+    wrote.current = true;
     shown.current = md;
-    updateNoteText(note.id, md);
+    if (wordsRef.current) wordsRef.current.write(md);
+    else updateNoteText(note.id, md);
   }, [note.id]);
 
   useEffect(() => {
@@ -419,11 +691,82 @@ export function RichNote({ note }: { note: NoteMeta }) {
     [commit],
   );
 
+  /**
+   * Right-click in the words (2026-11-26, Josh: "you should be able to right click format selections, in addition
+   * to other things to the note"): the selection's formatting first, then the clipboard, the text's size, and the
+   * note's own card menu (frame it, full screen, float, copy a link, remove). A reader gets the card's menu only.
+   */
+  const onContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const sel = window.getSelection();
+    // the selection in these words, or none (never one left over from before)
+    range.current = sel?.rangeCount && el.current?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+    const card = cardMenuItems(note.id, { x: e.clientX, y: e.clientY }) ?? [];
+    if (!canWrite) return openContextMenu(e.clientX, e.clientY, card);
+    const m = readMarks();
+    const picked = !!range.current && !range.current.collapsed;
+    const tick = (on: boolean) => (on ? "✓" : "");
+    const mod = (k: string) => `  ${keys(`mod+${k}`)}`;
+    const fmt = (label: string, cmd: string, on: boolean, kbd = ""): MenuItem => ({ icon: tick(on), label: label + kbd, action: () => command(cmd) });
+    const step = NOTE_SIZES.indexOf(note.size ?? "m");
+    const smaller = NOTE_SIZES[step - 1] as NoteSize | undefined;
+    const larger = NOTE_SIZES[step + 1] as NoteSize | undefined;
+    const items: MenuItem[] = [
+      { heading: picked ? "Format the selection" : "Format" },
+      fmt("Bold", "bold", m.bold, mod("B")),
+      fmt("Italic", "italic", m.italic, mod("I")),
+      fmt("Underline", "underline", m.underline, mod("U")),
+      fmt("Strikethrough", "strikeThrough", m.strike),
+      { divider: true },
+      ...STYLES.map((st): MenuItem => ({ icon: tick(m.style === st.id), label: st.label, action: () => command("formatBlock", st.id) })),
+      fmt("Bulleted list", "insertUnorderedList", m.ul),
+      fmt("Numbered list", "insertOrderedList", m.ol),
+      fmt("Quote", "quote", m.quote),
+      { divider: true },
+      {
+        icon: "⌁",
+        label: "Link…",
+        disabled: !picked,
+        action: () => {
+          restore();
+          setFocused(true);
+          setLinkAsk((n) => n + 1);
+        },
+      },
+      { icon: "⌫", label: "Clear formatting", disabled: !picked, action: () => command("removeFormat") },
+      { divider: true },
+      { label: `Cut${mod("X")}`, disabled: !picked, action: () => (restore(), document.execCommand("cut"), commit()) },
+      { label: `Copy${mod("C")}`, disabled: !picked, action: () => (restore(), document.execCommand("copy")) },
+      {
+        label: `Paste${mod("V")}`,
+        action: () =>
+          void navigator.clipboard.readText().then(
+            (t) => {
+              restore();
+              document.execCommand("insertText", false, t);
+              commit();
+            },
+            () => toastPaste(),
+          ),
+      },
+      { divider: true },
+      { icon: "A", label: "Smaller text", disabled: !smaller, action: () => smaller && setNoteSize(note.id, smaller) },
+      { icon: "A", label: "Larger text", disabled: !larger, action: () => larger && setNoteSize(note.id, larger) },
+    ];
+    // the note itself: its card's menu, under its name
+    openContextMenu(e.clientX, e.clientY, card.length ? [...items, { divider: true }, ...card] : items);
+  };
+
   return (
     <>
       <div
-        ref={el}
+        ref={(n) => {
+          el.current = n;
+          if (n !== surface) setSurface(n);
+        }}
         className={`note-rendered rich-text${focused ? " is-writing" : ""}`}
+        onContextMenu={onContextMenu}
         contentEditable={canWrite}
         suppressContentEditableWarning
         role="textbox"
@@ -434,6 +777,7 @@ export function RichNote({ note }: { note: NoteMeta }) {
         spellCheck
         onFocus={() => {
           setFocused(true);
+          if (!wrote.current && el.current) drawn.current = htmlToMarkdown(el.current);
           try {
             document.execCommand("defaultParagraphSeparator", false, "p");
           } catch { /* an old engine: it makes <div>s, which read the same */ }
@@ -465,29 +809,52 @@ export function RichNote({ note }: { note: NoteMeta }) {
           }
         }}
       />
-      {focused && canWrite && (
-        <div
-          className="rich-bar-slot"
-          onBlur={(e) => {
-            // leaving the toolbar for anywhere but the text puts it away
-            const to = e.relatedTarget as HTMLElement | null;
-            if (to && (to === el.current || to.closest(".rich-bar"))) return;
-            if (!to && e.currentTarget.contains(document.activeElement)) return;
-            setFocused(false);
-          }}
-        >
-          <RichToolbar
-            marks={marks}
-            onCommand={command}
-            onStyle={(s) => command("formatBlock", s)}
-            onLink={(url) => {
-              restore();
-              document.execCommand("createLink", false, url);
-              commit();
-            }}
-          />
-        </div>
+      <NoteBlocks surface={surface} canWrite={canWrite} commit={commit} page={page} />
+      {portalTo(
+        card,
+        <AnimatePresence>
+          {barShown && (
+            <motion.div
+              key="bar"
+              className={`rich-bar-slot${card ? " is-under" : ""}`}
+              // the box grows down to hold it: it unfolds from the card's foot, and folds back the same way (DESIGN §6:
+              // --dur-pane in, --dur-quick out, ease-out-soft). Full screen it floats inside instead (App.css).
+              initial={card ? { opacity: 0, clipPath: "inset(0px -6px 100% -6px)" } : { opacity: 0, y: 6 }}
+              // once unfolded, the clip opens below so the More menu can hang under the bar
+              animate={card ? { opacity: 1, clipPath: "inset(0px -6px -6px -6px)", transitionEnd: { clipPath: "inset(0px -6px -400px -6px)" }, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } } : { opacity: 1, y: 0, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } }}
+              exit={card ? { opacity: 0, clipPath: "inset(0px -6px 100% -6px)", transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] } } : { opacity: 0, y: 6, transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] } }}
+              onBlur={(e) => {
+                // leaving the toolbar for anywhere but the text puts it away
+                const to = e.relatedTarget as HTMLElement | null;
+                if (to && (to === el.current || to.closest(".rich-bar"))) return;
+                if (!to && e.currentTarget.contains(document.activeElement)) return;
+                setFocused(false);
+              }}
+            >
+              <RichToolbar
+                marks={marks}
+                size={note.size ?? "m"}
+                onSize={(s) => setNoteSize(note.id, s)}
+                linkAsk={linkAsk}
+                onCommand={command}
+                onStyle={(s) => command("formatBlock", s)}
+                onLink={(url) => {
+                  restore();
+                  document.execCommand("createLink", false, url);
+                  commit();
+                }}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>,
       )}
     </>
   );
 }
+
+/** the browser keeps the clipboard from a page that wasn't given it: the keys still paste */
+function toastPaste() {
+  toast(`The browser keeps the clipboard from menus here: press ${IS_MAC ? "⌘" : "Ctrl+"}V to paste.`, "warn");
+}
+
+const portalTo = (to: HTMLElement | null, node: React.ReactNode) => (to ? createPortal(node, to) : node);

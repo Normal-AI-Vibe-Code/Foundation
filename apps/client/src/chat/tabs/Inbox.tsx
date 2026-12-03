@@ -20,6 +20,7 @@
  *    timer. `InboxView` draws it from data alone (the design page).
  */
 
+import { ErrorCard } from "../../components/ErrorCard";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ChatBridgeStatus, ChatParty, UserInfo } from "@foundation/protocol";
 import { api, authConfig, SERVER_NAME } from "../../lib/api";
@@ -56,7 +57,7 @@ export default function InboxTab({ user, rest }: { user: UserInfo; rest: string 
   return (
     <div className="inbox" data-chat-tab="inbox">
       <div className="inbox-page">
-        {err && <div className="inbox-err" role="alert">{err}</div>}
+        {err && <ErrorCard message={err} />}
         {!data && !err && <div className="inbox-quiet" role="status">Asking the server…</div>}
         {data && <InboxView data={data} user={user} version={version} reload={() => void load()} waitFor={waitFor} openGuide={rest === "slack-guide"} />}
       </div>
@@ -309,7 +310,7 @@ function MailCard({ b, user, admin, still, reload, waitFor, setUp }: { b: Bridge
       )}
       <Portals b={b} />
       <Details b={b} admin={admin} setUp={setUp} />
-      {note && <p className="inbox-err" role="alert">{note}</p>}
+      {note && <ErrorCard message={note} />}
     </Card>
   );
 }
@@ -395,7 +396,7 @@ function CompanyCard({ b, admin, demo, still, reload, setUp }: { b: BridgeView; 
           </div>
         )}
       </Details>
-      {note && <p className="inbox-err" role="alert">{note}</p>}
+      {note && <ErrorCard message={note} />}
     </Card>
   );
 }
@@ -542,7 +543,7 @@ function SlackCard({ view, user, still, reload, openGuide }: { view: SlackView; 
       }
     >
       {v.links.length > 0 && <LinkList view={v} admin={v.admin && !still} busy={la.busy} asking={la.asking} setAsking={la.setAsking} act={la.act} setView={setV} reload={reload} />}
-      {la.err && <p className="inbox-err" role="alert">{la.err}</p>}
+      {la.err && <ErrorCard message={la.err} />}
       <p className="inbox-rule">Direct messages are never bridged: Slack doesn't let an app post into them for people. Bring them in with the history instead.</p>
       {v.nudgeDismissed && !still && (
         <button type="button" className="inbox-link" onClick={() => void api("/api/chat/slack/nudge", { method: "POST", json: { dismissed: false } }).then(reload)}>

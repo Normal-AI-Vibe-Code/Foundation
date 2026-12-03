@@ -15,16 +15,19 @@ import { registerVmRoutes } from "./vmroutes.ts";
 import { shutdownLocalVms } from "./localvms.ts";
 import { one } from "./db.ts";
 import { HttpError, json, parseCookies, readJson, Router, sse, type Req } from "./http.ts";
-import { AGENT_TOKEN_DAYS, clearSession, createSession, devSignInRefusal, GOOGLE_STATE_COOKIE, googleCallback, googleSignIn, googleStart, isAllowed, requireUser, setSessionCookie, signIn, upsertUser, userFromRequest } from "./auth.ts";
-import { BUILT_IN_APPS, SPACE_KINDS, cleanTheme, isPageKind, boardEpoch, cleanFolder, cleanPageUrl, createBoardRow, editBoard, ensureBoardRow, getBoard, listBoards, presence, setBoardParent, updateBoardRow, type SpaceKind } from "./boards.ts";
+import { AGENT_TOKEN_DAYS, chatSessionFor, clearSession, createSession, devSignInRefusal, GOOGLE_STATE_COOKIE, googleCallback, googleSignIn, googleStart, hashToken, isAllowed, requireUser, setSessionCookie, signIn, upsertUser, userFromRequest } from "./auth.ts";
+import { BUILT_IN_APPS, SPACE_KINDS, cleanTheme, isPageKind, boardEpoch, cleanFolder, cleanPageUrl, createBoardRow, editBoard, ensureBoardRow, getBoard, isBoardOpen, listBoards, presence, setBoardParent, updateBoardRow, type SpaceKind } from "./boards.ts";
+import { gridNotesFor, makeNotePage, renameNoteBody } from "./notes.ts";
+import { backfillNoteIndex } from "./noteindex.ts";
 import { archiveFile, listFiles, reindexFilesIfNeeded, requireFileVisible, serveFile, uploadFile } from "./files.ts";
 import { integrationStatus, searchAll } from "./search.ts";
 import { listApps, probeApp, saveApp } from "./apps.ts";
 import { checkRepo, repoCommits, repoInfo, repoReadme } from "./github.ts";
-import { companySnapshot, connectorEvents, readConnector, watchFactoryForm } from "./connectors.ts";
+import { companySnapshot, connectorEvents, followTwinNow, readConnector, watchFactoryForm, watchFactoryTwin } from "./connectors.ts";
+import { forgetTwin, startFactoryForm, TWIN_CONNECTOR } from "./factorytwin.ts";
 import { createAsk, listAsks, resolveAsk, startHermes } from "./hermes.ts";
 import { getJob, jobShown, listJobs, startJob } from "./jobs.ts";
-import { claudeAccount, followRun, listSessions, pickRuntime, runtimes, sessionTurns, settleOrphanRuns, startRun, stopAllRuns, stopEveryRun, stopRun } from "./agent.ts";
+import { claudeAccount, followRun, listSessions, pickRuntime, runtimes, seatRuns, sessionTurns, settleOrphanRuns, startRun, stopAllRuns, stopEveryRun, stopRun } from "./agent.ts";
 import { apiState, claudeModels, clearApiKey, federationState, setApiKey, setDefaultModel, setFederation } from "./agentkinds.ts";
 import { t3Thread, t3Threads } from "./t3.ts";
 import { hostTerminals, requestHostTerminal } from "./hostterm.ts";
@@ -33,10 +36,12 @@ import { pageIdsOk, readPagePicture } from "./pagepictures.ts";
 import { changelog } from "./changelog.ts";
 import { addT3Agent, enableT3Agent, localModels, removeT3Agent, startT3, stopT3, T3_PRESETS, t3Host, t3HostRunning, t3OpenLink, type AddAgentInput } from "./t3host.ts";
 import { askT3, stopT3Thread, t3Bindings } from "./t3threads.ts";
+import { trailLanes } from "./worktrail.ts";
 import { pollHandoffs } from "./vision.ts";
 import { boardPeople, boardRole, canWrite, requireWriter, setBoardRole } from "./roles.ts";
 import { handleUpgrade, issueTicket } from "./sockets.ts";
 import { SERVER_VERSION, minClient, requireCurrentClient } from "./clientversion.ts";
+import { addCouncilLine, councilLines, type CouncilLineInput } from "./council.ts";
 import { httpToolCtx, runTool, TOOLS } from "./tools.ts";
 import { handleMcp } from "./mcp.ts";
 import { seedCompanyBoard } from "./seed.ts";
@@ -44,7 +49,8 @@ import { huddleArchive, huddleForInvite, huddleRoutes, transcriptText, type NewH
 import { boardLink, channelHistory, channelInfo, inviteText, listChannels, postMessage, shareText, SlackError, slackStatus } from "./slack.ts";
 import { appendSection, boardMaps, huddleStateOf } from "@foundation/protocol";
 import { migrateAllBoards } from "./migrate.ts";
-import { saveCompanyGoal, saveGoal, setProfile, todayFor, type CompanyGoalInput, type GoalInput } from "./today.ts";
+import { companyApps, saveCompanyGoal, saveGoal, setProfile, todayFor, type CompanyGoalInput, type GoalInput } from "./today.ts";
+import { hyperformState, link as hyperformLink, readHyperForm, unlinkHyperForm } from "./hyperform.ts";
 import * as flowform from "./flowform.ts";
 import { approvePlace, bringFromPlace, listPlace, listPlaces, removePlace } from "./places.ts";
 import { beginLink, finishLink, flowformCall, flowformTools, landingPage, linkStatus, unlink } from "./flowformlink.ts";
@@ -57,6 +63,7 @@ import { isSystemGridKey, openSystemGrid } from "./systemgrids.ts";
 import { connectLocal, localStatus, resumeLocal, stopLocal } from "./localdev.ts";
 import { availableAgents, findSeat, postAgent, seatKind, seatModel, unpostAgent } from "./posted.ts";
 import { startGridLog } from "./gridlog.ts";
+import { flushTimeline, startTimeline, timelineRoutes } from "./timeline.ts";
 import { answerAsk, startMachineAsks } from "./machineasks.ts";
 import { answerAppToolAsk } from "./apptools.ts";
 import { createPlanCard, movePlanCard, readPlan, syncPlan, type NewCard } from "./plan.ts";
@@ -74,18 +81,20 @@ import { addMachineStep, functionWiring, installExamples, readFunctions, runFunc
 import { addDesktop, setAgentsMay, stopDesktopInstall } from "./machinedesktop.ts";
 import { startMachineIo, tryOut } from "./machineio.ts";
 import { listPrefsOf, prefsOf, setPref } from "./prefs.ts";
-import { cookieOriginRefusal, hostRefusal, originAllowed, originAllowedFor } from "./origins.ts";
-import { attachNetwork, networkFront, networkRoutes, networkUpgradeRefusal, signInDoors } from "./network.ts";
+import { cookieOriginRefusal, desktopBearerAllowed, hostRefusal, originAllowed, originAllowedFor } from "./origins.ts";
+import { attachNetwork, isLocalRequest, networkFront, networkRoutes, networkUpgradeRefusal, signInDoors } from "./network.ts";
 import { serveClient } from "./clientfiles.ts";
 import { whereaboutsFor } from "./whereabouts.ts";
 import { gridOutline } from "./subgrids.ts";
 import { canSeeChatFile, chatRoutes } from "./chat.ts";
-import { audit, callScope, readAudit, verifyAudit } from "./audit.ts";
+import { actorScope, audit, callScope, readAudit, verifyAudit, type ScopeActor } from "./audit.ts";
 import { egressState, routeScope, serviceKind, setAllowance } from "./egress.ts";
 import { listServerUsers, requireLocalFeature, serverCapabilities, setServerUserRole, type ServerRole } from "./hosted.ts";
 
 // people's grid edits go in the activity log, from the first board loaded
 startGridLog();
+// every grid's history and timeline (timeline.ts), from the first board loaded
+startTimeline();
 startFlowformSync();
 startMachineAsks();
 startMachineIo();
@@ -164,7 +173,8 @@ r.get("/auth/google/callback", async (req, res) => {
     return flowform.page(res, e instanceof HttpError ? e.status : 500, "Sign-in didn't finish", e instanceof HttpError ? e.message : "Something went wrong finishing the sign-in. Try again.");
   }
   audit({ actor_kind: "person", actor_id: user.id, actor_name: user.name, door: "route", action: "sign_in.google", target: "browser session", decision: "allowed", result: "ok" });
-  setSessionCookie(res, createSession(user.id));
+  // the cookie, and with Google's proof from this very sign-in, ChatForm's server too (chatsession.ts)
+  signIn(res, user.id, false, hashToken(req.query.get("state") ?? ""));
   // `?arrive`: the sign-in page knows it is back from Google and goes straight through
   res.writeHead(302, { location: `${config.clientUrl.replace(/\/$/, "")}/?arrive`, "cache-control": "no-store" });
   res.end();
@@ -235,6 +245,37 @@ r.get("/auth/flowform/link/callback", async (req, res) => {
   res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "content-length": Buffer.byteLength(page), "cache-control": "no-store", "referrer-policy": "no-referrer" });
   res.end(page);
 });
+// a person's read-only link to HyperForm, and their projects on Today (hyperform.ts)
+r.get("/api/hyperform", (req) => hyperformState(requireUser(req).id));
+r.post("/api/hyperform/link", (req) => hyperformLink.beginLink(requirePerson(req, "Connecting HyperForm").id));
+r.post("/api/hyperform/unlink", async (req) => {
+  await unlinkHyperForm(requirePerson(req, "Disconnecting HyperForm").id);
+  return { ok: true };
+});
+// read now, as the person (never an agent's run: requirePerson), and answer with their Today's apps
+r.post("/api/hyperform/refresh", async (req) => {
+  const u = requirePerson(req, "Reading HyperForm");
+  if (!hyperformLink.linkStatus(u.id).connected) throw new HttpError(409, "HyperForm isn't connected for you yet. Connect it in Settings → Services.");
+  await readHyperForm(u.id).catch(() => null); // what went wrong is kept beside the last good read
+  return { apps: companyApps(u.id), hyperform: hyperformState(u.id) };
+});
+r.get("/auth/hyperform/link/callback", async (req, res) => {
+  // HyperForm sends the person's browser here. No session is needed: the state names who started it, once
+  let ok = true;
+  let message = "Your HyperForm projects will show on Today. You can close this window.";
+  try {
+    const refused = req.query.get("error");
+    if (refused) throw new HttpError(400, refused === "access_denied" ? "You didn't approve it on HyperForm, so nothing was connected." : `HyperForm said: ${req.query.get("error_description") ?? refused}`);
+    await hyperformLink.finishLink(req.query.get("code") ?? "", req.query.get("state") ?? "");
+  } catch (e) {
+    ok = false;
+    message = e instanceof HttpError ? e.message : "Something went wrong finishing the connection. Try again from Foundation.";
+    if (!(e instanceof HttpError)) console.error("hyperform link:", (e as Error).message);
+  }
+  const page = hyperformLink.landingPage(ok, message);
+  res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "content-length": Buffer.byteLength(page), "cache-control": "no-store", "referrer-policy": "no-referrer" });
+  res.end(page);
+});
 // Flowform rooms brought in live through the link, and kept up to date (flowform-live.ts)
 r.get("/api/flowform/rooms", async (req) => {
   const u = requireUser(req);
@@ -254,6 +295,14 @@ r.post("/api/flowform/tools/:name", async (req) => flowformCall(requireUser(req)
 r.post("/auth/logout", (req, res) => {
   clearSession(req, res);
   return { ok: true };
+});
+// one sign-in: the ChatForm session this person's Google sign-in here earned, collected once by their own
+// signed-in app (never an agent's bearer), in the body and nowhere else (chatsession.ts). `server` is the chat
+// server the app is on, to compare with this server's own setting: it is never an address anything is sent to
+r.post("/api/chat-session", async (req, res) => {
+  const { server } = await readJson<{ server?: unknown }>(req);
+  res.setHeader("cache-control", "no-store");
+  return chatSessionFor(req, typeof server === "string" ? server : undefined);
 });
 /** a one-time, 30-second ticket for one socket, for a client that can't send its session on a WebSocket (sockets.ts) */
 r.post("/api/ws-ticket", async (req) => {
@@ -276,6 +325,13 @@ r.get("/api/boards", (req) => {
   const u = requireUser(req);
   const hidden = hiddenBoards(u);
   return { boards: listBoards().filter((b) => !hidden.has(b.id)).map((b) => ({ ...b, role: boardRole(u.id, b.id) })) };
+});
+/**
+ * Every grid's notes, for the side menu's Notes (noteindex.ts; docs/notes.md): grid by grid, only the grids this
+ * person can see. A card showing a note page they can't see (or one archived) is left out. Reads nothing else.
+ */
+r.get("/api/notes", (req) => {
+  return { grids: gridNotesFor(requireUser(req)) };
 });
 r.get("/api/boards/:id/epoch", (req) => {
   requireBoard(requireUser(req), req.params.id);
@@ -324,6 +380,17 @@ r.post("/api/boards", async (req) => {
   const url = kind === "page" || (kind === "app" && !app) ? cleanPageUrl(body.url) : null;
   if (kind === "page" && !url) throw new HttpError(400, "A web page needs an address (http or https)");
   if (kind === "app" && !app && !url) throw new HttpError(400, "An app needs an address (http or https), or to be one Foundation knows");
+  // a note page (docs/notes.md): its row, its body, and inside the note page `parent` (which this person must be able to write)
+  if (kind === "note") {
+    const u = requireUser(req);
+    const parent = body.parent ? String(body.parent) : null;
+    if (parent) {
+      requireBoard(u, parent);
+      requireWriter(u, parent);
+    }
+    const made = makeNotePage({ title: body.name, parent, link: (body as { link?: unknown }).link !== false, origin: "system" });
+    return { id: made.id };
+  }
   if (kind === "app") {
     // an app has one tab: opening it again goes to the one there is
     const there = listBoards().find((b) => b.kind === "app" && (app ? b.app === app : !b.app && b.url === url));
@@ -380,6 +447,7 @@ r.post("/api/boards/:id", async (req) => {
     patch.url = url;
   }
   updateBoardRow(id, patch);
+  if (patch.name) renameNoteBody(id, patch.name);
   // a grid of grids: put it inside another (which must be one this person can write too), or back at the top
   if (body.parent !== undefined) {
     const parent = body.parent === null || body.parent === "" ? null : String(body.parent);
@@ -393,6 +461,26 @@ r.post("/api/boards/:id", async (req) => {
   return { board: listBoards().find((b) => b.id === id) };
 });
 /** what a grid holds, for the card that stands for it on another grid: its tracks, its sections at their places, their cards as blocks */
+/**
+ * The council's conversation on a grid (council.ts): each line said to a council and each agent's answer, as
+ * this reader may have it. Anyone who can see the grid reads; only someone who may change it says something,
+ * and who said it is the session's to say.
+ */
+r.get("/api/boards/:id/council", (req) => {
+  const u = requireUser(req);
+  requireBoard(u, req.params.id);
+  const url = new URL(req.url ?? "/", "http://x");
+  const place = url.searchParams.get("place") ?? "board";
+  return { lines: councilLines(req.params.id, place, u, Number(url.searchParams.get("limit") ?? 60) || 60) };
+});
+r.post("/api/boards/:id/council", async (req) => {
+  const u = requireUser(req);
+  requireBoard(u, req.params.id);
+  requireWriter(u, req.params.id);
+  if (!listBoards().some((b) => b.id === req.params.id)) throw new HttpError(404, "No such grid");
+  const body = await readJson<CouncilLineInput>(req);
+  return { line: addCouncilLine(req.params.id, u, body) };
+});
 r.get("/api/boards/:id/outline", (req) => {
   const u = requireUser(req);
   requireBoard(u, req.params.id);
@@ -411,11 +499,27 @@ r.post("/api/boards/:id/sections/:section/extract", async (req) => {
   const out = await runTool(httpToolCtx(req.params.id, u, isPerson(req)), "extract_section", { section: req.params.section, ...(typeof body.request_id === "string" ? { request_id: body.request_id } : {}) });
   return { result: out, board: listBoards().find((b) => b.id === (out as { board: string }).board) };
 });
+/** the undo of the above: the grid goes back into its section and is archived (subgrids.ts `dissolveGrid`); a person's confirmed press */
+r.post("/api/boards/:id/sections/:section/dissolve", async (req) => {
+  const u = requireUser(req);
+  requireBoard(u, req.params.id);
+  if (!listBoards().some((b) => b.id === req.params.id)) throw new HttpError(404, "No such grid");
+  const body = await readJson<{ request_id?: string; confirm?: boolean }>(req);
+  if (body.confirm !== true) throw new HttpError(400, "Putting a grid back needs confirm: true");
+  const out = await runTool(httpToolCtx(req.params.id, u, isPerson(req)), "dissolve_grid", { section: req.params.section, confirm: true, ...(typeof body.request_id === "string" ? { request_id: body.request_id } : {}) });
+  return { result: out };
+});
 // who is on each grid this person can see, people and agents (whereabouts.ts; the chat socket's `where` keeps it current)
 r.get("/api/whereabouts", (req) => ({ boards: whereaboutsFor(requireUser(req)) }));
 r.get("/api/boards/:id/presence", (req) => {
   requireBoard(requireUser(req), req.params.id);
   return { people: presence(req.params.id) };
+});
+// a fed CAD card's Refresh (cadfeed.ts): the tool refresh_cad, by a person's press
+r.post("/api/boards/:id/cad/:panel/refresh", async (req) => {
+  const u = requireUser(req);
+  requireBoard(u, req.params.id);
+  return { feed: await runTool(httpToolCtx(req.params.id, u, isPerson(req)), "refresh_cad", { id: req.params.panel }) };
 });
 r.get("/api/boards/:id/tools", () => ({ tools: TOOLS.map((t) => ({ name: t.name, description: t.description, write: Boolean(t.write) })) }));
 r.post("/api/boards/:id/tools/:name", async (req) => {
@@ -571,6 +675,22 @@ r.get("/api/connectors/events", (req, res) => {
     connectorEvents.off("change", on);
   });
 });
+/**
+ * Start FactoryForm on this computer (factorytwin.ts): an admin's own press, at the server's computer (LOCAL_ONLY),
+ * never an agent's. It runs FactoryForm's launcher (`npm run serve -- --detach`) in its sibling checkout; the cards
+ * pick it up once it answers.
+ */
+r.post("/api/factoryform/start", async (req) => {
+  const u = requireUser(req);
+  const out = await startFactoryForm(u, isPerson(req), { local: isLocalRequest(req) });
+  forgetTwin();
+  followTwinNow();
+  for (const id of ["factoryform", TWIN_CONNECTOR]) {
+    await readConnector(id, true).catch(() => null);
+    connectorEvents.emit("change", id);
+  }
+  return out;
+});
 r.get("/api/connectors/:id", async (req) => {
   requireUser(req);
   return readConnector(req.params.id, req.query.get("fresh") === "1");
@@ -609,6 +729,7 @@ function huddleOn(boardId: string, id: string) {
 // a grid's huddle and a channel's (ChatForm H1): start, lines, recordings, take to a grid, agents, live list, archive
 huddleRoutes(r);
 (await import("./replay.ts")).replayRoutes(r); // replay: a recorded session's timeline and takes (the grid as it was); attaching from Vision and approved places in chat
+timelineRoutes(r); // a grid's timeline and its history (timeline.ts): reads only, for anyone who can see the grid
 
 // ---------- Slack channels (bot token; posts go out under the person's name) ----------
 
@@ -1134,6 +1255,11 @@ r.get("/api/agent/sessions/:id", (req) => {
   const user = requireUser(req);
   return { turns: sessionTurns(req.params.id, user.id) };
 });
+// a council seat's last runs that this person asked for, with their transcripts (the agent's pane shows the trace)
+r.get("/api/agent/seat-runs", (req) => {
+  const user = requireUser(req);
+  return { runs: seatRuns(req.query.get("board") || "company", user.id, req.query.get("name") ?? "", Number(req.query.get("limit")) || 3) };
+});
 
 // ---------- Today: the person's own page ----------
 
@@ -1241,6 +1367,14 @@ r.post("/api/t3host/threads/:id/stop", (req) => {
   if (u.role === "viewer") throw new HttpError(403, "Viewers can't stop agents.");
   return stopT3Thread(u, req.params.id);
 });
+// the agents' work trail (worktrail.ts): who is at work on a grid, where, on what. Reads only, for anyone who can see the grid;
+// a step's arguments, answers and reasoning reach only the person who asked
+r.get("/api/boards/:id/trail", (req) => {
+  const u = requireUser(req);
+  const id = req.params.id;
+  if (!one("select 1 from boards where id = ?", id) || !canSeeBoard(u, id)) throw new HttpError(404, "no such board");
+  return { at: Date.now(), lanes: trailLanes(id, u) };
+});
 r.get("/api/t3host/bindings", (req) => {
   requireUser(req);
   return t3Bindings(req.query.get("board") ?? "");
@@ -1285,9 +1419,15 @@ r.get("/api/t3host/presets", (req) => {
 // in-process (agent.ts startRun), not through this route. Still in READ_POSTS: a viewer who is a person may ask
 r.post("/api/agent", async (req, res) => {
   const user = requirePerson(req, "Asking the agent");
-  const body = await readJson<{ board?: string; prompt?: string; session?: string; persona?: string; as?: string; seat?: string }>(req);
+  const body = await readJson<{ board?: string; prompt?: string; session?: string; persona?: string; as?: string; seat?: string; section?: string }>(req);
   if (!body.prompt?.trim()) throw new HttpError(400, "say something");
   requireBoard(user, body.board || "company");
+  // the section it was asked in (the timeline places the run there): one of this grid's, or none
+  let section: string | null = null;
+  if (body.section !== undefined && body.section !== null && body.section !== "") {
+    if (typeof body.section !== "string" || !boardMaps(getBoard(body.board || "company").doc).sections.has(body.section)) throw new HttpError(400, "No such section on this grid");
+    section = body.section;
+  }
   // which seat it's for (its id, or the name it goes by): how it runs is that seat's kind as this server knows it,
   // never a runtime the request names (a `runtime` in the body is not read). No seat: the server's own default
   const seat = findSeat(body.board || "company", { seat: body.seat, as: body.as });
@@ -1298,7 +1438,7 @@ r.post("/api/agent", async (req, res) => {
   const send = sse(res);
   const session = body.session && /^ses_[a-z0-9]{6,24}$/.test(body.session) ? body.session : undefined;
   // the run lives on the server: closing this stream detaches, it doesn't stop it
-  const r = startRun({ boardId: body.board || "company", user, prompt: body.prompt, kind, model: seat?.model, session, persona: body.persona === "shiba" ? "shiba" : undefined, as: body.as });
+  const r = startRun({ boardId: body.board || "company", user, prompt: body.prompt, kind, model: seat?.model, session, persona: body.persona === "shiba" ? "shiba" : undefined, as: body.as, section });
   await new Promise<void>((done) => {
     const detach = followRun(r.id, user.id, send, done);
     res.on("close", () => (detach?.(), done()));
@@ -1368,6 +1508,16 @@ function agentRouteScope(req: Req, path: string) {
   return routeScope(req.method ?? "GET", path, board, { kind: service ? "service" : "agent", id: service ? "agent" : `agent:${user.id}`, name: user.name, for: service ? null : user.id });
 }
 
+/** who a request is, as the timeline names them: a person at their own screen, or an agent bearer for its person */
+function requestActor(req: Req): ScopeActor | null {
+  const user = req.user ?? userFromRequest(req);
+  if (!user) return null;
+  req.user = user; // the route's own requireUser reads it again from here
+  if (isPerson(req)) return { kind: "person", id: user.id, name: user.name };
+  if (user.id === "agent") return { kind: "agent", id: "agent", name: user.name };
+  return { kind: "agent", id: `agent:${user.id}`, name: `${user.name}'s agent`, for: user.name, forId: user.id };
+}
+
 // ---------- view only ----------
 
 /**
@@ -1379,7 +1529,7 @@ function agentRouteScope(req: Req, path: string) {
  * and preferences (their goals, profile and settings are theirs, not a board's). The board is the
  * route's :id, or ?board=, else the person's account role decides.
  */
-const READ_POSTS = [/^\/api\/agent$/, /^\/api\/agent\/runs\/[^/]+\/stop$/, /^\/api\/agent\/token$/, /^\/api\/boards\/[^/]+\/tools\//, /^\/api\/boards\/[^/]+\/people$/, /^\/api\/ws-ticket$/, /^\/api\/today\//, /^\/api\/prefs$/, /^\/api\/flowform\/(?!rooms\/[^/]+\/pull$|files\/[^/]+\/bring$)/, /^\/api\/chat\//];
+const READ_POSTS = [/^\/api\/agent$/, /^\/api\/agent\/runs\/[^/]+\/stop$/, /^\/api\/agent\/token$/, /^\/api\/boards\/[^/]+\/tools\//, /^\/api\/boards\/[^/]+\/people$/, /^\/api\/ws-ticket$/, /^\/api\/chat-session$/, /^\/api\/today\//, /^\/api\/hyperform\/(link|unlink|refresh)$/, /^\/api\/prefs$/, /^\/api\/flowform\/(?!rooms\/[^/]+\/pull$|files\/[^/]+\/bring$)/, /^\/api\/chat\//];
 function gateWrites(req: Req, path: string) {
   if (req.method === "GET" || req.method === "OPTIONS" || !path.startsWith("/api/")) return;
   if (READ_POSTS.some((p) => p.test(path))) return;
@@ -1403,7 +1553,7 @@ const server = createServer(async (rawReq, res: ServerResponse) => {
   // exactly the client (FOUNDATION_CLIENT_URL), the desktop app's window (http://localhost:31440, tauri://localhost)
   // and FOUNDATION_CORS_ORIGINS. The app on a hosted server sends a bearer (Authorization), so preflights are kept 10 minutes
   const origin = req.headers.origin;
-  if (origin && originAllowedFor(origin, req)) {
+  if (origin && (originAllowedFor(origin, req) || desktopBearerAllowed(origin, req))) {
     res.setHeader("access-control-allow-origin", origin);
     res.setHeader("access-control-allow-credentials", "true");
     res.setHeader("access-control-allow-headers", "content-type, authorization, range, mcp-session-id, mcp-protocol-version");
@@ -1450,7 +1600,10 @@ const server = createServer(async (rawReq, res: ServerResponse) => {
     req.params = m.params;
     gateWrites(req, url.pathname);
     const scope = agentRouteScope(req, url.pathname);
-    const out = scope ? await callScope.run(scope, () => m.handler(req, res)) : await m.handler(req, res);
+    const handle = scope ? () => callScope.run(scope, () => m.handler(req, res)) : () => m.handler(req, res);
+    // who a write request is, for the timeline's Changes lane (audit.ts actorScope): the session's, never the body's
+    const actor = req.method !== "GET" ? requestActor(req) : null;
+    const out = actor ? await actorScope.run(actor, handle) : await handle();
     if (!res.headersSent && out !== undefined) json(res, out);
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
@@ -1474,7 +1627,10 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 reindexFilesIfNeeded();
+// the side menu's Notes: boards not opened since the notes index began are read once, after the server is up
+setTimeout(() => backfillNoteIndex(isBoardOpen), 1500).unref?.();
 watchFactoryForm();
+watchFactoryTwin();
 // the Vision loop: bring back what hand-off threads export, and ask the reviewers once they have
 setInterval(() => {
   void pollHandoffs((h, reviewer) => {
@@ -1506,6 +1662,7 @@ if (process.env.FOUNDATION_EXIT_WITH_PARENT === "1") {
     leaving = true;
     try {
       stopEveryRun();
+      flushTimeline(); // the last burst of every grid's history
     } catch {
       /* going anyway */
     }
@@ -1518,6 +1675,11 @@ if (process.env.FOUNDATION_EXIT_WITH_PARENT === "1") {
 }
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => {
+  try {
+    flushTimeline(); // the last burst of every grid's history
+  } catch {
+    /* going anyway */
+  }
   void shutdownLocalVms().finally(() => process.exit(0));
 });
 

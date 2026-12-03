@@ -307,11 +307,22 @@ for (const sql of [
   // and a space may be an app opened as a tab (kind 'app'): `app` names it ('t3', or null for one at a url)
   "alter table boards add column theme text",
   "alter table boards add column app text",
+  // note pages (2026-11-26, docs/notes.md): a note page is archived, never deleted; an archived space leaves every list
+  "alter table boards add column archived_at integer",
   "alter table users add column flowform_user_id text",
   // agent sessions: each tab is its own conversation, resumable after a restart
   "alter table agent_runs add column session_id text",
   "alter table agent_runs add column claude_session text",
   "create index if not exists agent_runs_session on agent_runs(session_id, created_at)",
+  // the name its cursor wore (2026-11-25): a council seat finds its own last runs, failed ones too, by it
+  "alter table agent_runs add column crew_name text",
+  // the section a run was asked in (2026-11-25, the timeline): null for the grid, or a run from before
+  "alter table agent_runs add column section_id text",
+  // a CAD card fed by an app (cadfeed.ts): what it asks and as whom is the server's record, never the card's (a card's
+  // `feed` in the board can be written by anyone who can edit it; it is only shown)
+  `create table if not exists cad_feeds (
+     board_id text not null, card_id text not null, app_id text not null, tool text not null, args_json text not null,
+     by text not null, created_at integer not null, primary key (board_id, card_id))`,
   // what a session is for: 'browser' (the sign-in cookie), 'app' (a person's app holding a bearer), 'agent' (/api/agent/token); null = before kinds
   "alter table sessions add column kind text",
   // files: what an import said about where it came from (kept so a re-index keeps it), and the text

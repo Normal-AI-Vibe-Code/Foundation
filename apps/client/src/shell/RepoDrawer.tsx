@@ -1,5 +1,6 @@
 /** The repo behind an app: README, recent commits, a door to GitHub, and a hand-off to the agent. */
 
+import { ErrorCard } from "../components/ErrorCard";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../lib/api";
@@ -63,12 +64,12 @@ export function RepoDrawer() {
             </button>
           </header>
           {error && (
-            <div className="turn-error" role="alert">
-              <span>{error}</span>
+            <>
+              <ErrorCard message={error} />
               <button type="button" className="f-pill" onClick={() => setAttempt((n) => n + 1)}>
                 Try again
               </button>
-            </div>
+            </>
           )}
           {!data && !error && <div className="repo-loading">Reading the repository…</div>}
           {data && (

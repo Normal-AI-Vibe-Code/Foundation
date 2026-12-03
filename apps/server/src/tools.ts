@@ -37,6 +37,8 @@ import {
   uid,
   type LinkDoc,
   type NoteDoc,
+  NOTE_SIZES,
+  NOTE_BODY,
   putNote,
   setNoteText,
   setTableCells,
@@ -45,20 +47,24 @@ import {
   type PanelKind,
   type Port,
 } from "@foundation/protocol";
+import { cadLinked, type CadFeed } from "@foundation/protocol";
 import { editBoard, getBoard, listBoards } from "./boards.ts";
 import { canSeeBoard } from "./members.ts";
-import type { UserInfo } from "@foundation/protocol";
+import type { MediaDoc, UserInfo } from "@foundation/protocol";
+import { moveNoteFile, readMediaCard, withMediaNotes } from "./medianotes.ts";
+import { archiveNotePage, cleanTitle, isArchivedNote, makeNotePage, notePage, notePageText, requireNotePage } from "./notes.ts";
 import { one } from "./db.ts";
 import { searchAll } from "./search.ts";
 import { checkRepo, discoverRepo, parseRepo, repoCommits, repoInfo, repoReadme } from "./github.ts";
-import { callAppTool, listAppTools } from "./apptools.ts";
+import { callAppTool, listAppTools, type AppCallResult } from "./apptools.ts";
+import { feedRecord, isModel, recordFeed, recordLinked, setCadRefresher, settleFeed, wireCad } from "./cadfeed.ts";
 import { companySnapshot, readConnector } from "./connectors.ts";
 import { createAsk } from "./hermes.ts";
 import { queueJob } from "./jobs.ts";
 import { isCad, readFileText, requireFileVisible, shareFileWith } from "./files.ts";
 import { bringForCard, listPlace, listPlaces, readPlaceText } from "./places.ts";
 import { attachToStage, chooseArtifact, completeStage, describePipeline, setChecklist, startPipeline, updateStageSettings } from "./pipeline.ts";
-import { stageDef } from "@foundation/protocol";
+import { stageDef, noteWorker, agentWorkerId } from "@foundation/protocol";
 import { huddleArchive, transcriptText } from "./huddles.ts";
 import { channelHistory, channelInfo, listChannels } from "./slack.ts";
 import { boardHasChannel } from "./slacklive.ts";
@@ -66,17 +72,24 @@ import { describeMachines, proposeMachine, validImage } from "./machines.ts";
 import { askToRun, findMachineCard } from "./machineasks.ts";
 import { useDesktop, type DesktopAction, type DesktopResult } from "./machinedesktop.ts";
 import { agentBrowser } from "./hostbrowser.ts";
+import { cardOutlets, pullOutlet, refreshOutlets } from "./outlets.ts";
 import { describeIo, ensureMachinePorts, watchMachine } from "./machineio.ts";
 import { writeDigest } from "./digest.ts";
 import { flowformCall, flowformTools } from "./flowformlink.ts";
 import { aim, canCallHelp, crewMember, crewWork, describeStep, guide, resolveTarget, setDoing, setPlan, stepTarget, travel, type CrewMember } from "./crew.ts";
-import { audit, callScope, type AuditInput, type CallScope, type Door } from "./audit.ts";
+import { actorScope, audit, callScope, type AuditInput, type CallScope, type Door, type ScopeActor } from "./audit.ts";
+import { noteLeftBy, recordToolCall, sectionRef, timelineText as gridTimelineText } from "./timeline.ts";
+import { markPrivate } from "./crew.ts";
+import { concurrentWork, trailStepEnd, trailStepStart } from "./worktrail.ts";
 import { contentRefusal, decide, EgressHeld, heldSentence, sendsFor, type Send, type SendKind } from "./egress.ts";
 import { COMPANY_BOARD, saveCompanyGoal, saveGoal, setProfile, todayFor } from "./today.ts";
-import { extractSection } from "./subgrids.ts";
+import { dissolveGrid, extractSection } from "./subgrids.ts";
+import { layFlowExamples } from "./flows.ts";
+import { ensureTwinApp, layFactoryTwin } from "./factorytwin.ts";
 import { addCharacterPipeline, collectionOf, copyOut, layOut as layOutCollection, putIn, takeOut } from "./collections.ts";
 import { CHAT_TOOLS } from "./chattools.ts";
 import { addReplayCard, placeFile, timelineText, userById } from "./replay.ts";
+import { canSeeChannel, getChannel } from "./chat.ts";
 import { codeHash, codeTools, NO_REPLAY } from "./codemode.ts";
 
 /** the person a tool acts for (Today's tools are theirs, not the board's) */
@@ -213,6 +226,7 @@ const PANEL_SIZES: Record<PanelKind, [number, number]> = {
   crew: [380, 440],
   replay: [360, 120],
   local: [480, 420],
+  chat: [400, 560],
 };
 
 function sectionOrCreate(doc: Y.Doc, section?: string) {
@@ -232,6 +246,32 @@ function sectionOrCreate(doc: Y.Doc, section?: string) {
  * instead (what "Show as a card" does). A real crew turn hooked a connector up
  * first, then added a table and two notes that nobody could see (2026-11-07).
  */
+/** can the person this call is for see the note page `id` (a members-only page answers only to its members) */
+function canSeeNote(ctx: ToolCtx, id: string): boolean {
+  const u = userById(ctx.userId) ?? (ctx.userId === "agent" ? ({ id: "agent", role: "member" } as UserInfo) : null);
+  return !!u && canSeeBoard(u, id);
+}
+
+/** a card on this grid showing the note page `ref` (in `section`, else the first); one per section */
+function putNoteCard(ctx: ToolCtx, ref: string, name: string, section?: string): NoteDoc {
+  return editBoard(ctx.boardId, "agent", (doc) => {
+    const sec = cardSection(doc, section);
+    const m = boardMaps(doc);
+    const had = [...m.objects.values()].find((o) => o.kind === "note" && o.ref === ref && o.sectionId === sec.id) as NoteDoc | undefined;
+    if (had) return had;
+    const card: NoteDoc = { id: uid("note"), kind: "note", sectionId: sec.id, name, ref, x: 0, y: 0, float: false, bornAt: Date.now(), w: 420, h: 320, ...(madeBy(ctx) ? { createdBy: madeBy(ctx) } : {}) };
+    m.objects.set(card.id, card);
+    return card;
+  });
+}
+
+/** a card showing a note page, read: the page's words for someone who can see it, else only that it is a page they can't open */
+function readRefNote(ctx: ToolCtx, id: string, name: string, section: string, ref: string) {
+  if (!canSeeNote(ctx, ref)) return { id, kind: "note", name, section, note_page: ref, markdown: null, locked: "a note page this person can't open" };
+  if (isArchivedNote(ref)) return { id, kind: "note", name, section, note_page: ref, markdown: null, archived: true };
+  return { id, kind: "note", name, section, note_page: ref, markdown: notePageText(ref) };
+}
+
 function cardSection(doc: Y.Doc, section?: string) {
   const sec = sectionOrCreate(doc, section);
   if (!sec.host) return sec;
@@ -256,12 +296,12 @@ function touch(ctx: ToolCtx, objectId: string | undefined, text: string) {
     // a crew member: its own cursor lands on what it touched, and the board says who, and for whom
     aim(member, objectId ? resolveTarget(ctx.boardId, objectId) : null);
     if (objectId && (boardMaps(board.doc).objects.get(objectId) as { createdBy?: string } | undefined)?.createdBy === member.name) member.made.add(objectId);
-    editBoard(ctx.boardId, "agent", (doc) => logActivity(doc, { who: member.name, role: "agent", text, objectId, for: member.userName }));
+    editBoard(ctx.boardId, "agent", (doc) => (logActivity(doc, { who: member.name, role: "agent", text, objectId, for: member.userName }), noteWorker(doc, { id: agentWorkerId(member.name), name: member.name, kind: "agent", for: member.userName })));
     return;
   }
   if (ctx.person || ctx.role === "human") {
     // a person's own call (a card's button, ⌘K): theirs in the log, and no agent ring
-    editBoard(ctx.boardId, "agent", (doc) => logActivity(doc, { who: ctx.actor, role: "human", text, objectId }));
+    editBoard(ctx.boardId, "agent", (doc) => (logActivity(doc, { who: ctx.actor, role: "human", text, objectId }), ctx.userId && ctx.userId !== "agent" && noteWorker(doc, { id: ctx.userId, name: ctx.actor, kind: "person" })));
     return;
   }
   // an agent without a cursor of its own (MCP, a bearer token): the shared presence rings what it's touching
@@ -271,7 +311,7 @@ function touch(ctx: ToolCtx, objectId: string | undefined, text: string) {
     at: Date.now(),
   });
   const forWhom = ctx.userId === "agent" ? undefined : userName(ctx.userId);
-  editBoard(ctx.boardId, "agent", (doc) => logActivity(doc, { who: ctx.actor, role: "agent", text, objectId, ...(forWhom ? { for: forWhom } : {}) }));
+  editBoard(ctx.boardId, "agent", (doc) => (logActivity(doc, { who: ctx.actor, role: "agent", text, objectId, ...(forWhom ? { for: forWhom } : {}) }), noteWorker(doc, { id: agentWorkerId(ctx.actor), name: ctx.actor, kind: "agent", ...(forWhom ? { for: forWhom } : {}) })));
 }
 
 export function addPanel(
@@ -328,7 +368,11 @@ export const TOOLS: BoardTool[] = [
     name: "read_board",
     description: "Read the whole board as an outline: sections, every card (notes, tables, apps, files, agents, asks) with ids, and the connections between app ports. Start here.",
     schema: z.object({}),
-    run: (ctx) => describeBoard(getBoard(ctx.boardId).doc),
+    run: (ctx) => {
+      const doc = getBoard(ctx.boardId).doc;
+      // a voice or video note reads as what it is: who, when, how long, its file (medianotes.ts)
+      return withMediaNotes(describeBoard(doc), boardMaps(doc).objects.values(), (card) => noteLeftBy(ctx.boardId, card));
+    },
   }),
   def({
     name: "read_card",
@@ -338,8 +382,10 @@ export const TOOLS: BoardTool[] = [
       const doc = getBoard(ctx.boardId).doc;
       const o = boardMaps(doc).objects.get(id) as ({ id: string; kind: string; name?: string; text?: string; sectionId?: string } & Record<string, unknown>) | undefined;
       if (!o) throw new HttpError(404, `No card ${id} on this board`);
+      if (o.kind === "note" && typeof o.ref === "string") return readRefNote(ctx, id, o.name ?? "", o.sectionId ?? "", o.ref);
       if (o.kind === "note") return { id, kind: "note", name: o.name ?? "", section: o.sectionId, markdown: noteTextOf(doc, o) };
       if (o.kind === "table") return { id, kind: "table", name: o.name ?? "", section: o.sectionId, cells: tableCellsOf(doc, id) };
+      if (o.kind === "media") return readMediaCard(o as unknown as MediaDoc, noteLeftBy(ctx.boardId, id));
       return { ...o };
     },
   }),
@@ -496,13 +542,13 @@ export const TOOLS: BoardTool[] = [
   }),
   def({
     name: "add_note",
-    description: "Add a markdown note card to a section (created if missing). text_box: true makes it a text box: the same markdown, which people then edit as formatted text with a toolbar instead of as markdown source (use it for prose a person will keep writing in).",
-    schema: z.object({ section: z.string().optional(), title: z.string(), markdown: z.string(), text_box: z.boolean().optional(), request_id: z.string().optional() }),
+    description: "Add a note card to a section (created if missing). You write it as markdown; people read and edit it as formatted text with a toolbar, and can switch it to its markdown. text_size sets how large its text is (s, m, l, xl, xxl; m when left out: use the large ones for a label or a title on the board). background: false leaves the paper out, so the words stand on the section itself. (text_box is accepted and ignored: every note is one now.)",
+    schema: z.object({ section: z.string().optional(), title: z.string(), markdown: z.string(), text_size: z.enum(NOTE_SIZES).optional(), background: z.boolean().optional(), text_box: z.boolean().optional(), request_id: z.string().optional() }),
     write: true,
-    run: (ctx, { section, title, markdown, text_box }) => {
+    run: (ctx, { section, title, markdown, text_size, background }) => {
       const note = editBoard(ctx.boardId, "agent", (doc) => {
         const sec = cardSection(doc, section);
-        const n: NoteDoc & { text: string } = { id: uid("note"), kind: "note", sectionId: sec.id, name: title, x: 0, y: 0, float: false, bornAt: Date.now(), w: text_box ? 480 : 420, h: text_box ? 320 : 300, text: markdown, ...(text_box ? { rich: true } : {}), ...(madeBy(ctx) ? { createdBy: madeBy(ctx) } : {}) };
+        const n: NoteDoc & { text: string } = { id: uid("note"), kind: "note", sectionId: sec.id, name: title, x: 0, y: 0, float: false, bornAt: Date.now(), w: 420, h: 300, text: markdown, ...(text_size && text_size !== "m" ? { size: text_size } : {}), ...(background === false ? { bare: true } : {}), ...(madeBy(ctx) ? { createdBy: madeBy(ctx) } : {}) };
         putNote(doc, n);
         return n;
       });
@@ -561,6 +607,7 @@ export const TOOLS: BoardTool[] = [
           next.sectionId = sec.id;
           next.float = false;
         }
+        if (markdown !== undefined && o.kind === "note" && o.ref) throw new HttpError(400, `This card shows the note page “${o.ref}”: write its words with update_card on that board (board "${o.ref}", id "${NOTE_BODY}")`);
         if (markdown !== undefined && o.kind === "note") {
           setNoteText(doc, id, markdown); // the smallest edit: someone typing in it keeps their words
           delete next.text;
@@ -675,7 +722,12 @@ export const TOOLS: BoardTool[] = [
       const moved = { ...card } as typeof card & { src?: string; fileId?: string; sourceTableId?: string | null };
       if (card.kind === "media") {
         const m = /^\/files\/([^/?#]+)/.exec(card.src);
-        if (m) moved.src = card.src.replace(m[1], shareFileWith(m[1], to_board, ctx.userId));
+        if (m) {
+          const there = shareFileWith(m[1], to_board, ctx.userId);
+          moved.src = card.src.replace(m[1], there);
+          // a voice or video note names its file too
+          if (card.note) (moved as MediaDoc).note = moveNoteFile(card, m[1], there).note;
+        }
       }
       if (card.kind === "panel" && card.fileId) moved.fileId = shareFileWith(card.fileId, to_board, ctx.userId);
       if (card.kind === "map") moved.sourceTableId = null; // its table stays behind
@@ -709,7 +761,7 @@ export const TOOLS: BoardTool[] = [
   def({
     name: "connect",
     description:
-      "Wire an app's output port to another app's input port. Values the source emits flow to the target (delivered to the running app via the Foundation bridge). A machine card has two ports: `in` (what arrives is written to /foundation/in inside the machine) and `out` (whatever the machine writes to /foundation/out). To or from a machine, the other end may also be a note (its text; port `text`) or a table (its rows, port `rows`, or one cell, e.g. port `B2`): pass the note's or table's id as the panel.",
+      "Wire an app's output port to another app's input port. Values the source emits flow to the target (delivered to the running app via the Foundation bridge). A machine card has two ports: `in` (what arrives is written to /foundation/in inside the machine) and `out` (whatever the machine writes to /foundation/out). A table takes a wire from any output into its rows (port `rows`): the server writes what arrives into its cells through the table's lens (set_table_lens), and a connector card (BomForm, FactoryForm …) puts its system's main list on its `out` port while it's wired. To or from a machine, the other end may also be a note (its text; port `text`) or a table (its rows, port `rows`, or one cell, e.g. port `B2`): pass the note's or table's id as the panel.",
     schema: z.object({ from_panel: z.string(), from_port: z.string(), to_panel: z.string(), to_port: z.string(), label: z.string().optional() }),
     write: true,
     run: (ctx, i) => {
@@ -732,6 +784,8 @@ export const TOOLS: BoardTool[] = [
         const end = (o: typeof a, id: string, port: string, dir: "in" | "out", other: typeof a) => {
           if (o?.kind === "panel") return ensurePort(objects.get(id) as PanelDoc, port, dir);
           if (o?.kind !== "note" && o?.kind !== "table") throw new Error(`no panel ${id}`);
+          // a table takes a wire from anything into its rows: the server fills it through its lens (flows.ts)
+          if (o.kind === "table" && dir === "in" && !cellRef(port) && !isMachine(other)) return TABLE_PORT;
           if (!isMachine(other)) throw new Error(`“${o.name}” is a ${o.kind}: it can be wired to a machine's in or out, not to an app`);
           return o.kind === "note" ? NOTE_PORT : cellRef(port) ? port.toUpperCase() : TABLE_PORT;
         };
@@ -745,6 +799,75 @@ export const TOOLS: BoardTool[] = [
       for (const id of [i.from_panel, i.to_panel]) if (findMachineCard(ctx.boardId, id)?.id === id) watchMachine(ctx.boardId, id);
       touch(ctx, i.to_panel, `connected ${i.from_port} → ${i.to_port}`);
       return link;
+    },
+  }),
+  def({
+    name: "disconnect",
+    description:
+      "Take a wire off (by its link id, or by its two ends). What it carried stops flowing: an app's input goes empty, a table fed by it keeps its last rows and says it's no longer fed. A person's ⌘Z puts it back. Requires confirm: true.",
+    schema: z.object({ link: z.string().optional(), from_panel: z.string().optional(), to_panel: z.string().optional(), confirm: z.boolean(), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, i) => {
+      if (!i.confirm) return "not disconnected: pass confirm: true after checking with the person";
+      const gone = editBoard(ctx.boardId, "agent", (doc) => {
+        const links = boardMaps(doc).links;
+        const hit = [...links.values()].filter((l) => (i.link ? l.id === i.link : (!i.from_panel || l.from.panel === i.from_panel) && (!i.to_panel || l.to.panel === i.to_panel) && Boolean(i.from_panel || i.to_panel)));
+        for (const l of hit) links.delete(l.id);
+        return hit;
+      });
+      if (!gone.length) throw new HttpError(404, "no wire like that on this board");
+      touch(ctx, gone[0].to.panel, `disconnected ${plural(gone.length, "wire")}`);
+      return { removed: gone.map((l) => l.id) };
+    },
+  }),
+  def({
+    name: "set_table_lens",
+    description:
+      "Set the lens on a table that has a wire into it: which rows pass (filter: clauses like `stage = testing; itemsOpen > 0; name ~ motor`, ops = != > < >= <= ~ contains !~), which columns to keep (comma separated, by name) and how many rows (limit). The server refills the table from what's wired in.",
+    schema: z.object({ table: z.string(), filter: z.string().optional(), columns: z.string().optional(), limit: z.number().int().min(1).max(500).optional(), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, i) => {
+      const t = editBoard(ctx.boardId, "agent", (doc) => {
+        const objects = boardMaps(doc).objects;
+        const o = objects.get(i.table);
+        if (o?.kind !== "table") throw new HttpError(404, `no table ${i.table}`);
+        const feed = { ...(o.feed ?? {}), ...(i.filter !== undefined ? { filter: i.filter } : {}), ...(i.columns !== undefined ? { columns: i.columns } : {}), ...(i.limit !== undefined ? { limit: i.limit } : {}) };
+        objects.set(o.id, { ...o, feed });
+        return o;
+      });
+      touch(ctx, t.id, `set the lens on “${t.name}”`);
+      return { table: t.id };
+    },
+  }),
+  def({
+    name: "lay_flow_examples",
+    description:
+      "Lay worked examples of data piped between cards into a \"Flows\" section: BomForm → a table with a lens (cert programs with items open), FactoryForm → a table of its stations, and a table of places → a map. Each is live: taking a wire off stops it. Laid once per board.",
+    schema: z.object({ request_id: z.string().optional() }),
+    write: true,
+    run: (ctx) => {
+      const out = layFlowExamples(ctx.boardId, ctx.actor);
+      if (!out.already) touch(ctx, undefined, `laid the flow examples (${plural(out.cards.length, "card")}, ${plural(out.links.length, "wire")})`);
+      return out;
+    },
+  }),
+  def({
+    name: "lay_factoryform_twin",
+    description:
+      "Lay a \"FactoryForm\" section with FactoryForm's digital twin: the floor twin page and one station twin page (chamber-03 unless you name another: testing, brazing, electronics) as live frames, a table of the stations as the twin has them (provenance shown) wired from the twin, the simulated run as it moves, and the CAD downloads (floor glTF and DXF, each station cell as glTF). Reads only; FactoryForm runs on this computer (FACTORYFORM_URL). Laid once per board.",
+    schema: z.object({ station: z.string().optional().describe("the station twin to show: chamber-03, testing, brazing or electronics"), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, { station }) => {
+      const out = layFactoryTwin(ctx.boardId, ctx.actor, { station });
+      if (!out.already) touch(ctx, undefined, `laid the FactoryForm twin (${plural(out.cards.length, "card")}, ${plural(out.links.length, "wire")})`);
+      // its pages run in their frames only as a saved app (frameSandbox.ts): a person's lay saves FACTORYFORM_URL's
+      // origin, in their name; an agent's never does, and says so
+      const app = ctx.person ? ensureTwinApp(ctx.userId) : null;
+      return {
+        ...out,
+        app: app ?? { saved: false, already: false, url: out.base },
+        ...(app ? {} : { note: "The twin pages run in their frames once FactoryForm's address is a saved app: a person laying this (⌘K → Add FactoryForm's digital twin) saves it. Until then they show blank." }),
+      };
     },
   }),
   def({
@@ -825,6 +948,91 @@ export const TOOLS: BoardTool[] = [
       return result.text;
     },
   }),
+  // CAD cards fed by an app (cadfeed.ts, docs/cad-feed.md)
+  def({
+    name: "add_cad",
+    description:
+      "Put a 3D CAD card on the grid that draws a model (STL, OBJ, GLB, STEP, IGES). Either give file_id (a file already in this grid's files, e.g. one call_app_tool kept), or give from: { panel, tool, args } to take the model from an app card's MCP tool (one that answers with the file): the card is then wired to that app (its `cad` port into the card's `model` port) and is asked again while the wire is there, so when the app's part changes the model does. A person can cut the wire (the card keeps its last model) or copy the card elsewhere. One card per part; give each a name (the part's). section: where it goes (default: the app card's section, beside it).",
+    schema: z.object({
+      name: z.string().min(1).max(120),
+      file_id: z.string().optional(),
+      from: z.object({ panel: z.string(), tool: z.string(), args: z.record(z.any()).default({}) }).optional(),
+      label: z.string().max(120).optional().describe("what the card stands for in the app, e.g. 'Fan hub, rev C'"),
+      section: z.string().optional(),
+      request_id: z.string().optional(),
+    }),
+    sends: [ext("Saved apps", "call", { when: (i) => Boolean(i.from), ownGate: "a person's press on each tool of a saved app, on first use and after it changes (apptools.ts)" })],
+    write: true,
+    run: async (ctx, i) => {
+      if (!i.file_id === !i.from) throw new HttpError(400, "give either file_id or from, not both and not neither");
+      const doc = getBoard(ctx.boardId).doc;
+      let file: { id: string; name: string; mime: string; sha256?: string } | undefined;
+      let app: PanelDoc | undefined;
+      let label = i.label;
+      if (i.file_id) {
+        const row = one<{ id: string; name: string; mime: string; sha256: string }>("select id, name, mime, sha256 from files where id = ? and archived_at is null", i.file_id);
+        if (!row) throw new HttpError(404, `no file ${i.file_id}`);
+        requireFileVisible(ctx.userId, row.id);
+        if (!isModel(row.name)) throw new HttpError(400, `“${row.name}” isn't a model the grid draws in 3D (STL, OBJ, GLB, STEP, IGES)`);
+        file = row;
+      } else {
+        app = getPanel(doc, i.from!.panel);
+        const forName = forNameOf(ctx);
+        const got = await callAppTool({ boardId: ctx.boardId, actor: ctx.actor, userId: ctx.userId, crew: ctx.crew, ...(forName ? { forName } : {}) }, app, i.from!.tool, i.from!.args);
+        // not allowed yet: nothing was called and a person was asked; no card until there's a model
+        if (!got.called) return got.text;
+        file = got.files.find((f) => isModel(f.name));
+        if (!file) throw new Error(`${got.appName}'s ${i.from!.tool} answered without a model file (an STL, OBJ, GLB, STEP or IGES as an embedded resource). What it said: ${got.text.slice(0, 600)}`);
+        label ??= String(i.from!.args.name ?? i.from!.args.part ?? i.from!.args.id ?? "") || undefined;
+      }
+      const section = i.section ?? (app ? boardMaps(doc).sections.get(app.sectionId)?.name : undefined);
+      const card = addPanel(ctx, { section, panel: "file", name: i.name, fileId: file.id, mime: file.mime, w: 420, h: 360 });
+      if (app) {
+        const feed: CadFeed = { app: app.id, appName: app.name, tool: i.from!.tool, args: i.from!.args, ...(label ? { label } : {}), sha: file.sha256, checkedAt: Date.now(), changedAt: Date.now(), state: "ok", by: ctx.userId };
+        editBoard(ctx.boardId, "agent", (d) => {
+          const m = boardMaps(d);
+          const cur = m.objects.get(card.id) as PanelDoc;
+          m.objects.set(card.id, { ...cur, feed });
+        });
+        recordFeed(ctx.boardId, card.id, { app: app.id, tool: i.from!.tool, args: i.from!.args, by: ctx.userId });
+        wireCad(ctx.boardId, app.id, card.id, ctx.actor);
+      }
+      touch(ctx, card.id, app ? `put ${i.name} beside ${app.name}, in 3D, wired to it` : `put ${i.name} on the grid in 3D`);
+      return { id: card.id, file: file.id, wired: Boolean(app) };
+    },
+  }),
+  def({
+    name: "refresh_cad",
+    description: "Ask a fed CAD card's app for its model again now (it is also asked every 10 minutes while wired). A card whose wire was cut is an orphan and isn't asked.",
+    schema: z.object({ id: z.string(), request_id: z.string().optional() }),
+    sends: [ext("Saved apps", "call", { ownGate: "a person's press on each tool of a saved app, on first use and after it changes (apptools.ts)" })],
+    write: true,
+    run: async (ctx, { id }) => {
+      const doc = getBoard(ctx.boardId).doc;
+      const m = boardMaps(doc);
+      const card = m.objects.get(id) as PanelDoc | undefined;
+      // what it asks is the server's record of the card (written by add_cad), never the card's own `feed`, which anyone
+      // who can edit the board can write: a copy, or a card made by hand, isn't fed
+      const rec = card?.kind === "panel" ? feedRecord(ctx.boardId, id) : null;
+      if (card?.kind !== "panel" || !rec) throw new HttpError(404, `no CAD card fed by an app with id ${id} (a copy keeps its model and isn't fed)`);
+      const appName = card.feed?.appName ?? "its app";
+      if (!recordLinked(ctx.boardId, id, rec)) throw new HttpError(409, `“${card.name}” isn't wired to ${appName} any more: it keeps its last model. Wire ${appName}'s CAD port into it to have it follow the app again.`);
+      const app = m.objects.get(rec.app) as PanelDoc | undefined;
+      if (app?.kind !== "panel") return settleFeed(ctx.boardId, id, { state: "error", note: `${appName}'s card is gone from the grid` });
+      let got: AppCallResult;
+      try {
+        got = await callAppTool({ boardId: ctx.boardId, actor: ctx.actor, userId: ctx.userId, crew: ctx.crew }, app, rec.tool, rec.args);
+      } catch (e) {
+        return settleFeed(ctx.boardId, id, { state: "error", note: (e as Error).message.slice(0, 300) });
+      }
+      if (!got.called) return settleFeed(ctx.boardId, id, { state: "waiting", note: `waiting for a person's Allow on ${app.name}'s card` });
+      const file = got.files.find((f) => isModel(f.name));
+      if (!file) return settleFeed(ctx.boardId, id, { state: "error", note: `${app.name} answered without a model file` });
+      const feed = settleFeed(ctx.boardId, id, { state: "ok", file });
+      if (feed?.changedAt && feed.changedAt === feed.checkedAt) touch(ctx, id, `took ${card.name}'s new model from ${app.name}`);
+      return feed;
+    },
+  }),
   def({
     name: "places",
     description:
@@ -903,9 +1111,45 @@ export const TOOLS: BoardTool[] = [
   def({
     name: "company",
     description: "Read the company's live systems — Vision, BomForm, FactoryForm, the Data Room, Creation — their health, key numbers and how data flows between them.",
-    schema: z.object({ connector: z.string().optional().describe("one id for detail: factoryform, bomform, vision, dataroom, creation") }),
+    schema: z.object({ connector: z.string().optional().describe("one id for detail: factoryform, factoryform-twin (the digital twin: stations, the simulated run, twin pages, CAD), bomform, vision, dataroom, creation") }),
     sends: COMPANY_SYSTEMS,
     run: async (_ctx, { connector }) => (connector ? readConnector(connector, true) : companySnapshot()),
+  }),
+  // ---------- what a card could give, pulled out into a table (outlets.ts) ----------
+  def({
+    name: "card_outlets",
+    description:
+      "What a card could give: the lists it can put on a port. A connector card (BomForm, FactoryForm …) gives each list its system answers now; an app's page shown by the built-in browser (PartForm) gives the tables on its live page, as the person who has it open sees them (so only while that page is live, for that person or, with their leave, their agent). Each outlet has an id, its columns, how many rows, and the first few; name one in `outlet` for all of its rows. pull_outlet puts one into a table. Reads only: it starts no browser and presses nothing.",
+    schema: z.object({ card: z.string().describe("the card's id (read_board lists them)"), outlet: z.string().optional().describe("one outlet's id: its rows in full come back too, as `rows`") }),
+    sends: COMPANY_SYSTEMS,
+    run: (ctx, { card, outlet }) => cardOutlets(ctx.boardId, card, { userId: ctx.userId, person: Boolean(ctx.person) }, outlet),
+  }),
+  def({
+    name: "pull_outlet",
+    description:
+      "Pull one of a card's lists (card_outlets gives their ids) out into a table: makes a port for it on the card, a table, and the wire between them, so the table follows the list from then on (its lens — filter, columns, limit — can be set with set_table_feed; taking the wire off stops it). The table goes in `section` when named, else beside the card. Pulling the same list again answers the table it already feeds. A page's rows are what its signed-in person sees: once pulled they are on the grid for everyone who can see it.",
+    schema: z.object({
+      card: z.string(),
+      outlet: z.string().describe("the outlet's id, from card_outlets"),
+      section: z.string().optional().describe("a section's id or name for the table (made if it isn't there)"),
+      request_id: z.string().optional(),
+    }),
+    write: true,
+    sends: COMPANY_SYSTEMS,
+    run: async (ctx, { card, outlet, section }) => {
+      const out = await pullOutlet(ctx.boardId, card, outlet, { userId: ctx.userId, person: Boolean(ctx.person) }, { origin: "agent", createdBy: madeBy(ctx) }, section ? (doc) => cardSection(doc, section) : undefined);
+      if (!out.already) touch(ctx, out.table, `pulled “${outlet}” out of a card into a table (${plural(out.rows, "row")})`);
+      return out;
+    },
+  }),
+  def({
+    name: "refresh_outlets",
+    description:
+      "Read a card's pulled lists again: a page card's tables as its live page shows them now (same leave as card_outlets), a connector past its cache. The tables wired to them follow. A list the page no longer shows keeps its last rows and is named in `missing`.",
+    schema: z.object({ card: z.string(), request_id: z.string().optional() }),
+    write: true,
+    sends: COMPANY_SYSTEMS,
+    run: (ctx, { card }) => refreshOutlets(ctx.boardId, card, { userId: ctx.userId, person: Boolean(ctx.person) }),
   }),
   def({
     name: "read_file",
@@ -1331,6 +1575,23 @@ export const TOOLS: BoardTool[] = [
     },
   }),
   def({
+    name: "read_timeline",
+    description:
+      "Read this grid's timeline (or one section's, with the sections inside it): who was on it, what was added, removed, moved, renamed or edited and by whom, agents' runs and what they did behind the scenes, commands asked for in machines, voice and video notes left, asks and answers, and what was said in conversations on the grid that you may read. One line per thing, oldest first, with its time (UTC). `hours`: how far back from now (default 24). Reads only.",
+    schema: z.object({ section: z.string().optional().describe("a section's name or id; leave out for the whole grid"), hours: z.number().min(0.05).max(24 * 400).optional(), limit: z.number().int().min(1).max(500).optional() }),
+    run: (ctx, i) => {
+      // the caller's own access: the person behind it (an agent works for one), or the service token's agent
+      const u = ctx.userId === "agent" ? ({ id: "agent", email: "agent@foundation.local", name: "Foundation Agent", color: "#7c3aed", role: "member" } as UserInfo) : userById(ctx.userId);
+      if (!u || !canSeeBoard(u, ctx.boardId) || !one("select 1 from boards where id = ?", ctx.boardId)) return `No grid “${ctx.boardId}” that this caller can see.`;
+      const to = Date.now();
+      const out = gridTimelineText(u, ctx.boardId, { section: sectionRef(ctx.boardId, i.section), from: to - (i.hours ?? 24) * 3600_000, to, limit: i.limit ?? 200 });
+      // a conversation's words, or an answer that is the asker's alone, are beyond the grid: the run's reasoning stops showing (crew.ts PRIVATE_READS' rule)
+      const member = crewMember(ctx.crew);
+      if (out.words && member) markPrivate(member);
+      return out.text;
+    },
+  }),
+  def({
     name: "add_replay",
     description:
       "Put a recorded huddle session's clock card on this grid: a small card with the session's transport; scrubbing it redraws its section as it was at that moment, for the person scrubbing only (nothing on the grid changes). It goes in the given section, else the section the session was held over, else the grid's first. Asked twice for the same section, it adds one.",
@@ -1339,6 +1600,104 @@ export const TOOLS: BoardTool[] = [
     run: (ctx, i) => {
       const card = addReplayCard(ctx.boardId, { userId: ctx.userId, actor: ctx.actor, person: ctx.person }, { session: i.session, section: i.section, x: i.x, y: i.y });
       return { id: card.id, section: card.sectionId };
+    },
+  }),
+  def({
+    name: "add_chat_card",
+    description:
+      "Put a ChatForm conversation on this grid as a card, so the people working here can read it, write in it and start its huddle where the work is. `channel` is the conversation's id (chat_channels lists the ones you can see). The grid keeps only a reference: the id, and `#name` when it is an open channel; a private channel's name, its people and every message stay ChatForm's, and someone who can see the grid but not the conversation sees a locked card. It goes in the given section, else the grid's first. Asked twice for the same section, it adds one.",
+    schema: z.object({ channel: z.string().describe("the ChatForm conversation's id (ch_…)"), section: z.string().optional(), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, i) => {
+      // access is ChatForm's: only someone who can see the conversation can put it on a grid (a hidden one answers like a missing one)
+      const user = userById(ctx.userId);
+      if (!user) throw new HttpError(403, "A conversation is put on a grid by a person who can see it (or an agent working for them): this caller isn't one");
+      const ch = getChannel(i.channel);
+      if (!ch || !canSeeChannel(user, ch)) throw new HttpError(404, "No such conversation");
+      if (ch.archivedAt) throw new HttpError(400, "That conversation is archived");
+      // what the board keeps (client chat/gridChat.ts `chatCardRef`): the id, and a name only when the channel is open
+      const name = ch.kind === "open" && ch.name ? `#${ch.name}` : "Conversation";
+      const out = editBoard(ctx.boardId, "agent", (doc) => {
+        const sec = cardSection(doc, i.section);
+        const m = boardMaps(doc);
+        const had = [...m.objects.values()].find((o) => o.kind === "panel" && o.panel === "chat" && o.sectionId === sec.id && o.channel === ch.id && !o.chatServer) as PanelDoc | undefined;
+        if (had) return { card: had, added: false };
+        const [w, h] = PANEL_SIZES.chat;
+        const card: PanelDoc = { id: uid("pnl"), kind: "panel", panel: "chat", sectionId: sec.id, name, channel: ch.id, x: 0, y: 0, float: false, bornAt: Date.now(), w, h, ports: [], createdBy: ctx.actor };
+        m.objects.set(card.id, card);
+        return { card, added: true };
+      });
+      // the log names the conversation only as the board does
+      if (out.added) touch(ctx, out.card.id, ch.kind === "open" ? `put ${name} on the grid` : "put a conversation on the grid");
+      return { id: out.card.id, section: out.card.sectionId, channel: ch.id };
+    },
+  }),
+  // ---------- note pages (docs/notes.md) ----------
+  def({
+    name: "add_note_page",
+    description:
+      "Make a note page: a note of its own, listed in the side pane's Notes (inside the note page `parent`, when given), that opens full size and can stand on any grid. Its words are markdown, read and edited by people as blocks (headings, lists, to-dos `- [ ]`, toggles, callouts `> [!NOTE]`, code, links). With place: true it is also put on this grid as a card (in `section`, else the first); the card and the page are one note, so an edit in either shows in both. Returns the page's id: write its words later with update_card on board <id>, id \"body\".",
+    schema: z.object({ title: z.string(), markdown: z.string().optional(), parent: z.string().optional().describe("a note page's id to put it inside"), place: z.boolean().optional(), section: z.string().optional(), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, i) => {
+      // the page it goes inside gets a line for it: a write to that page, so someone who only reads it can't
+      if (i.parent) {
+        requireNotePage(i.parent);
+        if (!canSeeNote(ctx, i.parent)) throw new HttpError(404, `No note page ${i.parent}`);
+        if (!canWrite(ctx.userId, i.parent)) throw new HttpError(403, `View only: you can read the note page “${i.parent}” but not add to it`);
+      }
+      const page = makeNotePage({ title: i.title, markdown: i.markdown, parent: i.parent ?? null });
+      const card = i.place ? putNoteCard(ctx, page.id, page.name, i.section) : null;
+      touch(ctx, card?.id, `made the note page “${page.name}”`);
+      return { id: page.id, name: page.name, ...(card ? { card: card.id, section: card.sectionId } : {}) };
+    },
+  }),
+  def({
+    name: "place_note",
+    description: "Put a note page on this grid as a card (in `section`, else the grid's first). The card shows the page's words, live: it is the same note, not a copy. Someone who can see the grid but not the page sees a locked card. Asked twice for the same section, it adds one.",
+    schema: z.object({ note: z.string().describe("the note page's id"), section: z.string().optional(), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, i) => {
+      const row = notePage(i.note);
+      if (!row || !canSeeNote(ctx, i.note)) throw new HttpError(404, `No note page ${i.note}`);
+      const card = putNoteCard(ctx, row.id, row.name, i.section);
+      touch(ctx, card.id, `put the note “${row.name}” on the grid`);
+      return { id: card.id, section: card.sectionId, note: row.id };
+    },
+  }),
+  def({
+    name: "make_note_page",
+    description: "Make a note on this grid a note page: its words move to a page of their own in the side pane's Notes, and the card stays where it is, showing that page. Returns the page's id.",
+    schema: z.object({ id: z.string().describe("the note card's id"), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, i) => {
+      const doc = getBoard(ctx.boardId).doc;
+      const o = boardMaps(doc).objects.get(i.id);
+      if (!o || o.kind !== "note") throw new HttpError(404, `No note ${i.id} on this board`);
+      if (o.ref) return { id: o.ref, card: o.id, already: true };
+      const page = makeNotePage({ title: cleanTitle(o.name) || undefined, markdown: noteTextOf(doc, o) });
+      editBoard(ctx.boardId, "agent", (d) => {
+        const m = boardMaps(d);
+        const now = m.objects.get(i.id) as NoteDoc | undefined;
+        if (!now) return;
+        const { text: _old, ...card } = now;
+        m.objects.set(i.id, { ...card, ref: page.id });
+        m.noteText.delete(i.id);
+      });
+      touch(ctx, i.id, `made “${page.name}” a note page`);
+      return { id: page.id, card: i.id };
+    },
+  }),
+  def({
+    name: "archive_note_page",
+    description: "Archive a note page (run on the page's own board): it leaves the side pane, the pages inside it move up to where it was, and cards showing it say it was archived. Nothing is deleted: its words stay with the page. Requires confirm: true.",
+    schema: z.object({ confirm: z.boolean(), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, i) => {
+      requireNotePage(ctx.boardId);
+      if (!i.confirm) return "not archived: pass confirm: true after checking with the person";
+      archiveNotePage(ctx.boardId);
+      return { archived: ctx.boardId };
     },
   }),
   def({
@@ -1441,6 +1800,26 @@ export const TOOLS: BoardTool[] = [
     },
   }),
   def({
+    name: "dissolve_grid",
+    description:
+      "Put a grid that was made from a section back into it (the undo of extract_section; a person presses “Put back into this grid” on the grid's card). Its cards, sections, note text, table cells, files, wires, characters and councils come back into the section; a grid of one section gives its cards to the section, a grid of several becomes the section's own grid of them. The other grid is archived (kept, never deleted). Refused while it holds a machine, a huddle or a pipeline stage, or isn't inside this grid now. Restructures shared work: pass confirm: true only after the person said so.",
+    schema: z.object({ section: z.string().describe("the section that stands for the grid (name or id), or the grid's card id"), confirm: z.boolean().optional(), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, { section, confirm }) => {
+      if (!confirm) return "not put back: pass confirm: true after checking with the person";
+      const member = crewMember(ctx.crew);
+      const out = dissolveGrid(ctx.boardId, section, {
+        userId: ctx.userId,
+        name: member?.name ?? ctx.actor,
+        role: !member && (ctx.person || ctx.role === "human") ? "human" : "agent",
+        ...(member ? { for: member.userName } : {}),
+        canWriteChild: (id) => canWrite(ctx.userId, id),
+      });
+      if (member) aim(member, { id: out.section, kind: "section" });
+      return out;
+    },
+  }),
+  def({
     name: "arrange_section",
     description:
       "Organize a section: its cards flow left to right, top to bottom, in the order given (ids; cards not named keep their order after them). Floating cards are docked into the flow. Use it to tidy a section after adding to it, or to put related cards side by side.",
@@ -1530,6 +1909,13 @@ export const TOOLS: BoardTool[] = [
     },
   }),
   def({
+    name: "concurrent_work",
+    description:
+      "Who else is working on this grid right now, and where: each other agent (Foundation's own or one of T3's), its section, what it's doing, the cards it has changed and the files it is writing in its own folder; and the sections you have touched. Read it before changing a section another agent might be in, so two agents don't edit the same card at once.",
+    schema: z.object({}),
+    run: (ctx) => concurrentWork(ctx.boardId, crewMember(ctx.crew)),
+  }),
+  def({
     name: "call_in_help",
     description: `Call in a helper agent for a separate part of this ask that can run at the same time as yours (a different section, a different data source). It gets its own name and cursor, works through the same tools and finishes on its own; say exactly what it should do and where. At most two per ask; helpers can't call helpers. Don't use it for small or dependent steps.`,
     schema: z.object({ task: z.string().min(8).max(2000), section: z.string().optional() }),
@@ -1567,6 +1953,19 @@ function actorOf(ctx: ToolCtx): Pick<AuditInput, "actor_kind" | "actor_id" | "ac
   const member = crewMember(ctx.crew);
   if (!member && ctx.userId === "agent") return { actor_kind: "service", actor_id: "agent", actor_name: ctx.actor };
   return { actor_kind: "agent", actor_id: member ? member.id : `agent:${ctx.userId}`, actor_name: ctx.actor, for_person: ctx.userId === "agent" ? null : ctx.userId };
+}
+
+/** the same, as the timeline names it (timeline.ts, audit.ts actorScope): an agent by its crew id and name, with whom it works for */
+function scopeActorOf(ctx: ToolCtx): ScopeActor {
+  // the name is the session's: a person's account, a crew member's server-given name, or "<person>'s agent". The
+  // label a caller gave itself (mcp.ts ?as=, a route's own word) is kept only as a claim beside it
+  if (ctx.person) return { kind: "person", id: ctx.userId, name: userName(ctx.userId) ?? ctx.actor };
+  const member = crewMember(ctx.crew);
+  if (member) return { kind: "agent", id: member.id, name: member.name, for: member.userName, forId: member.userId };
+  if (ctx.userId === "agent") return { kind: "agent", id: "agent", name: "Foundation Agent", ...(ctx.actor !== "Foundation Agent" ? { claim: ctx.actor } : {}) };
+  const forName = userName(ctx.userId);
+  const name = `${forName ?? "Someone"}'s agent`;
+  return { kind: "agent", id: `agent:${ctx.userId}`, name, ...(forName ? { for: forName } : {}), forId: ctx.userId, ...(ctx.actor !== name ? { claim: ctx.actor } : {}) };
 }
 
 /**
@@ -1612,8 +2011,11 @@ function targetOf(boardId: string, name: string, input: unknown): string | null 
 /** Run a tool with idempotency on request_id and input validation; every call is recorded (audit.ts). */
 export async function runTool(ctx: ToolCtx, name: string, rawInput: unknown): Promise<unknown> {
   const door: Door = ctx.door ?? (ctx.person ? "http" : "agent-run");
+  // what it acts on, worked out once (the audit rows and the timeline's line share it)
+  let tgt: string | null | undefined;
+  const target = () => (tgt === undefined ? (tgt = targetOf(ctx.boardId, name, rawInput)) : tgt);
   const rec = (r: Partial<AuditInput> & Pick<AuditInput, "decision">) =>
-    audit({ ...actorOf(ctx), board_id: ctx.boardId, door, action: /^[a-z_]{1,40}$/.test(name) ? name : "(not a tool)", target: targetOf(ctx.boardId, name, rawInput), args: rawInput ?? {}, ...r });
+    audit({ ...actorOf(ctx), board_id: ctx.boardId, door, action: /^[a-z_]{1,40}$/.test(name) ? name : "(not a tool)", target: target(), args: rawInput ?? {}, ...r });
   const tool = toolByName(name);
   if (!tool) {
     rec({ decision: "refused", reason: "no such tool", result: "error" });
@@ -1676,21 +2078,37 @@ export async function runTool(ctx: ToolCtx, name: string, rawInput: unknown): Pr
     if (tool.write) await travel(member, stepTarget(ctx.boardId, name, input), doing);
     else setDoing(member, doing);
   }
+  // its trail (worktrail.ts): the step, where it acted, and how it ended
+  const trailStep = member && member.boardId === ctx.boardId ? trailStepStart(member, ctx.boardId, name, input, READ_TOOLS.has(name)) : null;
+  // who this call is, for the timeline: the board writes it makes are theirs, and an agent's call is a line Behind the scenes
+  const actor = scopeActorOf(ctx);
+  const ran = (ok: boolean, result?: unknown) => {
+    trailStepEnd(trailStep, ctx.boardId, ok, result);
+    if (ctx.person) return; // a person's own call is their edits, in Changes
+    // the card it acted on: what it named, or else what it made (a result's id, checked against the board in timeline.ts)
+    const made = result && typeof result === "object" && typeof (result as { id?: unknown }).id === "string" ? (result as { id: string }).id : null;
+    recordToolCall({ board: ctx.boardId, tool: name, ok, actor, read: READ_TOOLS.has(name), target: target(), made, requestKey: key, ...(name === "run_code" ? { codeLines: String((parsed.data as { code?: string }).code ?? "").split("\n").length } : {}) });
+  };
   let out: unknown;
   try {
-    out = await callScope.run(scope, () => tool.run(ctx, parsed.data));
+    out = await callScope.run(scope, () => actorScope.run(actor, () => tool.run(ctx, parsed.data)));
   } catch (e) {
     // a network seam held a service this call wasn't allowed to reach: nothing left, and the agent is told so
     if (e instanceof EgressHeld) {
       recW({ decision: "asked", provenance: "external", service: e.service, reason: "held at the network seam" });
+      ran(false);
       return e.message;
     }
     // the error's words may carry what was asked: only that it was refused, or failed, is kept
     const refused = e instanceof HttpError && e.status === 403;
     recW({ decision: refused ? "refused" : "allowed", reason: refused ? "refused by the tool" : null, approved_by: approved(), result: "error" });
+    // the asker's trail keeps the words (worktrail.ts shows a step's answer to its asker only); the audit row doesn't
+    trailStepEnd(trailStep, ctx.boardId, false, (e as Error)?.message ?? String(e));
+    ran(false);
     throw e;
   }
   recW(scope.asked ? { decision: "asked", reason: scope.asked } : { decision: "allowed", approved_by: approved(), result: "ok" });
+  ran(!scope.asked, out);
   // what a partial tool couldn't reach is said beside what it found
   if (heldNote) out = typeof out === "string" ? `${out}\n\n${heldNote}` : out && typeof out === "object" && !Array.isArray(out) ? { ...(out as object), not_sent: heldNote } : out;
   if (key && !(out && typeof out === "object" && NO_REPLAY.has(out))) {
@@ -1699,3 +2117,11 @@ export async function runTool(ctx: ToolCtx, name: string, rawInput: unknown): Pr
   }
   return out;
 }
+
+// a fed CAD card asked again while wired (cadfeed.ts): through runTool, under the name of the person who set it up, so
+// the board's Allow on the app's tool, the role check and the audit row are the same as any call
+setCadRefresher(async (boardId, cardId) => {
+  const rec = feedRecord(boardId, cardId);
+  if (!rec) return;
+  return runTool({ boardId, actor: "CAD feed", userId: rec.by, door: "route" }, "refresh_cad", { id: cardId });
+});

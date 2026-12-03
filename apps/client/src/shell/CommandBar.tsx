@@ -5,6 +5,7 @@
  * sources stream in after.
  */
 
+import { openNeuron } from "../neuron/open";
 import { goChat, goSettings, goToday } from "../lib/place";
 import { openCouncil } from "../lib/councilOpen";
 import { newCharacter, openCharacterStudio } from "../lib/characterStudio";
@@ -16,8 +17,11 @@ import type { SearchHit } from "@foundation/protocol";
 import { isNight, setNight } from "@foundation/ui";
 import { api, logout, search } from "../lib/api";
 import { addNote, addPanel, appendSectionLocal, createTable, getState, requestSnap, startMachine, startVm, updatePanel } from "../state/store";
-import { askAgent, setUi, toast, useUi } from "../state/ui";
+import { askAgent, getUi, setUi, toast, useUi } from "../state/ui";
+import { refreshSavedApps } from "../lib/frames";
 import { activeBoard } from "../sync/board";
+import { openNoteRecorder } from "../notes/open";
+import { openGridTimeline, openSectionTimeline } from "../timeline/model";
 import { snippetHtml } from "../lib/snippet";
 import { stopAllCrew } from "../state/sessions";
 
@@ -173,15 +177,30 @@ export function CommandBar() {
       { id: "slack-board", glyph: "#", label: "Open the Slack board", hint: "a section for every channel, kept live", run: () => void openSlackBoard() },
       { id: "council", glyph: "⚇", label: "Council: the agents on this grid", hint: "each agent as a character, in its cursor's colour", run: () => openCouncil({ kind: "board" }) },
       ...(sec && st.allSections[sec] ? [{ id: "council-section", glyph: "⚇", label: `Council: the agents in ${st.allSections[sec].name}`, hint: "who's at work in this section", run: () => openCouncil({ kind: "section", id: sec }) }] : []),
+      // the timeline (timeline/): the grid's band, or one section's bar
+      { id: "neuron", glyph: "⌬", label: "Neuron view of this grid", hint: "what reaches it from outside, and how other programs reach it", run: () => openNeuron({ kind: "grid" }) },
+      ...(sec && st.allSections[sec] ? [{ id: "neuron-section", glyph: "⌬", label: `Neuron view of ${st.allSections[sec].name}`, hint: "its council, what flows in and out, what it could give", run: () => openNeuron({ kind: "section", id: sec }) }] : []),
+      { id: "timeline", glyph: "◷", label: "Timeline", hint: "this grid's past: what changed, who was here, what was said", keys: "H", run: () => openGridTimeline() },
+      ...(sec && st.sections[sec] ? [{ id: "timeline-section", glyph: "◷", label: `Timeline of ${st.sections[sec].name}`, hint: "scrub just this section", run: () => openSectionTimeline(sec) }] : []),
       { id: "character-studio", glyph: "☺", label: "Open the Character studio", hint: "inspiration → sheet → 3D model or mesh avatar, for the council", run: () => void openCharacterStudio() },
       ...(sec ? [{ id: "character", glyph: "☺", label: "Add a character to this section", hint: "a card that draws, models and animates an avatar", run: () => void newCharacter(sec) }] : []),
-      { id: "note", glyph: "▤", label: "Add a note", run: () => void addNote(sec) },
+      { id: "note", glyph: "¶", label: "Add a note", run: () => void addNote(sec) },
+      // a voice or video note: the recorder opens on the section; the microphone or camera waits for Record
+      ...(sec && getUi().role !== "viewer"
+        ? [
+            { id: "voice-note", glyph: "◉", label: "Voice note", hint: "leave a short recording here, to be played back", run: () => openNoteRecorder(sec, "audio") },
+            { id: "video-note", glyph: "◉", label: "Video note", hint: "leave a short clip of yourself here", run: () => openNoteRecorder(sec, "video") },
+          ]
+        : []),
       { id: "table", glyph: "⊞", label: "Add a table", run: () => void createTable(sec) },
       { id: "machine", glyph: "▣", label: "Start a machine in this section", hint: "Linux on Kiri or Docker, with a shared terminal", run: () => void startMachine(sec) },
       { id: "native-vm", glyph: "▣", label: "Add a full operating system / WildOS VM", hint: "A local VM from an ISO, desktop and guest commands", run: () => void startVm(sec) },
       { id: "section", glyph: "▥", label: "New section", run: () => void appendSectionLocal(term && !looksLikeUrl(term) ? term : "New section") },
       { id: "upload", glyph: "⇪", label: "Upload files…", hint: "designs, CAD, PDFs, video", run: () => void window.dispatchEvent(new CustomEvent("foundation:upload")) },
       { id: "cad", glyph: "✉", label: "Ask someone for the latest CAD…", hint: "Hermes keeps following up", run: () => askAgent("Ask ") },
+      ...(getUi().role !== "viewer"
+        ? [{ id: "factory-twin", glyph: "▦", label: "Add FactoryForm's digital twin", hint: "the floor and a station twin, stations, the simulated run, CAD", run: () => void layFactoryTwin() }]
+        : []),
       { id: "pipeline", glyph: "◆", label: "Start a design pipeline…", hint: "design → CAD → simulation → release, panel by panel", run: () => askAgent("Start a design pipeline for ") },
       { id: "vision", glyph: "◈", label: "Design something with Vision…", run: () => askAgent("Brief Vision: design ") },
       { id: "stop-crew", glyph: "■", label: "Stop all my agents on this grid", hint: "the crew-wide stop, helpers too", run: () => void stopAllOnBoard() },
@@ -340,6 +359,20 @@ export function openHit(h: SearchHit) {
   if (h.source === "flowform") {
     setUi({ search: true });
     toast("Pull it out of Search onto the grid to bring it in");
+  }
+}
+
+/** FactoryForm's twin from ⌘K: a FactoryForm section is laid (or found) and the camera goes there */
+async function layFactoryTwin() {
+  try {
+    const board = activeBoard()?.boardId ?? "company";
+    const r = await api<{ result: { section: string; already?: boolean } }>(`/api/boards/${encodeURIComponent(board)}/tools/lay_factoryform_twin`, { method: "POST", json: {} });
+    // the lay saved FactoryForm's address as an app: its frames keep their own origin (frameSandbox.ts)
+    await refreshSavedApps();
+    requestSnap({ kind: "section", id: r.result.section });
+    toast(r.result.already ? "This grid already has FactoryForm's twin" : "FactoryForm's twin is here", "ok");
+  } catch (e) {
+    toast((e as Error).message, "bad");
   }
 }
 

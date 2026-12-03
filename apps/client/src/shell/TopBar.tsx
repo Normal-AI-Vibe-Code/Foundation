@@ -17,11 +17,12 @@
  * (shell/WindowControls.tsx), all on the one line.
  */
 
-import { GearGlyph } from "./glyphs";
+import { SunGlyph, TimeGlyph } from "./glyphs";
+import { GRID, toggleGridTimeline, useTimeline } from "../timeline/model";
 import { ToolButtons } from "./Tools";
 import { goToday } from "../lib/place";
 import { ShibaDot, useNotices } from "../today/notices";
-import { ChatButton } from "../chat/ChatButton";
+import { NotificationBell } from "../chat/Bell";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { keys } from "../lib/keys";
 import { motion, AnimatePresence } from "motion/react";
@@ -78,8 +79,63 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
     };
   }, [menu]);
 
+  // the tabs past the strip's edge (2026-11-23, Josh): when the strip is full, a caret at its right end lists the
+  // tabs it cuts off, and the strip fades at the side that's cut
+  const navRef = useRef<HTMLElement>(null);
+  const [clip, setClip] = useState({ left: false, right: false });
+  const [clipped, setClipped] = useState<string[]>([]);
+  const [more, setMore] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const tabKey = tabs.map((b) => b.id).join(" ");
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const left = nav.scrollLeft > 1;
+      const right = nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1;
+      setClip((c) => (c.left === left && c.right === right ? c : { left, right }));
+      // by layout offsets, not on-screen boxes: a tab mid-spring (motion's layout moves) still counts where it lands
+      const out = [...nav.querySelectorAll<HTMLElement>("[data-space-drop]")]
+        .filter((el) => el.offsetLeft < nav.scrollLeft - 1 || el.offsetLeft + el.offsetWidth > nav.scrollLeft + nav.clientWidth + 1)
+        .map((el) => el.dataset.spaceDrop!);
+      setClipped((c) => (c.join(" ") === out.join(" ") ? c : out));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(nav);
+    for (const el of nav.children) ro.observe(el);
+    nav.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      ro.disconnect();
+      nav.removeEventListener("scroll", measure);
+    };
+  }, [tabKey, place.kind, current, more]);
+  // the open tab is never left past the edge: switching to one brings it into the strip
+  useEffect(() => {
+    const nav = navRef.current;
+    const el = nav?.querySelector<HTMLElement>(`[data-space-drop="${CSS.escape(current)}"]`);
+    if (!nav || !el) return;
+    const start = el.offsetLeft;
+    const end = start + el.offsetWidth;
+    if (start < nav.scrollLeft) nav.scrollTo({ left: start, behavior: "smooth" });
+    else if (end > nav.scrollLeft + nav.clientWidth) nav.scrollTo({ left: end - nav.clientWidth, behavior: "smooth" });
+  }, [current, tabKey]);
+  useEffect(() => {
+    if (!more) return;
+    const off = (e: PointerEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setMore(false);
+    };
+    window.addEventListener("pointerdown", off, true);
+    return () => window.removeEventListener("pointerdown", off, true);
+  }, [more]);
+  const hiddenTabs = tabs.filter((b) => clipped.includes(b.id));
+  useEffect(() => {
+    if (more && !hiddenTabs.length) setMore(false);
+  }, [more, hiddenTabs.length]);
+
   const spacesOpen = ui.pane && ui.paneView === "spaces";
   const infoOpen = ui.pane && ui.paneView === "info";
+  const timelineOpen = !!useTimeline(GRID);
 
   return (
     <header className="top-bar">
@@ -88,7 +144,10 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
       {/* over the open menu the group ends on the menu's edge: its width is the menu's less the bar's own inset,
           which a Mac widens for its lights (spaces.css, --bar-inset), so the line lands on the menu's edge there too */}
       <div className={`top-left${ui.pane ? " is-over-pane" : ""}`} style={ui.pane ? ({ "--pane-w": `${ui.paneW}px` } as CSSProperties) : undefined}>
-        {/* Today, in the window's top-left corner (2026-11-17, Josh): the Shiba very small, the word, and what's waiting right beside it */}
+        {/* Today and the bell, one pair in the window's top-left corner (2026-11-26, Josh: the bell was "a bit
+            floating"): over the open menu they keep the corner together and the fold keeps the menu's edge */}
+        <span className="top-today-pair" data-top-today-pair>
+        {/* Today (2026-11-17, Josh): the Shiba very small, the word, and what's waiting right beside it */}
         <button type="button" className={`top-today${place.kind === "today" ? " is-on" : ""}`} onClick={goToday} data-tip={notices.total ? `Today: ${notices.words}` : "Today: the Shiba, your todos, the apps"} data-top-today data-place="today">
           <ShibaDot size={16} />
           <span className="top-word">Today</span>
@@ -98,8 +157,10 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
             </span>
           )}
         </button>
-        {/* ChatForm, right after Today and of its family, with what's waiting on you there (chat/ChatButton.tsx) */}
-        <ChatButton on={place.kind === "chat"} />
+        {/* what was said to me: mentions and direct messages, with a count and a panel (chat/Bell.tsx); the same
+            list is on the Today page, with the notes that tag me on a grid */}
+        <NotificationBell />
+        </span>
         <button
           type="button"
           className={`top-btn pane-fold${spacesOpen ? " is-on" : ""}`}
@@ -112,11 +173,11 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
           <PaneGlyph />
         </button>
       </div>
-      <nav className="tabs" aria-label="Open grids">
+      <nav ref={navRef} className={`tabs${clip.left ? " is-clip-left" : ""}${clip.right ? " is-clip-right" : ""}`} aria-label="Open grids">
         {/* a place that isn't a grid has no tab of its own: Settings shows as a pill while you're there (it's passing, not open work) */}
         {place.kind === "settings" && (
           <div className="tab-pill" data-place-tab="settings">
-            <GearGlyph size={14} />
+            <SunGlyph size={14} />
             Settings
           </div>
         )}
@@ -199,6 +260,21 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
                     <InfoGlyph />
                   </button>
                 )}
+                {/* the grid's timeline (2026-11-25): beside ⓘ, the same size; H */}
+                {on && place.kind === "grid" && (kind === "grid" || kind === "deck") && (
+                  <button
+                    type="button"
+                    className={`tab-info tab-time${timelineOpen ? " is-on" : ""}`}
+                    onClick={toggleGridTimeline}
+                    aria-label={timelineOpen ? "Close this grid's timeline" : "This grid's timeline"}
+                    aria-pressed={timelineOpen}
+                    data-tip="This grid's timeline"
+                    data-kbd="H"
+                    data-tab-time
+                  >
+                    <TimeGlyph size={14} />
+                  </button>
+                )}
                 {tabs.length > 1 && (
                   <button type="button" className="tab-close" onClick={() => onClose(b.id)} aria-label={`Close ${b.name}`} data-tip="Close tab" data-kbd={on ? keys("mod+W") : undefined}>
                     ✕
@@ -209,6 +285,49 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
           })}
         </AnimatePresence>
       </nav>
+      {hiddenTabs.length > 0 && (
+        <div className="tab-more-wrap" ref={moreRef}>
+          <button
+            className={`top-btn tab-more${more ? " is-on" : ""}`}
+            onClick={() => setMore((m) => !m)}
+            aria-label={`${hiddenTabs.length} more ${hiddenTabs.length === 1 ? "tab" : "tabs"}`}
+            aria-haspopup="menu"
+            aria-expanded={more}
+            data-tip="The tabs past the edge"
+            data-tabs-more={hiddenTabs.length}
+          >
+            <span className="tab-more-count">{hiddenTabs.length}</span>
+            <svg width="10" height="10" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+              <path d="M1 2.5l3 3 3-3" />
+            </svg>
+          </button>
+          {more && (
+            <div className="tab-new-menu tab-more-menu" role="menu">
+              {hiddenTabs.map((b) => {
+                const kind = b.kind ?? "grid";
+                return (
+                  <button
+                    key={b.id}
+                    className={`tab-new-item tab-more-item${b.id === current ? " is-current" : ""}`}
+                    role="menuitem"
+                    data-tab-more-item={b.id}
+                    onClick={() => {
+                      setMore(false);
+                      onSwitch(b.id);
+                    }}
+                  >
+                    <span className="tab-glyph">
+                      <SpaceGlyph space={b} />
+                    </span>
+                    <span className="tab-new-name">{b.name}</span>
+                    <span className="tab-new-hint">{KIND_NAME[kind]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
       {!viewer && (
         <div className="tab-new-wrap" ref={menuRef}>
           <button type="button" className="top-btn tab-new" onClick={() => onNew("grid")} aria-label="Create new grid" data-tip="New grid">
@@ -230,7 +349,7 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
           </button>
           {menu && (
             <div className="tab-new-menu" role="menu" aria-label="New grid type">
-              {(["grid", "deck", "page"] as SpaceKind[]).map((k) => (
+              {(["grid", "deck", "page", "note"] as SpaceKind[]).map((k) => (
                 <button
                   key={k}
                   type="button"
@@ -243,7 +362,7 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
                 >
                   <span className="tab-glyph" aria-hidden>{KIND_GLYPH[k]}</span>
                   <span className="tab-new-name">{KIND_NAME[k]}</span>
-                  <span className="tab-new-hint">{k === "grid" ? "sections, cards, apps" : k === "deck" ? "a grid whose sections are slides" : "an app at its address"}</span>
+                  <span className="tab-new-hint">{k === "grid" ? "sections, cards, apps" : k === "deck" ? "a grid whose sections are slides" : k === "note" ? "a page of words, in Notes; it can go on any grid" : "an app at its address"}</span>
                 </button>
               ))}
             </div>

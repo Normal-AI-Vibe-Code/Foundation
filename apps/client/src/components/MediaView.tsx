@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { isNight, onNight } from "@foundation/ui";
 import {
   drawnScale,
@@ -14,6 +14,8 @@ import { useFileSrc } from "../lib/fileSrc";
 import { fetchFile } from "../lib/api";
 import { camera, FAR_ZOOM, onCamera } from "../state/camera";
 import { useCalmAdmit } from "../lib/calm";
+import { arrivalStep } from "../lib/arrival";
+import { aheadScale, cameraCalm, CALM_MS, watchAhead } from "../lib/viewAhead";
 import {
   isLocalDataUrl,
   peekCachedImage,
@@ -31,9 +33,12 @@ import {
   nextLevel,
 } from "../lib/imageLod";
 import "./progressive-image.css";
+import { VideoNoteCard, VoiceNoteCard } from "../notes/NoteCards";
 
 /** Off-screen grace period before an image card sheds its GPU texture down to its tiny 64/256 tier. */
 const VRAM_SHED_MS = 2500;
+/** how long a picture goes on easing after its sharp level replaces the stand-in: the focus (--dur-quick) and the longest wait of the wave (lib/arrival.ts) */
+const SETTLE_MS = 160 + 6 * 40 + 60;
 
 interface Props {
   item: MediaMeta;
@@ -42,7 +47,18 @@ interface Props {
   getScale(): number;
 }
 
-export const MediaView = memo(function MediaView({ item, pos, isActive, getScale }: Props) {
+/**
+ * A media card: a picture, a video, or (2026-11-25) a voice or video note and a sound, which are players
+ * (notes/NoteCards.tsx). A note never autoplays and plays with its sound: it is not a video that starts when
+ * the camera is calm, and a sound has no picture to load levels for.
+ */
+export const MediaView = memo(function MediaView(props: Props) {
+  if (props.item.media === "audio") return <VoiceNoteCard {...props} />;
+  if (props.item.note) return <VideoNoteCard {...props} />;
+  return <PictureView {...props} />;
+});
+
+const PictureView = memo(function PictureView({ item, pos, isActive, getScale }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const image = item.media === "image";
@@ -63,6 +79,30 @@ export const MediaView = memo(function MediaView({ item, pos, isActive, getScale
   const read = useHasAlpha(needAlphaProbe ? item.src : null, item.name);
   const clear = prog.alpha !== null ? prog.alpha : read;
   const night = useNight();
+
+  // How it arrives (2026-11-25). A picture that was in memory when its card mounted is simply there. A cold one
+  // fades in from its well as the 64 px stand-in, blurred, and the sharp level then comes into focus over it; the
+  // focus used to be a pop (the transition went away with the stand-in's class), so the card stays "settling" for
+  // the length of it. And it waits a few steps by its distance from the middle of the screen (lib/arrival.ts), so
+  // a section's pictures fill as a wave from the centre, not in the order their fetches happen to land
+  const [cold] = useState(() => image && !prog.instantSharp);
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (cold) setStep(arrivalStep(viewportDistance(hostRef.current)));
+  }, [cold]);
+  const [settling, setSettling] = useState(false);
+  const wasPreview = useRef(false);
+  useEffect(() => {
+    if (isShowingPreview) {
+      wasPreview.current = true;
+      return;
+    }
+    if (!wasPreview.current) return;
+    wasPreview.current = false;
+    setSettling(true);
+    const t = window.setTimeout(() => setSettling(false), SETTLE_MS);
+    return () => window.clearTimeout(t);
+  }, [isShowingPreview]);
 
   // Keep loaded true once a cached sharp URL is shown immediately
   useEffect(() => {
@@ -163,9 +203,11 @@ export const MediaView = memo(function MediaView({ item, pos, isActive, getScale
               className={
                 (loaded || isShowingPreview ? "is-loaded" : "") +
                 (isShowingPreview ? " f-img-preview" : "") +
+                (settling ? " f-img-settling" : "") +
+                (cold ? " f-img-cold" : "") +
                 (item.invert ? " is-inverted" : "")
               }
-              style={{ width: item.w, height: item.h }}
+              style={step ? ({ width: item.w, height: item.h, "--arrive-step": step } as CSSProperties) : { width: item.w, height: item.h }}
               draggable={false}
               decoding="async"
               onLoad={() => setLoaded(true)}
@@ -219,6 +261,17 @@ function useNear(ref: React.RefObject<HTMLElement | null>, on = true, enterMs = 
   return near;
 }
 
+/** in the view the camera is heading for (lib/viewAhead.ts) */
+function useAhead(ref: React.RefObject<HTMLElement | null>, on: boolean) {
+  const [ahead, setAhead] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !on) return;
+    return watchAhead(el, setAhead);
+  }, [ref, on]);
+  return ahead;
+}
+
 /**
  * Progressive, cached, viewport-prioritized image loading for grid MediaView cards:
  *  - Reads synchronously from L1 on render 1 (zero flash on remount or board switch).
@@ -229,8 +282,13 @@ function useNear(ref: React.RefObject<HTMLElement | null>, on = true, enterMs = 
  */
 function useProgressiveMedia(src: string | null, name: string, cardW: number, ref: React.RefObject<HTMLElement | null>) {
   const bypass = Boolean(src) && (isLodDisabled() || isSkippableImage(src!, name) || isLocalDataUrl(src!));
-  const near = useNear(ref, Boolean(src) && !bypass, 0, 0, "100% 100%");
-  const visible = useNear(ref, Boolean(src) && !bypass, 0, 0, "0px");
+  const watching = Boolean(src) && !bypass;
+  // near: within a screen of the view now, or in the view the camera is heading for (lib/viewAhead.ts), so a zoom
+  // out starts the cards it is about to show as it begins, not as they arrive
+  const nearNow = useNear(ref, watching, 0, 0, "100% 100%");
+  const ahead = useAhead(ref, watching);
+  const near = nearNow || ahead;
+  const visible = useNear(ref, watching, 0, 0, "0px");
   const [shed, setShed] = useState(false);
   const [level, setLevel] = useState<number>(LOD_WIDTHS[0]);
   const [fallbackFailed, setFallbackFailed] = useState(false);
@@ -252,16 +310,30 @@ function useProgressiveMedia(src: string | null, name: string, cardW: number, re
     if (!el || !src || bypass) return;
     const section = el.closest(".section-content") ? (el.closest<HTMLElement>("[data-section-id]")?.dataset.sectionId ?? null) : null;
     let timer = 0;
+    let lastUp = 0;
     let cur = LOD_WIDTHS[0];
-    const want = () => nextLevel(cur, cardW * drawnScale(camera.scale, section) * (window.devicePixelRatio || 1));
+    // a zoom in loads the level for where it lands (the goal's scale), as it starts; a zoom out keeps the level it
+    // has until the camera is calm, so pictures never swap down mid-gesture (each swap is a decode and a new texture)
+    const want = () => nextLevel(cur, cardW * drawnScale(aheadScale(), section) * (window.devicePixelRatio || 1));
     const apply = () => {
-      cur = want();
+      const w = want();
+      if (w < cur && !cameraCalm()) {
+        timer = window.setTimeout(apply, CALM_MS);
+        return;
+      }
+      cur = w;
+      lastUp = performance.now();
       setLevel(cur);
     };
-    apply();
+    cur = want();
+    setLevel(cur);
     const off = onCamera(() => {
+      const w = want();
+      if (w === cur) return;
       clearTimeout(timer);
-      if (want() !== cur) timer = window.setTimeout(apply, 160);
+      // up: at most one step per 120 ms while the zoom goes on; down: once the camera is calm
+      if (w > cur) timer = window.setTimeout(apply, Math.max(0, 120 - (performance.now() - lastUp)));
+      else timer = window.setTimeout(apply, CALM_MS);
     });
     const offFit = section ? subscribe(() => want() !== cur && apply()) : () => {};
     return () => {
@@ -370,9 +442,16 @@ function useProgressiveMedia(src: string | null, name: string, cardW: number, re
   const displayEntry =
     src && !bypass && shed && baseEntry ? (peekShedImage(src, baseEntry.tier) ?? baseEntry) : baseEntry;
 
+  // A 64 px copy is a blurred stand-in only while a cold picture waits for its first real level. Drawn small (its
+  // level is 64) or shed off screen, it is the picture: blurring it then was the flicker of a zoom out, and
+  // focusing it again the flicker of the zoom back in
+  const seenSharp = useRef(false);
+  if (displayEntry && (displayEntry.tier !== 64 || targetTier === 64)) seenSharp.current = true;
+  const isPreview = displayEntry?.tier === 64 && targetTier !== 64 && !shed && !seenSharp.current;
+
   return {
     url: displayEntry?.url,
-    isPreview: displayEntry?.tier === 64,
+    isPreview,
     instantSharp: Boolean(syncEntry && syncEntry.tier !== 64),
     alpha: baseEntry?.alpha ?? syncEntry?.alpha ?? null,
     fallbackOriginal: bypass || fallbackFailed,

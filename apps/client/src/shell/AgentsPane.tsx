@@ -27,6 +27,8 @@
  * DeepSeek, to either group.
  */
 
+import { openTrail } from "../trail/state";
+import { ErrorCard } from "../components/ErrorCard";
 import { CouncilTalk } from "./CouncilTalk";
 import { AddAgent } from "./AddAgent";
 import { BackgroundTasks } from "./BackgroundTasks";
@@ -499,7 +501,7 @@ export function T3AddForm({ presets, local, start, only, models, busy, error, on
         </p>
       )}
       {where === "cloud" && <p className="t3-add-note">{listed ? "The models are Anthropic's, newest first; the address is the vendor's as last published." : "The model id and address are the vendor's as last published: change them if yours differ."}</p>}
-      {error && <p className="t3-words is-bad" role="alert">{error}</p>}
+      {error && <ErrorCard message={error} />}
       <div className="t3-add-foot">
         <button type="button" className="crew-row-btn" onClick={onCancel}>
           Cancel
@@ -564,6 +566,9 @@ export function T3BlockView({ host, viewer, admin = false, busy, section, asking
         <span className="agents-place-words">
           {state === "running" ? `T3${host?.version ? ` ${host.version}` : ""}` : state === "starting" ? "starting" : state === "error" ? "stopped" : "off"}
         </span>
+        <button className="crew-row-btn t3-trail-open" onClick={() => openTrail({})} data-tip="Behind the grid: where each agent is working, on which sections, cards and files, at the same time" data-t3-trail>
+          See their work
+        </button>
         {state === "running" && !viewer && (
           <span className="t3-head-acts">
             <button className="crew-row-btn" onClick={() => onOpen?.()} data-tip="Open T3's own page: every thread, approvals, its settings">
@@ -581,7 +586,7 @@ export function T3BlockView({ host, viewer, admin = false, busy, section, asking
           <span className="thinking-dots"><i /><i /><i /></span> {host?.detail ?? "Starting T3"}
         </p>
       )}
-      {state === "error" && <p className="t3-words is-bad" role="alert">{host?.detail ?? "T3 stopped."}</p>}
+      {state === "error" && <ErrorCard message={host?.detail ?? "T3 stopped."} />}
       {(state === "off" || state === "error") && !viewer && (
         <button className="f-pill t3-start" onClick={onStart} disabled={busy}>
           {state === "error" ? "Start again" : "Start T3"}

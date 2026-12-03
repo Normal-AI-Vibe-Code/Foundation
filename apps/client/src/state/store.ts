@@ -11,8 +11,9 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { isHostable, type HuddleState, type LinkDoc, type PanelDoc } from "@foundation/protocol";
+import { isHostable, type HuddleState, type LinkDoc, type MediaDoc, type NoteSize, type PanelDoc, type TableFeed } from "@foundation/protocol";
 import { workbook } from "../engine/workbook";
+import { sectionStartDefault, type SectionStart } from "../lib/sectionStart";
 
 let idCounter = 0;
 export function uid(prefix: string): string {
@@ -42,6 +43,8 @@ interface ObjectBase {
 export interface TableMeta extends ObjectBase {
   cols: number;
   rows: number;
+  /** the lens on what's wired into it (protocol TableDoc.feed; the server fills the table through it, flows.ts) */
+  feed?: TableFeed;
 }
 
 export interface MapMeta extends ObjectBase {
@@ -55,19 +58,28 @@ export interface NoteMeta extends ObjectBase {
   w: number;
   h: number;
   text: string;
-  /** a text box: written as formatted text, not markdown source (protocol NoteDoc.rich) */
+  /** retired: it marked a "text box" apart from a "markdown note". Every note is one now (protocol NoteDoc.rich) */
   rich?: boolean;
+  /** how large its text is set (unset: "m"; protocol NoteDoc.size) */
+  size?: NoteSize;
+  /** no paper behind it: the words stand on the section itself (protocol NoteDoc.bare) */
+  bare?: boolean;
+  /** the note page this card shows (protocol NoteDoc.ref, docs/notes.md): its words are that page's, not `text` */
+  ref?: string;
 }
 
 export interface MediaMeta extends ObjectBase {
   w: number;
   h: number;
   src: string; // object URL (session-lifetime)
-  media: "image" | "video";
+  /** "audio": a voice note or a sound, drawn as its player (no picture) */
+  media: "image" | "video" | "audio";
   autoplay: boolean; // video only
   muted: boolean; // video only
   /** image only: inverted on a dark ground (protocol MediaDoc.invert) */
   invert?: boolean;
+  /** a voice or video note recorded here (protocol MediaDoc.note; notes/recorder.ts) */
+  note?: MediaDoc["note"];
 }
 
 /** apps, links, files, machines, agents, connectors and asks — see @foundation/protocol */
@@ -1255,6 +1267,7 @@ export function splitSection(sectionId: string, dir: "h" | "v") {
 export function addSectionAdjacent(
   sectionId: string,
   dir: "right" | "below" | "left" | "above",
+  start: SectionStart = "empty",
 ) {
   const s = state.sections[sectionId];
   if (!s) return;
@@ -1302,7 +1315,7 @@ export function addSectionAdjacent(
     activeSectionId: fresh.id,
     snapRequest: { kind: "section", id: fresh.id, nonce: Math.random() },
   });
-  startWithSheet(fresh.id);
+  startSection(fresh.id, start);
   return fresh.id;
 }
 
@@ -1338,19 +1351,24 @@ export function removeSection(id: string) {
   const sections: Record<string, Section> = { ...state.sections };
   delete sections[id];
 
-  // let an aligned neighbor absorb the hole
-  const others = Object.values(sections);
-  const above = others.find((o) => o.c0 === doomed.c0 && o.c1 === doomed.c1 && o.r1 === doomed.r0 - 1);
-  const below = others.find((o) => o.c0 === doomed.c0 && o.c1 === doomed.c1 && o.r0 === doomed.r1 + 1);
-  const left = others.find((o) => o.r0 === doomed.r0 && o.r1 === doomed.r1 && o.c1 === doomed.c0 - 1);
-  const right = others.find((o) => o.r0 === doomed.r0 && o.r1 === doomed.r1 && o.c0 === doomed.c1 + 1);
-  if (above) sections[above.id] = { ...above, r1: doomed.r1 };
-  else if (below) sections[below.id] = { ...below, r0: doomed.r0 };
-  else if (left) sections[left.id] = { ...left, c1: doomed.c1 };
-  else if (right) sections[right.id] = { ...right, c0: doomed.c0 };
+  const grid: GridTracks = { cols: [...state.grid.cols], rows: [...state.grid.rows] };
+  // the grid goes back to how it was before the section was added: its rows (or columns) come out, and a
+  // section that spans across them shrinks back (2026-12-02, Josh: "When I deleted the table it merged the top and
+  // bottom, it should have returned to its previous state"). Only when its tracks are shared does a neighbour
+  // grow into the hole instead
+  if (!removeBand(grid, sections, doomed, "rows") && !removeBand(grid, sections, doomed, "cols")) {
+    const others = Object.values(sections);
+    const above = others.find((o) => o.c0 === doomed.c0 && o.c1 === doomed.c1 && o.r1 === doomed.r0 - 1);
+    const below = others.find((o) => o.c0 === doomed.c0 && o.c1 === doomed.c1 && o.r0 === doomed.r1 + 1);
+    const left = others.find((o) => o.r0 === doomed.r0 && o.r1 === doomed.r1 && o.c1 === doomed.c0 - 1);
+    const right = others.find((o) => o.r0 === doomed.r0 && o.r1 === doomed.r1 && o.c0 === doomed.c1 + 1);
+    if (above) sections[above.id] = { ...above, r1: doomed.r1 };
+    else if (below) sections[below.id] = { ...below, r0: doomed.r0 };
+    else if (left) sections[left.id] = { ...left, c1: doomed.c1 };
+    else if (right) sections[right.id] = { ...right, c0: doomed.c0 };
+  }
 
   // prune tracks nothing spans anymore
-  const grid: GridTracks = { cols: [...state.grid.cols], rows: [...state.grid.rows] };
   pruneEmptyTracks(grid, sections);
 
   const nextActive =
@@ -1369,6 +1387,38 @@ export function removeSection(id: string) {
     snapRequest: { kind: "all", nonce: Math.random() },
     pendingRemoval: null,
   });
+}
+
+/**
+ * Take a removed section's band of rows (or columns) out of the grid, when nothing else lives only inside it:
+ * every other section touching the band spans across it and is longer than it, so each shrinks back by the band
+ * and nothing is left without a cell. The undo of addSectionAdjacent's inserted track. Mutates; false when the
+ * band is shared (a neighbour in the same rows, say), leaving everything as it was.
+ */
+export function removeBand(grid: GridTracks, sections: Record<string, Section>, doomed: Pick<Section, "r0" | "r1" | "c0" | "c1">, axis: "rows" | "cols"): boolean {
+  const [a0, a1] = axis === "rows" ? [doomed.r0, doomed.r1] : [doomed.c0, doomed.c1];
+  const lo = (o: Section) => (axis === "rows" ? o.r0 : o.c0);
+  const hi = (o: Section) => (axis === "rows" ? o.r1 : o.c1);
+  const tracks = axis === "rows" ? grid.rows : grid.cols;
+  const n = a1 - a0 + 1;
+  if (tracks.length - n < 1) return false;
+  const others = Object.values(sections);
+  if (!others.length) return false;
+  for (const o of others) {
+    if (hi(o) < a0 || lo(o) > a1) continue;
+    if (!(lo(o) <= a0 && hi(o) >= a1 && hi(o) - lo(o) + 1 > n)) return false;
+  }
+  tracks.splice(a0, n);
+  for (const o of others) {
+    let l = lo(o);
+    let h = hi(o);
+    if (l > a1) {
+      l -= n;
+      h -= n;
+    } else if (h >= a0) h -= n;
+    sections[o.id] = axis === "rows" ? { ...o, r0: l, r1: h } : { ...o, c0: l, c1: h };
+  }
+  return true;
 }
 
 function getObjectIn(
@@ -1531,8 +1581,8 @@ export function moveSectionToEdge(id: string, edge: BoardEdge) {
   set({ grid, sections, activeSectionId: id });
 }
 
-/** create a fresh section in an uncovered grid cell */
-export function createSectionAt(c: number, r: number) {
+/** create a fresh section in an uncovered grid cell, started as the person's default (lib/sectionStart.ts) */
+export function createSectionAt(c: number, r: number, start: SectionStart = sectionStartDefault()) {
   if (sectionCovering(c, r)) return;
   sectionCount++;
   const fresh: Section = {
@@ -1548,7 +1598,7 @@ export function createSectionAt(c: number, r: number) {
     activeSectionId: fresh.id,
     snapRequest: { kind: "section", id: fresh.id, nonce: Math.random() },
   });
-  startWithSheet(fresh.id);
+  startSection(fresh.id, start);
 }
 
 /**
@@ -1561,6 +1611,17 @@ export function createSectionAt(c: number, r: number) {
 function startWithSheet(sectionId: string) {
   const t = createTable(sectionId, undefined, undefined, { quiet: true });
   setObjectPinned(t.id, true);
+}
+
+/**
+ * Start a fresh section as one of the primitives (lib/sectionStart.ts, 2026-12-02): empty (the default until the
+ * person picks another), the sheet above, a note or a map. "app" leaves it empty here: the + that made it opens
+ * the command bar (SectionView). The camera goes to the section either way.
+ */
+export function startSection(sectionId: string, start: SectionStart) {
+  if (start === "table") startWithSheet(sectionId);
+  else if (start === "note") addNote(sectionId, undefined, { focus: false });
+  else if (start === "map") createMap(sectionId);
   set({ activeSectionId: sectionId, focusLevel: "section", activeObjectId: null, snapRequest: { kind: "section", id: sectionId, nonce: Math.random() } });
 }
 
@@ -1670,6 +1731,30 @@ export function setObjectPinned(id: string, pinned: boolean) {
     if (cols !== obj.cols || rows !== obj.rows) workbook.resize(id, cols, rows);
     tables = { ...tables, [id]: { ...obj, cols, rows, pinned: true, folded: false, float: false } };
     set({ tables, ...unhostFor(sec.id) });
+  }
+}
+
+/**
+ * Cards pasted onto the grid (lib/cardClipboard.ts, state/cardClip.ts), as one change: each into its kind's
+ * slice, a table into the workbook with its cells. A hosted app in the section gives way, as for any card added
+ * there. The last one is selected, so ⌘C right after copies what was just pasted.
+ */
+export function putCards(cards: Array<{ card: AnyObject; cells?: Record<string, string> }>, sectionId: string) {
+  if (!cards.length) return;
+  const next: Partial<Record<ReturnType<typeof slotOf>, Record<string, AnyObject>>> = {};
+  for (const { card } of cards) {
+    const slot = slotOf(card);
+    next[slot] = { ...((next[slot] ?? state[slot]) as Record<string, AnyObject>), [card.id]: card };
+    if ("cols" in card) workbook.addTable(card.id, card.name, card.cols, card.rows);
+  }
+  const last = cards[cards.length - 1].card;
+  set({ ...(next as Partial<AppState>), ...unhostFor(sectionId), activeSectionId: sectionId, activeObjectId: last.id, focusLevel: "object" });
+  for (const { card, cells } of cards) {
+    if (!("cols" in card) || !cells) continue;
+    for (const [k, raw] of Object.entries(cells)) {
+      const [c, r] = k.split(",").map(Number);
+      if (Number.isInteger(c) && Number.isInteger(r) && raw) workbook.setCell(card.id, c, r, raw);
+    }
   }
 }
 
@@ -1833,22 +1918,36 @@ function unhostFor(sectionId: string): Partial<AppState> {
 }
 
 let noteCount = 0;
+/** the note this window just made empty: its maker's caret goes in it (nobody else's does) */
+let freshNote: string | null = null;
+export function takeFreshNote(id: string): boolean {
+  if (freshNote !== id) return false;
+  freshNote = null;
+  return true;
+}
 
-export function addNote(sectionId: string, text?: string, opts: { focus?: boolean } = {}): NoteMeta {
+/**
+ * A note: written as formatted text (bold, headings, lists: a toolbar, as in
+ * a word processor), kept as markdown, which its card can show instead. With
+ * no `text` it starts empty with its maker's caret in it; `at` puts it where
+ * it was asked for.
+ */
+export function addNote(sectionId: string, text?: string, opts: { focus?: boolean; float?: boolean; x?: number; y?: number } = {}): NoteMeta {
   sectionId = leafSection(sectionId); // a section that is a grid of sections: its first one
   noteCount++;
   const meta: NoteMeta = {
     id: uid("note"),
     sectionId,
     name: `Note ${noteCount}`,
-    x: 0,
-    y: 0,
-    w: 420,
-    h: 300,
-    text: text ?? "## New note\n\nDouble-click to edit. **Markdown** works:\n\n- lists\n- `code`\n- [links](https://example.com)",
-    float: false,
+    x: opts.x ?? 0,
+    y: opts.y ?? 0,
+    w: NOTE_W,
+    h: NOTE_H,
+    text: text ?? "",
+    float: opts.float ?? false,
     bornAt: Date.now(),
   };
+  if (text === undefined) freshNote = meta.id;
   set({
     notes: { ...state.notes, [meta.id]: meta },
     ...unhostFor(sectionId),
@@ -1857,45 +1956,24 @@ export function addNote(sectionId: string, text?: string, opts: { focus?: boolea
   });
   return meta;
 }
+/** a new note's size */
+export const NOTE_W = 480;
+export const NOTE_H = 320;
 
-let textCount = 0;
-/** the text box this window just made: its maker's caret goes in it (nobody else's does) */
-let freshTextBox: string | null = null;
-export function takeFreshTextBox(id: string): boolean {
-  if (freshTextBox !== id) return false;
-  freshTextBox = null;
-  return true;
+/** how large a note's text is set; "m" is the usual size and isn't written on the card */
+export function setNoteSize(id: string, size: NoteSize) {
+  const n = state.notes[id];
+  if (!n || (n.size ?? "m") === size) return;
+  const { size: _was, ...rest } = n;
+  set({ notes: { ...state.notes, [id]: size === "m" ? rest : { ...rest, size } } });
 }
 
-/**
- * A text box: a note you write as formatted text (bold, headings, lists: a
- * toolbar, as in a word processor) instead of as markdown source. It starts
- * empty and `at` puts it where it was asked for.
- */
-export function addTextBox(sectionId: string, at: { float?: boolean; x?: number; y?: number } = {}, opts: { focus?: boolean } = {}): NoteMeta {
-  sectionId = leafSection(sectionId);
-  textCount++;
-  const meta: NoteMeta = {
-    id: uid("note"),
-    sectionId,
-    name: `Text ${textCount}`,
-    x: at.x ?? 0,
-    y: at.y ?? 0,
-    w: 480,
-    h: 320,
-    text: "",
-    rich: true,
-    float: at.float ?? false,
-    bornAt: Date.now(),
-  };
-  freshTextBox = meta.id;
-  set({
-    notes: { ...state.notes, [meta.id]: meta },
-    ...unhostFor(sectionId),
-    activeSectionId: sectionId,
-    ...(opts.focus === false ? {} : { snapRequest: { kind: "object" as const, id: meta.id, nonce: Math.random() } }),
-  });
-  return meta;
+/** take the paper from behind a note, or give it back */
+export function setNoteBare(id: string, bare: boolean) {
+  const n = state.notes[id];
+  if (!n || !!n.bare === bare) return;
+  const { bare: _was, ...rest } = n;
+  set({ notes: { ...state.notes, [id]: bare ? { ...rest, bare: true } : rest } });
 }
 
 export function updateNoteText(id: string, text: string) {
@@ -1932,7 +2010,7 @@ export function resizeNote(id: string, w: number, h: number) {
 export function addMedia(
   sectionId: string,
   src: string,
-  media: "image" | "video",
+  media: "image" | "video" | "audio",
   name: string,
   w: number,
   h: number,
@@ -1955,6 +2033,42 @@ export function addMedia(
     media,
     autoplay: true,
     muted: true,
+    float: false,
+    bornAt: Date.now(),
+  };
+  set({
+    media: { ...state.media, [meta.id]: meta },
+    ...unhostFor(sectionId),
+    activeSectionId: sectionId,
+    ...(opts.focus === false ? {} : { snapRequest: { kind: "object" as const, id: meta.id, nonce: Math.random() } }),
+  });
+  return meta;
+}
+
+/**
+ * A voice or video note, once its clip has landed (notes/NoteRecorder.tsx): one change that already carries
+ * `note` and the shared `/files/<id>` src (never a blob: URL), so everyone, and the timeline, sees it whole.
+ * It never plays by itself, and plays with its sound.
+ */
+export function addMediaNote(
+  sectionId: string,
+  card: { media: "audio" | "video"; name: string; w: number; h: number; note: NonNullable<MediaMeta["note"]> },
+  opts: { focus?: boolean } = {},
+): MediaMeta {
+  sectionId = leafSection(sectionId);
+  const meta: MediaMeta = {
+    id: uid("media"),
+    sectionId,
+    name: card.name,
+    x: 0,
+    y: 0,
+    w: card.w,
+    h: card.h,
+    src: `/files/${card.note.fileId}`,
+    media: card.media,
+    autoplay: false,
+    muted: false,
+    note: card.note,
     float: false,
     bornAt: Date.now(),
   };
@@ -2073,6 +2187,18 @@ export function renameTable(id: string, name: string): boolean {
   if (!workbook.renameTable(id, name.trim())) return false;
   set({ tables: { ...state.tables, [id]: { ...t, name: name.trim() } } });
   return true;
+}
+
+/** a table's lens on what's wired into it: the server refills it (an ordinary change: ⌘Z takes it back) */
+export function setTableFeed(id: string, feed: TableFeed) {
+  const t = state.tables[id];
+  if (!t) return;
+  const next: TableFeed = {};
+  if (feed.filter?.trim()) next.filter = feed.filter.trim();
+  if (feed.columns?.trim()) next.columns = feed.columns.trim();
+  if (feed.limit) next.limit = feed.limit;
+  if (JSON.stringify(next) === JSON.stringify(t.feed ?? {})) return;
+  set({ tables: { ...state.tables, [id]: { ...t, feed: next } } });
 }
 
 export function resizeTable(id: string, cols: number, rows: number) {
@@ -2207,6 +2333,7 @@ const PANEL_SIZE: Record<PanelMeta["panel"], [number, number]> = {
   replay: [360, 120],
   local: [480, 420],
   uploader: [960, 1100],
+  chat: [400, 560],
 };
 
 export function addPanel(
@@ -2319,6 +2446,7 @@ export function inputValue(panelId: string, portId: string): unknown {
 
 /** a new named section at the right of the active one (⌘K → New section) */
 export function appendSectionLocal(name: string) {
-  addSectionAdjacent(state.activeSectionId, "right");
+  const start = sectionStartDefault();
+  addSectionAdjacent(state.activeSectionId, "right", start === "app" ? "empty" : start);
   renameSection(state.activeSectionId, name);
 }

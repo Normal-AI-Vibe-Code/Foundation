@@ -2,7 +2,7 @@ import { fullscreenCard, inUse, releaseCard } from "../lib/cardUse";
 import { cardWheel } from "../lib/cardScroll";
 import { installScrollHint, noteAltScroll } from "../lib/scrollHint";
 import { keys } from "../lib/keys";
-import { GESTURE_GAP_MS, startsOnTrackpad, wheelAction, wheelMode } from "../lib/wheel";
+import { wheelAction, wheelMode } from "../lib/wheel";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef } from "react";
 import { motion } from "motion/react";
 import { ShaderBackground } from "../gl/background";
@@ -35,11 +35,12 @@ import {
 import { SectionView } from "./SectionView";
 import { WireLayer } from "./WireLayer";
 import { camera, FAR_ZOOM, publishCamera, publishPointer } from "../state/camera";
+import { publishGoal } from "../lib/viewAhead";
 import { isNight, onNight } from "@foundation/ui";
-import { floorInsets, getUi, setUi, toggleSearch, toggleSession, useUi } from "../state/ui";
-import { TalkButton } from "../shell/Talk";
+import { floorInsets, getUi, setUi, toggleSearch, useUi } from "../state/ui";
+import { HudAsk, TalkButton } from "../shell/Talk";
 import { SearchPop } from "../shell/SearchPane";
-import { PresentGlyph, SearchGlyph, SlidersGlyph } from "../shell/glyphs";
+import { PanelGlyph, PresentGlyph, SearchGlyph } from "../shell/glyphs";
 import { CouncilGlyph } from "../characters/CouncilGlyph";
 import { useOnLocalGrid } from "../panels/LocalView";
 import { ComputerGlyph } from "../shell/glyphs";
@@ -197,6 +198,7 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       bg.uniforms.scale = zoom.value;
     }
     publishCamera(camera.x.value, camera.y.value, zoom.value, containerRef.current);
+    publishGoal(camera.x.goal, camera.y.goal, zoom.goal);
     markCamera(containerRef.current, zoom.value);
   }, [camera, zoom]);
 
@@ -254,7 +256,8 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       const left = f.left ? f.left + FLOOR_FADE / 2 : 0;
       const top = f.top + SAFE_GAP;
       const availW = Math.max(160, vp.w - left - (f.right ? f.right + FLOOR_FADE / 2 : 0));
-      const availH = Math.max(120, vp.h - top - SAFE_BOTTOM);
+      // the grid's timeline, when open, is the floor's foot: framing fits above it (and the bottom bar above that)
+      const availH = Math.max(120, vp.h - top - SAFE_BOTTOM - f.bottom);
       const s = Math.max(
         MIN_SCALE,
         Math.min(cap, (availW * FIT_MARGIN) / rect.w, (availH * FIT_MARGIN) / rect.h),
@@ -613,18 +616,12 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
     publishPointer(null, null);
   }, []);
 
-  /** the wheel gesture in progress: a trackpad's two fingers pan, a mouse wheel zooms (lib/wheel.ts) */
-  const wheelGesture = useRef({ at: 0, trackpad: false });
   const onWheel = useCallback(
     (e: WheelEvent) => {
       const container = containerRef.current;
       if (!container) return;
-      // 2026-11-18: the wheel zooms. What a gesture is (a wheel, or fingers on a trackpad) is decided where it starts
-      const g = wheelGesture.current;
-      const now = performance.now();
-      if (now - g.at > GESTURE_GAP_MS) g.trackpad = !(e.ctrlKey || e.metaKey) && startsOnTrackpad(e);
-      g.at = now;
-      const zooming = wheelAction(e, wheelMode(), g.trackpad) === "zoom";
+      // the wheel zooms (lib/wheel.ts): nothing guesses what kind of device it came from
+      const zooming = wheelAction(e, wheelMode()) === "zoom";
       // panning the grid ends a card's use, so it can't catch the wheel as it slides under the pointer;
       // a zoom keeps the card under the pointer, so a terminal or a desktop in use keeps the keys
       if (!zooming) releaseCard();
@@ -649,7 +646,7 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
           camera.to(cx - (cx - camera.x.goal) * ratio, cy - (cy - camera.y.goal) * ratio);
         }
       } else {
-        // two fingers on a trackpad, Shift+wheel, or a wheel set to pan (Settings → General): the paper moves.
+        // Shift+wheel, a sideways wheel, or a wheel set to pan (Settings → General): the paper moves.
         // Shift turns a plain wheel sideways where the system hasn't already
         const side = e.shiftKey && e.deltaX === 0;
         camera.set(camera.x.value - (side ? e.deltaY : e.deltaX), camera.y.value - (side ? 0 : e.deltaY));
@@ -683,7 +680,7 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
     const el = containerRef.current;
     if (!el) return;
     // No card takes the wheel (lib/cardUse.ts): over an app, a map, a terminal or a list it is the grid's
-    // (it zooms; two fingers on a trackpad pan: lib/wheel.ts), and ⌘/Ctrl-wheel always zooms it. Only the card in use (⌘/Ctrl-click, or full screen) has its own wheel.
+    // (it zooms: lib/wheel.ts), and ⌘/Ctrl-wheel always zooms it. Only the card in use (⌘/Ctrl-click, or full screen) has its own wheel.
     // Caught on the way down, so a card's own scroller (xterm, maplibre, a list) never sees it.
     // Alt-wheel over a card with more in it than fits scrolls through that card (lib/cardScroll.ts);
     // ⌘/Ctrl-wheel always zooms (2026-11-17: the zoom key does one thing).
@@ -866,9 +863,9 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
     const prev = lastInsets.current;
     lastInsets.current = insets;
     const dx = (insets.left - prev.left - (insets.right - prev.right)) / 2;
-    const dy = (insets.top - prev.top) / 2;
+    const dy = (insets.top - prev.top - (insets.bottom - prev.bottom)) / 2;
     if (dx || dy) camera.to(camera.x.goal + dx, camera.y.goal + dy);
-  }, [insets.left, insets.right, insets.top, camera]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [insets.left, insets.right, insets.top, insets.bottom, camera]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ----- render -----
   const size = gridSize(state.grid);
@@ -900,7 +897,7 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
           The floor's edges are set (and transition) on the mask alone: on the viewport, every card under
           it restyled on each frame of a pane opening */}
       {rune && <RuneSurface />}
-      <div className="world-mask" style={{ "--floor-l": `${insets.left}px`, "--floor-t": `${insets.top}px`, "--floor-r": `${insets.right}px` } as CSSProperties}>
+      <div className="world-mask" style={{ "--floor-l": `${insets.left}px`, "--floor-t": `${insets.top}px`, "--floor-r": `${insets.right}px`, "--floor-b": `${insets.bottom}px` } as CSSProperties}>
       <div ref={worldRef} className={"world" + (state.expandedSection && state.sections[state.expandedSection] ? " has-expanded" : "")}>
         {/* Rune draws the grid, its cells and sections on its own canvas; here the web renderer does */}
         {!rune && (<>
@@ -1023,16 +1020,16 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
           />
         ))}
 
-        {/* track resize gutters, one per run of boundary: a boundary between two
-            sections shows its line; one running inside a merged section is
-            invisible until the pointer finds it — both reveal a grab knob */}
-        {gutterSegments(state.grid, sections).map((g) => {
+        {/* track resize gutters, one per stretch of boundary between two sections (or empty cells).
+            A boundary running inside a merged section has none: the grid is resized from the lines
+            between sections only (2026-11-24, Josh) */}
+        {gutterSegments(state.grid, sections).filter((g) => !g.interior).map((g) => {
           const key = `${g.axis}${g.index}:${g.from}`;
           const col = g.axis === "col";
           return (
             <div
               key={key}
-              className={`gutter gutter-${g.axis}${g.interior ? " is-interior" : ""}`}
+              className={`gutter gutter-${g.axis}`}
               style={
                 col
                   ? { left: xo[g.index + 1] - 7, top: yo[g.from] + GUTTER_INSET, height: yo[g.to + 1] - yo[g.from] - GUTTER_INSET * 2 }
@@ -1084,7 +1081,7 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       {/* the bar's room: the open paper, less the grid's council when it stands at the right. The bar folds into
           icons as the room narrows (2026-11-17, Josh: "the bottom bar should collapse as the panel on the right is
           coming in"): shell.css, @container hud */}
-      <div className="hud-room" style={{ left: insets.left, right: insets.right + (councilBoard ? ui.councilW : 0) }}>
+      <div className="hud-room" style={{ left: insets.left, right: insets.right + (councilBoard ? ui.councilW : 0), bottom: insets.bottom }}>
       <motion.div
         className={`hud${councilBoard ? " is-aside" : ""}`}
         layout="position"
@@ -1120,21 +1117,20 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
             <span className="hud-icon-text">{COMMANDS_GLYPH}</span>
           </button>
         </div>
-        <button className={`hud-icon hud-council f-glass${councilBoard ? " is-on" : ""}`} onClick={() => toggleCouncil({ kind: "board" })} aria-pressed={councilBoard} aria-label="Council" data-tip={onLocal ? "Council: this grid's agents. The grid is read from this computer, where its sessions run" : "Council: this grid's agents, as characters. Talk to them, add more"} data-council-open>
-          <CouncilGlyph />
-          {onLocal && (
-            <span className="council-local-badge" aria-hidden>
-              <ComputerGlyph size={10} />
-            </span>
-          )}
-        </button>
-        <div className={`hud-ask-pill f-glass${ui.session ? " is-on" : ""}`}>
-          <button className={`hud-ask${ui.session ? " is-on" : ""}`} onClick={toggleSession} aria-pressed={!!ui.session} data-tip={ui.session ? "Put the conversation away" : "Ask the agent: a conversation beside the canvas"} data-kbd={keys("mod+J")}>
-            <span className="hud-glyph">✦</span>
-            <span className="hud-label">Ask</span>
+        {/* 2026-11-26 (Josh): Ask is a line to every agent on this grid; beside it, two icons on one pill: the council
+            (the agents as characters) and the panel on the right with all of them */}
+        <HudAsk />
+        <div className="hud-icons hud-agents f-glass" role="group" aria-label="This grid's agents">
+          <button className={`hud-icon hud-council${councilBoard ? " is-on" : ""}`} onClick={() => toggleCouncil({ kind: "board" })} aria-pressed={councilBoard} aria-label="Council" data-tip={onLocal ? "Council: this grid's agents. The grid is read from this computer, where its sessions run" : "Council: this grid's agents, as characters. Talk to them, add more"} data-council-open>
+            <CouncilGlyph />
+            {onLocal && (
+              <span className="council-local-badge" aria-hidden>
+                <ComputerGlyph size={10} />
+              </span>
+            )}
           </button>
-          <button className={`hud-ask-gear${ui.agents ? " is-on" : ""}`} onClick={() => setUi({ agents: !ui.agents })} aria-pressed={ui.agents} aria-label="Agents: settings" data-tip="Agents: who's on this grid, add one, what runs in the background" data-hud-agents>
-            <SlidersGlyph size={15} />
+          <button className={`hud-icon hud-agents-open${ui.agents ? " is-on" : ""}`} onClick={() => setUi({ agents: !ui.agents })} aria-pressed={ui.agents} aria-label="All agents: the panel on the right" data-tip="All agents: who's on this grid, add one, what runs in the background" data-hud-agents>
+            <PanelGlyph size={15} />
           </button>
         </div>
       </motion.div>

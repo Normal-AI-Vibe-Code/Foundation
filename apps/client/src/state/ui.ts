@@ -39,13 +39,17 @@ export interface UiState {
   /** "spaces": every space, by recent or by project folder · "info": the open space's own people and activity */
   paneView: "spaces" | "info";
   /** how the side menu lists grids: by when this device last opened each, or all of them as a tree (grids inside grids); or the ChatForm conversations kept there (chat/SideChats.tsx) */
-  spacesView: "recent" | "all" | "chats";
+  spacesView: "recent" | "all" | "notes" | "chats";
+  /** a grid's own note open full size over its grid, from the side menu's Notes (notes/NotePage.tsx GridNoteFull) */
+  noteOpen: { board: string; note: string } | null;
   /** a strip the open place lays under the top bar (Settings' tabs over a grid): the grid frames itself below it */
   strip: number;
   /** the grid's council, open as a band under the top bar (characters/Council.tsx): the grid starts below it */
   councilH: number;
   /** how wide the grid's council stands at the bottom right (Council.tsx measures it): the bottom bar keeps clear of it */
   councilW: number;
+  /** the grid's timeline, open as a band along the grid's foot (timeline/TimelineBar.tsx measures it): the grid frames above it */
+  timelineH: number;
   /** the top bar's tabs: the spaces open in this window (board ids), in order */
   spaces: string[];
   /** sessions opened in this window, and the one showing in the session column (null: none) */
@@ -84,7 +88,7 @@ export interface UiState {
 }
 
 /** the built-in tools, at the top bar's right end (shell/Tools.tsx) */
-export type ToolId = "terminal" | "browser" | "files" | "changes" | "t3";
+export type ToolId = "chat" | "terminal" | "browser" | "files" | "changes" | "t3";
 
 export const TOP_BAR = 44;
 export const WIDTHS = {
@@ -125,10 +129,12 @@ let ui: UiState = {
   pane: s0.pane ?? true,
   paneW: clampW(s0.paneW, WIDTHS.pane),
   paneView: s0.paneView === "info" ? "info" : "spaces",
-  spacesView: s0.spacesView === "recent" ? "recent" : s0.spacesView === "chats" ? "chats" : "all",
+  spacesView: s0.spacesView === "recent" ? "recent" : s0.spacesView === "chats" ? "chats" : s0.spacesView === "notes" ? "notes" : "all",
+  noteOpen: null,
   strip: 0,
   councilH: 0,
   councilW: 0,
+  timelineH: 0,
   spaces: Array.isArray(s0.spaces) ? s0.spaces.filter((id) => typeof id === "string").slice(0, 24) : [],
   sessions: Array.isArray(s0.sessions) ? s0.sessions.filter((t) => t && typeof t.id === "string").slice(0, 12) : [],
   session: null,
@@ -229,7 +235,7 @@ if (typeof window !== "undefined") {
 export function floorInsets(u: UiState = ui) {
   if (u.presenting) return { left: 0, top: 0, right: 0, bottom: 0 };
   const session = u.session ? u.sessionW : 0;
-  return { left: (u.pane ? u.paneW : 0) + session, top: TOP_BAR + u.strip + u.councilH, right: u.search ? u.searchW : u.tool ? u.toolW : u.agents || u.agentInfo || u.detail ? u.agentsW : 0, bottom: 0 };
+  return { left: (u.pane ? u.paneW : 0) + session, top: TOP_BAR + u.strip + u.councilH, right: u.search ? u.searchW : u.tool ? u.toolW : u.agents || u.agentInfo || u.detail ? u.agentsW : 0, bottom: u.timelineH };
 }
 
 /** ⌘F and the bar's search pill: search where it was last kept (over the bar, or pinned on the right), or put it away */

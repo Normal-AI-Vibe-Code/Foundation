@@ -1,8 +1,11 @@
-import { keys } from "../lib/keys";
-import { CouncilGlyph } from "../characters/CouncilGlyph";
+import { CHAT_MESSAGE_MIME, noteFromMessage, type DraggedMessage } from "../chat/chatDrop";
+import { CHAT_REMOTE } from "../chat/server";
+import { fetchFile } from "../lib/api";
 import { SectionCouncilChip } from "../characters/SectionCouncilChip";
+import { NeuronGlyph } from "../neuron/NeuronGlyph";
+import { openNeuron } from "../neuron/open";
 import { LocalSectionChip } from "../panels/LocalView";
-import { openCouncil, toggleCouncil } from "../lib/councilOpen";
+import { openCouncil } from "../lib/councilOpen";
 import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -11,17 +14,11 @@ import {
   SECTION_HEADER,
   Section,
   addNote,
-  startMachine,
-  startVm,
-  addTextBox,
-  addSectionAdjacent,
   getState,
   cellAtWorld,
   edgeAtWorld,
   moveSectionToEdge,
   type BoardEdge,
-  createMap,
-  createTable,
   effectivePos,
   gridSize,
   levelUp,
@@ -42,7 +39,6 @@ import {
   startSectionEase,
   setActiveSection,
   setSectionDragTarget,
-  setSectionHost,
   splitSection,
   useSection,
 } from "../state/store";
@@ -52,21 +48,29 @@ import { TableView } from "./TableView";
 const MapView = lazy(() => import("./MapView").then((m) => ({ default: m.MapView })));
 import { NoteView } from "./NoteView";
 import { MediaView } from "./MediaView";
-import { PANEL_GLYPH, PanelActions, PanelView } from "../panels/PanelView";
+import { PANEL_GLYPH, PanelView } from "../panels/PanelView";
 import { SlackMark } from "./SlackMark";
 import { SectionCrew } from "./SectionCrew";
-import { FullscreenButton } from "./Fullscreen";
 import { isHostable } from "@foundation/protocol";
 import { isPanel } from "../state/store";
 import { ingest, ingestDrop } from "../lib/ingest";
 import { SectionEmpty } from "../panels/SectionEmpty";
+import { SectionStartPicker, addSectionAs, startAt, type AddSide } from "./SectionStartPicker";
+import { sectionStartKind, useSectionStartDefault, type SectionStart } from "../lib/sectionStart";
+import { addChatPicker } from "../chat/gridChatPlace";
 import { SectionRewind } from "../panels/ReplayView";
-import { setUi } from "../state/ui";
+import { TimelinePast } from "../timeline/TimelinePast";
+import { SectionClock, SectionTimeline } from "../timeline/SectionTimeline";
+import { NoteRecorderHost } from "../notes/NoteRecorder";
+import { toast } from "../state/ui";
+import { activeBoard } from "../sync/board";
+import { NOTE_PAGE_MIME, placeNote } from "../notes/noteSync";
 import { openContextMenu } from "./ContextMenu";
 import { sectionMenuItems } from "./sectionMenu";
+import { SectionTools } from "./SectionTools";
 import { cardMenuItems } from "./cardMenu";
 import { countRender } from "../state/renders";
-import { askGrid, gridOfSection, makeSectionAGrid, openAsGrid, staysBehind, useGridAsk } from "../lib/subgrid";
+import { askGrid, gridOfSection, makeSectionAGrid, openAsGrid, putGridBack, staysBehind, useGridAsk } from "../lib/subgrid";
 import { openGrid } from "../lib/grids";
 
 interface Props {
@@ -108,6 +112,8 @@ export const SectionView = memo(function SectionView({
   const [renaming, setRenaming] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [dropping, setDropping] = useState(false);
+  // the layout tools folded into one button on a narrow section: whether that button has them out
+  const [layoutOut, setLayoutOut] = useState(false);
 
   // ----- drag the whole section to another grid cell -----
   const moveDrag = useRef({
@@ -293,6 +299,19 @@ export const SectionView = memo(function SectionView({
     (e: React.DragEvent) => {
       e.preventDefault();
       setDropping(false);
+      // a message pulled out of a conversation (chat/chatDrop.ts): a note with who said it, and its pictures
+      const said = e.dataTransfer.getData(CHAT_MESSAGE_MIME);
+      if (said) {
+        void dropMessage(section.id, said);
+        return;
+      }
+      // a note page from the side menu's Notes (docs/notes.md): a card here showing it, the same note
+      const page = e.dataTransfer.getData(NOTE_PAGE_MIME);
+      if (page) {
+        const board = activeBoard()?.boardId;
+        if (board) void placeNote(board, page, section.id).then((err) => err && toast(err, "bad"));
+        return;
+      }
       // folders too: walked and laid out as a group (the entries must be read during the event)
       void ingestDrop(section.id, e.dataTransfer);
     },
@@ -308,7 +327,7 @@ export const SectionView = memo(function SectionView({
       e.preventDefault();
       e.stopPropagation();
       setActiveSection(section.id);
-      openContextMenu(e.clientX, e.clientY, sectionMenuItems(section, worldPoint(e.clientX, e.clientY), { host, hostable, isOpen, isGrid, canRemove, upload: () => fileRef.current?.click() }));
+      openContextMenu(e.clientX, e.clientY, sectionMenuItems(section, worldPoint(e.clientX, e.clientY), { host, hostable, isOpen, isGrid, canRemove, upload: () => fileRef.current?.click(), screen: { x: e.clientX, y: e.clientY } }));
     },
     [section.id, canRemove, host, hostable, worldPoint, section, isOpen, isGrid],
   );
@@ -316,7 +335,7 @@ export const SectionView = memo(function SectionView({
   // ----- right-click on a card: the card's own menu (components/cardMenu.ts) -----
   // A table's cells answer with their own (rows, columns) and stop the event before it gets here
   const onCardContextMenu = useCallback((e: React.MouseEvent, id: string) => {
-    const items = cardMenuItems(id);
+    const items = cardMenuItems(id, { x: e.clientX, y: e.clientY });
     if (!items) return;
     e.preventDefault();
     e.stopPropagation();
@@ -451,12 +470,19 @@ export const SectionView = memo(function SectionView({
         )}
         {/* a section that follows a Slack channel says how that connection stands */}
         <SlackMark sectionId={section.id} />
+        {/* the section's timeline: its clock beside its name, quiet, always there (the right end of a section wider
+            than the window is off screen; this end is where the name is read) */}
+        {!mini && <SectionClock sectionId={section.id} variant="rest" />}
 
         {/* at rest, what a section is: somewhere agents build with you, and a grid of its own to open */}
         {!mini && (
           <span className="section-rest">
             {localKey && <LocalSectionChip projectKey={localKey} />}
             <SectionCouncilChip sectionId={section.id} sectionName={section.name} />
+            <button type="button" className="sec-agents-chip sec-neuron-chip" data-tip={`Neuron view: what flows into and out of ${section.name}, and what it could give`} aria-label={`Neuron view of ${section.name}`} data-sec-neuron onClick={() => openNeuron({ kind: "section", id: section.id })}>
+              <NeuronGlyph size={13} />
+              In · out
+            </button>
             {(!host || childGrid) && (
               <button
                 type="button"
@@ -465,54 +491,54 @@ export const SectionView = memo(function SectionView({
                 aria-label={isOpen ? "Back up a level" : childGrid ? "Open the grid" : isGrid ? "Open its grid" : "Open as its own grid"}
                 onClick={() => (isOpen ? levelUp() : isGrid ? openLevel(section.id) : openAsGrid(section.id, host))}
               >
-                {isOpen ? "⤡" : "⤢"}
+                {isOpen ? "⤡" : "▦"}
               </button>
             )}
           </span>
         )}
 
-        {/* tools wait in the top-right corner until the pointer is on the section */}
+        {/* the section's shape, on the left after its name: split it, fit it to the screen, open it as a grid.
+            On a narrow section they fold into one button (a container query, App.css) */}
         {!mini && (
-        <div className="section-tools" role="toolbar" aria-label={`${section.name} tools`}>
-          {host && (
-            <div className="sec-group">
-              <PanelActions panel={host} ask={false} />
-              <FullscreenButton id={host.id} />
-              {tool(`Show ${host.name} as a card`, "◱", () => setSectionHost(section.id, null))}
-            </div>
-          )}
-          <div className="sec-group">
-            {hostable && tool(`Let ${hostable.name} fill the section`, "◳", () => setSectionHost(section.id, hostable.id))}
-            {!host &&
-              tool("Open an app or link", "◳", () => {
-                setActiveSection(section.id);
-                setUi({ command: true });
-              }, "", keys("mod+L"))}
-            {tool("Add a table", "⊞", () => createTable(section.id))}
-            {tool("Add a map", "◍", () => createMap(section.id))}
-            {tool("Add a note", "▤", () => addNote(section.id))}
-            {tool("Upload an image or video", "⇪", () => fileRef.current?.click(), "", keys("mod+U"))}
-            {tool("Start a machine here: Linux on Kiri or Docker", "▣", () => startMachine(section.id))}
-            {tool("Add a full operating system here: WildOS VM", "▣", () => startVm(section.id))}
-          </div>
-          <div className="sec-group">
-            {tool("Split into two columns", "◫", () => splitSection(section.id, "h"))}
-            {tool("Split into two rows", "⬓", () => splitSection(section.id, "v"))}
-            {childGrid && !isOpen
-              ? tool("Open the grid", "⤢", () => openGrid(childGrid))
-              : host && !isOpen
-                ? tool("Fill the screen with this section", "⤢", () => requestSnap({ kind: "section", id: section.id }))
+          <div className={"sec-layout" + (layoutOut ? " is-out" : "")} role="toolbar" aria-label={`${section.name} layout`}>
+            <button
+              type="button"
+              className="sec-tool sec-layout-more"
+              data-tip="Split, fit and open"
+              aria-label="Split, fit and open"
+              aria-expanded={layoutOut}
+              onClick={() => setLayoutOut((o) => !o)}
+            >
+              <LayoutGlyph />
+            </button>
+            <div className="sec-layout-items" onClick={() => setLayoutOut(false)}>
+              {tool("Split into two columns", "◫", () => splitSection(section.id, "h"))}
+              {tool("Split into two rows", "⬓", () => splitSection(section.id, "v"))}
+              {!isOpen && tool("Fit the section to the screen", <FitGlyph />, () => requestSnap({ kind: "section", id: section.id }))}
+              {childGrid && !isOpen
+                ? tool("Open the grid", "▦", () => openGrid(childGrid))
                 : isOpen
                   ? tool("Back up a level", "⤡", () => levelUp(), "", "Esc")
                   : isGrid
-                    ? tool("Open its grid", "⤢", () => openLevel(section.id))
-                    : tool("Open as its own grid", "⤢", () => openAsGrid(section.id, host))}
+                    ? tool("Open its grid", "▦", () => openLevel(section.id))
+                    : tool(host ? `Open as its own grid: ${host.name} goes into a grid inside this one` : "Open as its own grid", "▦", () => askGrid(section.id))}
+              {childGrid && !isOpen && tool("Put the grid back into this section", "⤓", () => askGrid(section.id, "back"))}
+            </div>
           </div>
-          <div className="sec-group">
-            {tool("Council: this section's agents. Talk to them, add more", <CouncilGlyph size={14} />, () => toggleCouncil({ kind: "section", id: section.id }), "sec-agent sec-council")}
-            {canRemove && !isOpen && tool("Remove this section…", "✕", () => setConfirming(true), "sec-remove")}
-          </div>
-        </div>
+        )}
+
+        {/* the rest wait in the top-right corner until the pointer is on the section */}
+        {/* on a narrow section the ones it can spare fold into More (SectionTools.tsx) */}
+        {!mini && (
+          <SectionTools
+            section={section}
+            host={host}
+            hostable={hostable}
+            isOpen={isOpen}
+            canRemove={canRemove}
+            upload={() => fileRef.current?.click()}
+            onRemove={() => setConfirming(true)}
+          />
         )}
       </div>
 
@@ -550,9 +576,36 @@ export const SectionView = memo(function SectionView({
         )}
       </AnimatePresence>
 
+      {/* put the grid back (the undo): it moves everyone's cards and archives the grid, so it asks first */}
+      <AnimatePresence>
+        {(gridAsk === "back" || gridAsk === "putting") && !mini && (
+          <motion.div
+            className="confirm-pop grid-ask"
+            role="alertdialog"
+            aria-label={`Put ${host?.name ?? section.name} back into this section?`}
+            initial={{ opacity: 0, y: -10, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.94 }}
+            transition={{ type: "spring", stiffness: 400, damping: 26 }}
+          >
+            <span className="grid-ask-words">
+              Put <b>{host?.name ?? section.name}</b> back into this section? Its cards come back here and the grid is archived (its history is kept).
+            </span>
+            <motion.button className="confirm-btn primary" whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} disabled={gridAsk === "putting"} onClick={() => void putGridBack(section.id)}>
+              {gridAsk === "putting" ? "Putting it back…" : "Put it back"}
+            </motion.button>
+            {gridAsk === "back" && (
+              <motion.button className="confirm-btn" whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} onClick={() => askGrid(null)}>
+                Cancel
+              </motion.button>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* make it a grid of its own: it moves everyone's cards, so it asks first */}
       <AnimatePresence>
-        {gridAsk && !mini && (
+        {(gridAsk === "ask" || gridAsk === "making") && !mini && (
           <motion.div
             className="confirm-pop grid-ask"
             role="alertdialog"
@@ -612,6 +665,10 @@ export const SectionView = memo(function SectionView({
         <div ref={contentRef} className="section-content">
           {/* a clock card off "now": this section as it was, for this viewer only (ReplayView.tsx) */}
           {!mini && <SectionRewind sectionId={section.id} />}
+          {/* a timeline off "now" (the grid's, or this section's own): this section as it was, for this viewer only */}
+          {!mini && <TimelinePast sectionId={section.id} />}
+          {/* the voice and video note recorder, when it's open for this section (drawn on the screen, not the grid) */}
+          {!mini && <NoteRecorderHost sectionId={section.id} />}
           {objects.map((o) => {
             const pos = layout.get(o.id) ?? { x: o.x, y: o.y };
             const isObjActive = view.activeObjectId === o.id;
@@ -653,9 +710,9 @@ export const SectionView = memo(function SectionView({
             name={section.name}
             onUpload={() => fileRef.current?.click()}
             onNote={() => addNote(section.id)}
-            onText={() => addTextBox(section.id)}
             onAsk={() => openCouncil({ kind: "section", id: section.id })}
             onFocus={() => setActiveSection(section.id)}
+            onChannel={() => void addChatPicker(section.id)}
           />
         )}
 
@@ -680,6 +737,9 @@ export const SectionView = memo(function SectionView({
           getScale={getScale}
         />
       )}
+
+      {/* the section's own timeline, unfolding from under its header (timeline/SectionTimeline.tsx) */}
+      {!mini && <SectionTimeline sectionId={section.id} />}
 
       {/* add-section affordances on all four edges (an opened section adds beside itself, in its own grid) */}
       {!mini && ADD_EDGES.map((e) => (
@@ -738,7 +798,7 @@ function MiniGrid({
 /** a pinned card sits at its section body's own corner */
 const PIN_POS = { x: 0, y: 0 };
 
-const ADD_EDGES: Array<{ side: "right" | "below" | "left" | "above"; label: string }> = [
+const ADD_EDGES: Array<{ side: AddSide; label: string }> = [
   { side: "right", label: "Add a section to the right" },
   { side: "below", label: "Add a section below" },
   { side: "left", label: "Add a section to the left" },
@@ -751,46 +811,174 @@ const ADD_EDGES: Array<{ side: "right" | "below" | "left" | "above"; label: stri
  * the double-click window and a second click cancels it (the double-click then
  * zooms as it would on empty paper, GridViewport). The button answers the
  * press at once (it squeezes and rings), so the wait doesn't read as lag.
+ * The section starts as the person's default (lib/sectionStart.ts); a press
+ * dragged out of the + (or held) opens the picker of what it can start as.
  */
 export const ADD_DELAY_MS = 300;
+/** how far a press moves, or how long it's held, before it opens the picker */
+const PICK_DRAG_PX = 6;
+const PICK_HOLD_MS = 420;
 const addSpring = { type: "spring", stiffness: 500, damping: 22 } as const;
-function AddSectionButton({ sectionId, side, label }: { sectionId: string; side: "right" | "below" | "left" | "above"; label: string }) {
+function AddSectionButton({ sectionId, side, label }: { sectionId: string; side: AddSide; label: string }) {
   const pending = useRef<number | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const press = useRef<{ x: number; y: number; pointerId: number; hold: number } | null>(null);
+  const swallowClick = useRef(false);
   const [armed, setArmed] = useState(false);
+  const [picker, setPicker] = useState<{ held: boolean } | null>(null);
+  const [hover, setHover] = useState<SectionStart | null>(null);
+  const def = useSectionStartDefault();
   useEffect(() => () => {
     if (pending.current) window.clearTimeout(pending.current);
+    if (press.current) window.clearTimeout(press.current.hold);
   }, []);
+  const add = (start: SectionStart) => addSectionAs(sectionId, side, start);
+  const openPicker = () => {
+    const p = press.current;
+    if (!p) return;
+    window.clearTimeout(p.hold);
+    if (pending.current) window.clearTimeout(pending.current);
+    pending.current = null;
+    setArmed(false);
+    setPicker({ held: true });
+    try {
+      btn.current?.setPointerCapture(p.pointerId);
+    } catch {
+      /* synthetic */
+    }
+  };
+  const tip = `${label} · starts as ${sectionStartKind(def).title.toLowerCase()} · drag for more`;
   return (
-    <motion.button
-      className={`add-btn add-section-${side}${armed ? " is-armed" : ""}`}
-      whileHover={{ scale: 1.15 }}
-      whileTap={{ scale: 0.8 }}
-      transition={addSpring}
-      data-tip={label}
-      aria-label={label}
-      onClick={(e) => {
-        if (pending.current) window.clearTimeout(pending.current);
-        pending.current = null;
-        // the second click of a double-click: not an add
-        if (e.detail > 1) {
-          setArmed(false);
-          return;
-        }
-        // keyboard presses (detail 0) are deliberate: add at once
-        if (e.detail === 0) {
-          addSectionAdjacent(sectionId, side);
-          return;
-        }
-        setArmed(true);
-        pending.current = window.setTimeout(() => {
+    <>
+      <motion.button
+        ref={btn}
+        className={`add-btn add-section-${side}${armed ? " is-armed" : ""}${picker ? " is-picking" : ""}`}
+        whileHover={{ scale: 1.15 }}
+        whileTap={{ scale: 0.8 }}
+        transition={addSpring}
+        data-tip={picker ? undefined : tip}
+        aria-label={tip}
+        aria-haspopup="menu"
+        aria-expanded={!!picker}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          press.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, hold: window.setTimeout(openPicker, PICK_HOLD_MS) };
+        }}
+        onPointerMove={(e) => {
+          const p = press.current;
+          if (!p) return;
+          if (!picker) {
+            if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > PICK_DRAG_PX) openPicker();
+            return;
+          }
+          if (picker.held) setHover(startAt(e.clientX, e.clientY));
+        }}
+        onPointerUp={(e) => {
+          const p = press.current;
+          press.current = null;
+          if (p) window.clearTimeout(p.hold);
+          if (!picker?.held) return;
+          // the press that opened the picker: let go on a tile adds that; anywhere else leaves the picker open
+          swallowClick.current = true;
+          const at = startAt(e.clientX, e.clientY);
+          setHover(null);
+          if (at) {
+            setPicker(null);
+            add(at);
+          } else setPicker({ held: false });
+        }}
+        onPointerCancel={() => {
+          if (press.current) window.clearTimeout(press.current.hold);
+          press.current = null;
+          setHover(null);
+          if (picker) setPicker({ held: false });
+        }}
+        onClick={(e) => {
+          if (swallowClick.current) {
+            swallowClick.current = false;
+            return;
+          }
+          if (picker) {
+            setPicker(null);
+            return;
+          }
+          if (pending.current) window.clearTimeout(pending.current);
           pending.current = null;
-          setArmed(false);
-          addSectionAdjacent(sectionId, side);
-        }, ADD_DELAY_MS);
-      }}
-    >
-      +
-    </motion.button>
+          // the second click of a double-click: not an add
+          if (e.detail > 1) {
+            setArmed(false);
+            return;
+          }
+          // keyboard presses (detail 0) are deliberate: add at once
+          if (e.detail === 0) {
+            add(def);
+            return;
+          }
+          setArmed(true);
+          pending.current = window.setTimeout(() => {
+            pending.current = null;
+            setArmed(false);
+            add(def);
+          }, ADD_DELAY_MS);
+        }}
+        onContextMenu={(e) => {
+          // a right-click opens the picker too
+          e.preventDefault();
+          e.stopPropagation();
+          setPicker({ held: false });
+        }}
+      >
+        +
+      </motion.button>
+      {picker && (
+        <SectionStartPicker
+          anchor={btn}
+          side={side}
+          hover={picker.held ? hover : null}
+          onPick={(start) => {
+            setPicker(null);
+            add(start);
+          }}
+          onClose={(refocus) => {
+            setPicker(null);
+            setHover(null);
+            if (refocus) btn.current?.focus();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const glyph = { width: 13, height: 13, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
+
+/** fit to the screen: four corners framing the section (full screen is the outward arrows, Fullscreen.tsx) */
+export function FitGlyph() {
+  return (
+    <svg {...glyph}>
+      <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
+      <rect x="5.5" y="5.5" width="5" height="5" rx="1" />
+    </svg>
+  );
+}
+
+/** the layout tools folded into one: a section split in two, with a caret */
+export function LayoutGlyph() {
+  return (
+    <svg {...glyph}>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M8 3v10" />
+    </svg>
+  );
+}
+
+/** a whole operating system: a screen on a stand */
+export function OsGlyph() {
+  return (
+    <svg {...glyph}>
+      <rect x="2" y="2.5" width="12" height="8.5" rx="1.5" />
+      <path d="M6 13.5h4M8 11v2.5" />
+    </svg>
   );
 }
 
@@ -802,4 +990,33 @@ function colName(col: number): string {
     n = Math.floor(n / 26) - 1;
   } while (n >= 0);
   return s;
+}
+
+/** a message dragged out of ChatForm, put down in a section: a note, and its files from Foundation's own archive */
+async function dropMessage(sectionId: string, raw: string) {
+  let m: DraggedMessage;
+  try {
+    m = JSON.parse(raw) as DraggedMessage;
+  } catch {
+    return;
+  }
+  const n = noteFromMessage(m);
+  const others = CHAT_REMOTE ? m.files.map((f) => f.name) : [];
+  const body = [`**${n.title}**`, n.body, others.length ? others.map((x) => `📎 ${x}`).join("\n") : ""].filter(Boolean).join("\n\n");
+  if (n.body || others.length || !m.files.length) addNote(sectionId, body);
+  if (CHAT_REMOTE || !m.files.length) return;
+  const files = await Promise.all(
+    m.files.map(async (f) => {
+      try {
+        const res = await fetchFile(f.src);
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        return new File([blob], f.name, { type: f.mime || blob.type });
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const got = files.filter((f): f is File => !!f);
+  if (got.length) void ingest(sectionId, got);
 }

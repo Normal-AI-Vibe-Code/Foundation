@@ -24,6 +24,10 @@ import { CLIENT, person, settle, waitLive } from "./helpers";
 const SHOTS = "../../docs/evidence/2026-11-15_one-interface/council";
 /** 2026-11-24: one bar over each head, the run card, the one silhouette, seats as wide as their figures */
 const NEW = "../../docs/evidence/2026-11-24_council-harness";
+/** 2026-11-25: the silhouette with the +, the pane while pointing, a run step by step */
+const TRACE = "../../docs/evidence/2026-11-25_council-trace-cad";
+// the card at rest and waking (2026-11-25)
+const PERF = "../../docs/evidence/2026-11-25_character-grid-perf";
 const MESHY = `http://127.0.0.1:${process.env.E2E_MESHY_PORT ?? "4445"}`;
 let ada: Page;
 let ctx: BrowserContext;
@@ -142,6 +146,17 @@ async function oneBar(seat: Locator) {
       off: bar ? Math.abs(bar.left + bar.width / 2 - (crop.left + crop.width / 2)) : 99,
       says: el.querySelectorAll("[data-council-say]").length,
       saysInBar: el.querySelectorAll(".council-bar [data-council-say]").length,
+      // the line is a pill of its own right under the bar (2026-11-26), with no box around the two
+      sayUnderBar: (() => {
+        const say = el.querySelector("[data-council-say]")?.getBoundingClientRect();
+        return !!bar && !!say && say.top >= bar.bottom - 1 && say.top - bar.bottom <= 12;
+      })(),
+      boxed: (() => {
+        const wrap = el.querySelector(".council-bar-wrap");
+        if (!wrap) return true;
+        const cs = getComputedStyle(wrap);
+        return cs.boxShadow !== "none" || cs.backgroundColor !== "rgba(0, 0, 0, 0)";
+      })(),
       barAboveHead: bar ? bar.bottom <= crop.top + 1 : false,
     };
   });
@@ -281,6 +296,62 @@ test("a 3D character, a press at a time: each button says its cost, the card sho
   await ada.screenshot({ path: `${SHOTS}/11_card-ready-happy.png` });
 });
 
+test("a card rests on its picture: the model drawn once and kept; under the pointer it plays, cross-faded, and goes back", async () => {
+  // (2026-11-25, characters/stagePolicy.ts) every card on screen used to play. Now a card away from the pointer and
+  // not drawn large holds a picture: no canvas of its own, no frames
+  const c = card(ada, "Mochi");
+  const poster = c.locator(".avatar-poster");
+  await ada.mouse.move(700, 40);
+  // drawn large it goes on playing by itself (it's what the screen is showing): step back until it isn't
+  const zoom = async (dy: number) => {
+    await ada.mouse.move(700, 450);
+    await ada.keyboard.down("Control");
+    await ada.mouse.wheel(0, dy);
+    await ada.keyboard.up("Control");
+    await ada.mouse.move(700, 40);
+  };
+  let steps = 0;
+  for (; steps < 12 && Number(await c.evaluate((e) => e.getBoundingClientRect().width)) > 300; steps++) await zoom(40);
+  await expect(poster).not.toHaveAttribute("data-poster", "live", { timeout: 10_000 });
+  await expect(c.locator("canvas")).toHaveCount(0, { timeout: 5_000 });
+  // the picture is the 3D model itself, drawn once (characters/portrait.ts), not the sheet it was made from
+  await expect(poster).toHaveAttribute("data-poster", "render", { timeout: 20_000 });
+  const still = c.locator(".avatar-rest img.avatar-render");
+  await expect(still).toBeVisible();
+  const drawn = await still.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const k = document.createElement("canvas");
+    k.width = img.naturalWidth;
+    k.height = img.naturalHeight;
+    const g = k.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, k.width, k.height).data;
+    let solid = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 200) solid++;
+    return { w: img.naturalWidth, h: img.naturalHeight, corner: d[3], solid: solid / (k.width * k.height) };
+  });
+  expect(drawn.w).toBe(640);
+  expect(drawn.corner, "drawn on a clear ground").toBe(0);
+  expect(drawn.solid, "and there is a figure in it").toBeGreaterThan(0.03);
+  // kept under the clips file's id: in the image cache between launches
+  const kept = await ada.evaluate(async () => (await (await caches.open("foundation-image-cache-v3")).keys()).map((r) => decodeURIComponent(r.url)).filter((u) => u.includes("derived:model-still/")));
+  expect(kept.length).toBeGreaterThan(0);
+  expect(kept[0]).toMatch(/derived:model-still\/chr_[^/]+\/[^/]+\/full\/640/);
+  await ada.screenshot({ path: `${PERF}/e2e-card-at-rest.png` });
+
+  // the pointer on it: the live character over the picture; off it, back to the picture and the canvas is let go
+  await c.locator(".char-view").hover();
+  await expect(poster).toHaveAttribute("data-poster", "live", { timeout: 15_000 });
+  await expect(c.locator(".avatar-3d")).toHaveClass(/is-live/);
+  await expect.poll(async () => Number(await c.locator(".avatar-3d").evaluate((e) => getComputedStyle(e).opacity))).toBe(1);
+  await ada.mouse.move(700, 40);
+  await expect(poster).toHaveAttribute("data-poster", "render", { timeout: 10_000 });
+  await expect(c.locator("canvas")).toHaveCount(0, { timeout: 5_000 });
+  // back to where the board was, for the checks after this one
+  for (; steps > 0; steps--) await zoom(-40);
+  await settle(ada, 600);
+});
+
 test("a finished character waits for a person's approval; approved, it's one an agent can wear", async () => {
   const mochi = card(ada, "Mochi");
   await expect(mochi.locator("[data-char-approval]")).toHaveAttribute("data-char-approval", "pending");
@@ -306,23 +377,26 @@ test("the grid's council stands on the window's bottom edge, no panel; with nobo
   await ada.locator("[data-council-open]").click();
   const council = ada.locator(".council");
   await expect(council).toHaveAttribute("data-council", "0");
-  // nobody yet: one silhouette, asleep, and a small one peeking from behind it that adds (2026-11-24); nothing to type into
+  // nobody yet (2026-11-25): one silhouette, asleep and full size, with the + on it: it is the button; nothing to type into
   await expect(council.locator(".council-ghost")).toHaveCount(1);
   await expect(council.locator("[data-council-eye]")).toHaveCount(2);
-  await expect(council.locator(".council-ghost-small")).toHaveCount(1);
+  await expect(council.locator(".council-ghost-small")).toHaveCount(0);
   await expect(council.locator("[data-council-add]")).toHaveCount(1);
+  await expect(council.locator("[data-council-add] .council-ghost")).toHaveCount(1);
+  await expect(council.locator("[data-council-peek]")).toHaveCount(0);
   await expect(council.locator("input")).toHaveCount(0);
-  // the small one is about 40 % of the big one, and stands at its bottom right
   await settle(ada, 900);
   const ghostBoxes = await council.evaluate((c) => {
-    const big = c.querySelector(".council-ghost .council-crop")!.getBoundingClientRect();
-    const small = c.querySelector(".council-ghost-small")!.getBoundingClientRect();
-    return { bigH: c.querySelector<HTMLElement>(".council-ghost .council-figure")!.getBoundingClientRect().height, smallH: small.height, bigRight: big.right, smallRight: small.right, bigBottom: big.bottom, smallBottom: small.bottom };
+    const fig = c.querySelector(".council-ghost .council-crop")!.getBoundingClientRect();
+    const plus = c.querySelector("[data-council-add] > .council-mark.is-plus")!.getBoundingClientRect();
+    return { figH: c.querySelector<HTMLElement>(".council-ghost .council-figure")!.getBoundingClientRect().height, fig: { l: fig.left, r: fig.right, t: fig.top, b: fig.bottom }, plus: { x: plus.left + plus.width / 2, y: plus.top + plus.height / 2 } };
   });
-  expect(ghostBoxes.smallH / ghostBoxes.bigH).toBeGreaterThan(0.35);
-  expect(ghostBoxes.smallH / ghostBoxes.bigH).toBeLessThan(0.45);
-  expect(ghostBoxes.smallRight).toBeGreaterThan(ghostBoxes.bigRight);
-  expect(Math.abs(ghostBoxes.smallBottom - ghostBoxes.bigBottom)).toBeLessThan(2);
+  // full size alone, and the + sits on the figure itself
+  expect(ghostBoxes.figH).toBeGreaterThan(150);
+  expect(ghostBoxes.plus.x).toBeGreaterThan(ghostBoxes.fig.l);
+  expect(ghostBoxes.plus.x).toBeLessThan(ghostBoxes.fig.r);
+  expect(ghostBoxes.plus.y).toBeGreaterThan(ghostBoxes.fig.t);
+  expect(ghostBoxes.plus.y).toBeLessThan(ghostBoxes.fig.b);
   // the same silhouette however often it's drawn (chosen once for the grid)
   const ghostIs = () => council.locator(".council-ghost .council-figure").getAttribute("data-fig-id");
   const firstGhost = await ghostIs();
@@ -389,15 +463,15 @@ test("the grid's council stands on the window's bottom edge, no panel; with nobo
   // nothing to type into until it's pressed: rolling over only lifts it
   await seat.locator(".council-crop").hover();
   await expect(seat.locator("[data-council-say]")).toHaveCount(0);
-  // pressed: the bar over its head becomes the line to it, with the mic and ✕, above the head (not under the figure)
+  // pressed: the line to it shows under the bar over its head, with the mic and ✕, above the head (not under the figure)
   await seat.locator(".council-figure").click({ position: { x: 40, y: 40 } });
   await expect(seat.locator("[data-council-say] input")).toBeFocused();
   await expect(seat.locator("[data-council-mic]")).toBeVisible();
   await expect(seat.locator("[data-council-say-close]")).toBeVisible();
   await settle(ada, 400);
-  // one bar (2026-11-24, second pass): the line is a row of the bar over its head, its name and marks still there
+  // one bar, its name and marks still there, and the line a pill of its own under it: no box around the two (2026-11-26)
   const pressed = await oneBar(seat);
-  expect(pressed, JSON.stringify(pressed)).toMatchObject({ bars: 1, says: 1, saysInBar: 1, barAboveHead: true });
+  expect(pressed, JSON.stringify(pressed)).toMatchObject({ bars: 1, says: 1, saysInBar: 0, sayUnderBar: true, boxed: false, barAboveHead: true });
   // and no other line to type into anywhere on the council (the line to all of them is put away)
   await expect(council.locator("[data-council-say]")).toHaveCount(1);
   expect(pressed.off).toBeLessThanOrEqual(2);
@@ -470,7 +544,8 @@ test("the grid's council stands on the window's bottom edge, no panel; with nobo
   await expect(info).toBeVisible();
   await expect(info.locator('[data-agent-where="cloud"]')).toContainText("In the cloud");
   await expect(info).toContainText("To the whole grid, by Ada Test");
-  await expect(info.locator(".avatar-3d")).toHaveAttribute("data-framing", "full");
+  // its profile is small at the top (2026-11-25): the room below is its runs'
+  await expect(info.locator("[data-agent-who]")).toBeVisible();
   await settle(ada, 500);
   const moved = (await ada.locator(".council-place.is-board").boundingBox())!;
   const infoBox = (await info.boundingBox())!;
@@ -574,7 +649,7 @@ test("an agent at work stands in the council on its cursor's colour, wearing a c
   await seat.locator(".council-figure").click({ position: { x: 40, y: 40 } });
   await expect(seat.locator("[data-council-say] input")).toBeFocused();
   const workingPressed = await oneBar(seat);
-  expect(workingPressed, JSON.stringify(workingPressed)).toMatchObject({ bars: 1, says: 1, saysInBar: 1, barAboveHead: true });
+  expect(workingPressed, JSON.stringify(workingPressed)).toMatchObject({ bars: 1, says: 1, saysInBar: 0, sayUnderBar: true, boxed: false, barAboveHead: true });
   // and no other line to type into anywhere on the council (the line to all of them is put away)
   await expect(council.locator("[data-council-say]")).toHaveCount(1);
   expect(workingPressed.off).toBeLessThanOrEqual(2);
@@ -586,11 +661,13 @@ test("an agent at work stands in the council on its cursor's colour, wearing a c
   await ada.screenshot({ path: `${SHOTS}/13_council-agent-at-work.png` });
   await ada.screenshot({ path: `${NEW}/04_grid-agent-at-work-day.png` });
 
-  // pressed: its pane shows it head to toe, with what it was asked and who for
+  // pressed: its pane, its profile small at the top (2026-11-25) and its run step by step, live, with what it was asked and who for
   await seat.locator(".council-figure").click({ position: { x: 40, y: 40 } });
   const info = ada.locator(".agent-info");
   await expect(info).toHaveAttribute("data-agent-info", name);
-  await expect(info.locator(".avatar-3d")).toHaveAttribute("data-framing", "full");
+  await expect(info.locator("[data-agent-who]")).toBeVisible();
+  await expect(info.locator("[data-run-trace]")).toBeVisible();
+  await expect.poll(async () => info.locator("[data-run-trace] [data-step]").count(), { timeout: 20_000 }).toBeGreaterThan(0);
   await expect(info).toContainText("Supply");
   await expect(info).toContainText("for Ada");
   await expect(info).toContainText("Not assigned: it's here for one ask");
@@ -600,19 +677,37 @@ test("an agent at work stands in the council on its cursor's colour, wearing a c
   // done: it cheers, then leaves; the council is empty again
   await expect.poll(async () => (await council.locator(".council-seat:not(.council-ghost)").count()) === 0 || (await seat.getAttribute("data-mood")) === "happy", { timeout: 40_000 }).toBe(true);
   await expect(council).toHaveAttribute("data-council", "0", { timeout: 20_000 });
+  // gone from the council, its run is still in the pane: how it ended, and every step it took
+  await expect(info.locator("[data-run-outcome]")).not.toHaveText("Working", { timeout: 20_000 });
+  expect(await info.locator("[data-run-trace] [data-step]").count()).toBeGreaterThan(0);
+  await settle(ada, 400);
+  await ada.screenshot({ path: `${TRACE}/03_its-run-step-by-step-day.png` });
+  // its thinking module expands into the grid behind this one (2026-11-26): its run card, its chain under where it worked
+  await info.locator("[data-thinking-open]").click();
+  const trail = ada.locator("[data-trail]");
+  await expect(trail).toBeVisible();
+  await expect(trail.locator(`[data-trail-run="${name}"]`)).toHaveAttribute("data-trail-kind", "council", { timeout: 8000 });
+  await expect(trail.locator(`[data-trail-chain="${name}"]`)).toBeVisible();
+  await expect.poll(async () => trail.locator(`[data-trail-chain="${name}"] [data-trail-capsule]`).count()).toBeGreaterThan(0);
+  await expect(trail.locator('[data-trail-node="Supply"]')).toBeVisible();
+  await settle(ada, 900);
+  await ada.screenshot({ path: `../../docs/evidence/2026-11-26_work-trail/01_thinking-expanded-council-day.png` });
+  await ada.keyboard.press("Escape");
+  await expect(trail).toHaveCount(0);
   await kai.context().close();
 });
 
-test("a person's own ask from the voice sheet opens the grid's council by itself, and its work shows over the agent's head, not in the strip", async () => {
+test("a person's own ask from the bar's Ask pill opens the grid's council by itself, and its work shows over the agent's head, not in the strip", async () => {
   await ada.locator("body").press("Escape");
   await expect(ada.locator(".council")).toHaveCount(0);
   // this one by night, in a short window: the run card must still end above the window's bottom edge
   await ada.setViewportSize({ width: 1280, height: 700 });
   await look(ada, true);
-  // a tap of Space opens the sheet for typing
+  // a tap of Space puts the caret in the bar's Ask pill (no sheet rises): the line goes to the grid's agents
   await ada.locator("body").press("Space");
-  const field = ada.locator(".talk-field");
-  await expect(field).toBeVisible();
+  const field = ada.locator("[data-hud-ask-text]");
+  await expect(field).toBeFocused();
+  await expect(ada.locator(".talk-sheet")).toHaveCount(0);
   await field.fill("make a section called “Yard” with the parts");
   await field.press("Enter");
   const council = ada.locator(".council-place.is-board .council");
@@ -630,7 +725,7 @@ test("a person's own ask from the voice sheet opens the grid's council by itself
   await ada.screenshot({ path: `${NEW}/06_voice-ask-opens-the-council-night-1280x700.png` });
   await seat.locator(".council-figure").click({ position: { x: 40, y: 40 } });
   await expect(seat.locator("[data-council-say] input")).toBeFocused();
-  expect(await oneBar(seat)).toMatchObject({ bars: 1, says: 1, saysInBar: 1, barAboveHead: true });
+  expect(await oneBar(seat)).toMatchObject({ bars: 1, says: 1, saysInBar: 0, sayUnderBar: true, boxed: false, barAboveHead: true });
   // and no other line to type into anywhere on the council (the line to all of them is put away)
   await expect(council.locator("[data-council-say]")).toHaveCount(1);
   await settle(ada, 250);
@@ -703,6 +798,25 @@ await council.locator("[data-council-all]").click();
   await expect(seat).toBeVisible();
   await expect(council.locator(".council-ghost")).toHaveCount(1);
   await settle(ada, 900);
+  // beside an agent (2026-11-25): the silhouette is half size and peeks out from behind its right side, the + on it
+  await expect(council.locator("[data-council-peek]")).toHaveCount(1);
+  const peek = await council.evaluate((c) => {
+    const last = [...c.querySelectorAll(".council-seat:not(.council-ghost) .council-crop")].at(-1)!.getBoundingClientRect();
+    const g = c.querySelector(".council-ghost .council-crop")!.getBoundingClientRect();
+    return { lastR: last.right, lastH: last.height, gL: g.left, gR: g.right, gH: g.height };
+  });
+  expect(peek.gH / peek.lastH).toBeLessThan(0.6);
+  expect(peek.gL).toBeLessThan(peek.lastR);
+  expect(peek.gR).toBeGreaterThan(peek.lastR);
+  await ada.screenshot({ path: `${TRACE}/01_silhouette-peeks-beside-an-agent-day.png` });
+  // pointing at the agent shows its pane as a sheet: its profile small at the top, then its last run (none yet)
+  await seat.locator(".council-figure").hover({ position: { x: 40, y: 40 } });
+  const sheet = ada.locator("[data-agent-sheet]");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator("[data-agent-who]")).toBeVisible();
+  await expect(sheet.locator('[data-run-trace="none"]')).toBeVisible();
+  await ada.mouse.move(10, 300);
+  await expect(sheet).toHaveCount(0);
   await seat.locator(".council-figure").click({ position: { x: 40, y: 40 } });
   await expect(seat.locator("[data-council-say] input")).toBeFocused();
   await settle(ada, 400);
@@ -714,7 +828,7 @@ await council.locator("[data-council-all]").click();
   const fit = await figuresFit(council);
   expect(fit.bad, JSON.stringify(fit.figs)).toEqual([]);
   const sectionBar = await oneBar(seat);
-  expect(sectionBar, JSON.stringify(sectionBar)).toMatchObject({ bars: 1, says: 1, saysInBar: 1, barAboveHead: true });
+  expect(sectionBar, JSON.stringify(sectionBar)).toMatchObject({ bars: 1, says: 1, saysInBar: 0, sayUnderBar: true, boxed: false, barAboveHead: true });
   // and no other line to type into anywhere on the council (the line to all of them is put away)
   await expect(council.locator("[data-council-say]")).toHaveCount(1);
   expect(sectionBar.off).toBeLessThanOrEqual(2);
@@ -763,6 +877,9 @@ test("#/design shows the council and the agent's pane, day and night", async ({ 
     // the line, pressed open over a head
     await expect(demo.locator("[data-design-council-say] [data-council-say]")).toBeVisible();
     await expect(demo.locator("[data-council-talk]")).toContainText("To all 4");
+    // the conversation the server keeps: each agent's answer under the line, and one that read beyond the grid says so (2026-11-27)
+    await expect(demo.locator("[data-council-talk] [data-council-reply]")).toHaveCount(4);
+    await expect(demo.locator("[data-council-talk] .council-talk-withheld")).toContainText("beyond the grid");
     await expect(demo.locator(".design-agent-info").first()).toContainText("ChatGPT");
     await expect(demo.locator("[data-design-agent-working] .run-card.is-full .run-step")).toHaveCount(5);
     await settle(p, 1400);
@@ -773,7 +890,7 @@ test("#/design shows the council and the agent's pane, day and night", async ({ 
     await expectLineOnTop(demo.locator("[data-design-council-say] .council-seat").first(), `design, ${scheme}`);
     // the pressed demo: one bar, its name and marks over the line
     const hotSeat = demo.locator("[data-design-council-say] .council-seat").first();
-    expect(await oneBar(hotSeat)).toMatchObject({ bars: 1, says: 1, saysInBar: 1 });
+    expect(await oneBar(hotSeat)).toMatchObject({ bars: 1, says: 1, saysInBar: 0, sayUnderBar: true, boxed: false });
     await expect(demo.locator("[data-design-council-say] [data-council-eye]")).toHaveCount(2);
     await expect(hotSeat.locator("[data-council-bar] [data-council-name]")).toBeVisible();
     // each part in view on its own (an element taller than the window isn't painted past it): nothing clipped
@@ -792,7 +909,7 @@ test("#/design shows the council and the agent's pane, day and night", async ({ 
       // its top and bottom inside the window: the shot holds all of it
       const box = (await part.boundingBox())!;
       expect(box.y, `${name} top`).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height, `${name} bottom`).toBeLessThanOrEqual(900);
+      expect(box.y + box.height, `${name} bottom`).toBeLessThanOrEqual(900.5); // half a pixel: where the scroll lands, not a cut
       await part.screenshot({ path: `${NEW}/09${name}-${when}.png` });
     }
     // the run cards on the page: none cut inside (their last line within them)
