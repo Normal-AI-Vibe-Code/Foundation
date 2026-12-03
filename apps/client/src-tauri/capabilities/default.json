@@ -20,7 +20,10 @@
     "core:webview:allow-create-webview-window",
     "allow-local-server-status",
     "allow-start-local-server",
-    "allow-stop-local-server"
+    "allow-stop-local-server",
+    "allow-flowform-sign-in",
+    "allow-flowform-open-room",
+    "allow-flowform-close-room"
   ],
   "remote": {
     "urls": [

@@ -1,0 +1,215 @@
+//! The flowform-server REST client. Every request carries
+//! `x-flowform-client-version`; refusals are classified the way
+//! flowform-desktop `src/main/server/client.ts` does:
+//! 426 → update required (`x-flowform-min-client-version`), 503 with
+//! `x-flowform-maintenance: 1` → maintenance, 401 → session rejected,
+//! 403/404 → room unavailable.
+
+use flowform_protocol::maintenance::{MAINTENANCE_HEADER, MAINTENANCE_REFUSED};
+use flowform_protocol::{CLIENT_VERSION_HEADER, MIN_CLIENT_VERSION_HEADER};
+use reqwest::header::{HeaderMap, HeaderValue};
+use reqwest::StatusCode;
+use serde::Deserialize;
+use url::Url;
+
+use super::{SessionToken, CLIENT_VERSION};
+
+/// reqwest is built without a crypto provider (like tauri-plugin-updater);
+/// install ring once before building a client.
+pub fn install_crypto_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
+/// A refusal any request or upgrade can get.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Gate {
+    #[error("this client is too old (minimum {min:?})")]
+    UpdateRequired { min: Option<String> },
+    #[error("the server is in maintenance")]
+    Maintenance,
+    #[error("the session was rejected")]
+    SessionRejected,
+    #[error("the room is unavailable ({0})")]
+    RoomUnavailable(u16),
+}
+
+/// Classifies a refusal from its status and headers; `None` for anything else.
+pub fn classify(status: u16, headers: &http_headers::Map) -> Option<Gate> {
+    match status {
+        426 => Some(Gate::UpdateRequired {
+            min: headers.get(MIN_CLIENT_VERSION_HEADER),
+        }),
+        503 if headers.get(MAINTENANCE_HEADER).as_deref() == Some(MAINTENANCE_REFUSED) => {
+            Some(Gate::Maintenance)
+        }
+        401 => Some(Gate::SessionRejected),
+        403 | 404 => Some(Gate::RoomUnavailable(status)),
+        _ => None,
+    }
+}
+
+/// A header lookup shared by reqwest and tungstenite responses (they use
+/// different `http` crate versions).
+pub mod http_headers {
+    pub struct Map(Vec<(String, String)>);
+
+    impl Map {
+        pub fn new(pairs: impl IntoIterator<Item = (String, String)>) -> Self {
+            Self(pairs.into_iter().collect())
+        }
+
+        pub fn get(&self, name: &str) -> Option<String> {
+            self.0
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.clone())
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum HttpError {
+    #[error(transparent)]
+    Gate(#[from] Gate),
+    #[error("HTTP {0}")]
+    Status(u16),
+    #[error(transparent)]
+    Transport(#[from] reqwest::Error),
+}
+
+/// `GET /rooms/:room/layout-epoch`.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+pub struct RoomEpoch {
+    pub epoch: i64,
+    pub writes_held: bool,
+}
+
+#[derive(Clone)]
+pub struct FlowformHttp {
+    base: Url,
+    client: reqwest::Client,
+}
+
+impl FlowformHttp {
+    pub fn new(base: Url) -> Result<Self, reqwest::Error> {
+        install_crypto_provider();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            CLIENT_VERSION_HEADER,
+            HeaderValue::from_static(CLIENT_VERSION),
+        );
+        let client = reqwest::Client::builder()
+            .default_headers(headers)
+            .user_agent(concat!("foundation-desktop/", env!("CARGO_PKG_VERSION")))
+            .build()?;
+        Ok(Self { base, client })
+    }
+
+    pub fn base(&self) -> &Url {
+        &self.base
+    }
+
+    /// `ws(s)://…/ws/:room`.
+    pub fn room_socket_url(&self, room: &str) -> Url {
+        let mut url = self
+            .base
+            .join(&format!("/ws/{room}"))
+            .expect("valid room joins");
+        let scheme = if self.base.scheme() == "https" {
+            "wss"
+        } else {
+            "ws"
+        };
+        url.set_scheme(scheme).expect("ws scheme");
+        url
+    }
+
+    pub async fn get_json<T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &str,
+        token: Option<&SessionToken>,
+    ) -> Result<T, HttpError> {
+        let url = self.base.join(path).map_err(|_| HttpError::Status(400))?;
+        let mut req = self.client.get(url);
+        if let Some(token) = token {
+            req = req.header(reqwest::header::AUTHORIZATION, token.bearer());
+        }
+        let res = req.send().await?;
+        let status = res.status();
+        if status != StatusCode::OK {
+            let headers = http_headers::Map::new(
+                res.headers()
+                    .iter()
+                    .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned())),
+            );
+            return Err(match classify(status.as_u16(), &headers) {
+                Some(gate) => gate.into(),
+                None => HttpError::Status(status.as_u16()),
+            });
+        }
+        Ok(res.json().await?)
+    }
+
+    pub async fn layout_epoch(
+        &self,
+        room: &str,
+        token: &SessionToken,
+    ) -> Result<RoomEpoch, HttpError> {
+        self.get_json(&format!("/rooms/{room}/layout-epoch"), Some(token))
+            .await
+    }
+
+    /// Public `GET /maintenance`.
+    pub async fn maintenance_active(&self) -> Result<bool, HttpError> {
+        let notice: flowform_protocol::maintenance::MaintenanceNotice = self
+            .get_json(
+                flowform_protocol::maintenance::MAINTENANCE_STATUS_PATH,
+                None,
+            )
+            .await?;
+        Ok(notice.maintenance)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(pairs: &[(&str, &str)]) -> http_headers::Map {
+        http_headers::Map::new(pairs.iter().map(|(k, v)| ((*k).into(), (*v).into())))
+    }
+
+    #[test]
+    fn gates() {
+        assert_eq!(
+            classify(426, &headers(&[("X-Flowform-Min-Client-Version", "2.0.0")])),
+            Some(Gate::UpdateRequired {
+                min: Some("2.0.0".into())
+            })
+        );
+        assert_eq!(
+            classify(503, &headers(&[("x-flowform-maintenance", "1")])),
+            Some(Gate::Maintenance)
+        );
+        assert_eq!(classify(503, &headers(&[])), None);
+        assert_eq!(classify(401, &headers(&[])), Some(Gate::SessionRejected));
+        assert_eq!(
+            classify(404, &headers(&[])),
+            Some(Gate::RoomUnavailable(404))
+        );
+        assert_eq!(classify(500, &headers(&[])), None);
+    }
+
+    #[test]
+    fn socket_url() {
+        let http = FlowformHttp::new(Url::parse("https://example.test").unwrap()).unwrap();
+        assert_eq!(
+            http.room_socket_url("dev-every-kind").as_str(),
+            "wss://example.test/ws/dev-every-kind"
+        );
+        let http = FlowformHttp::new(Url::parse("http://127.0.0.1:9").unwrap()).unwrap();
+        assert_eq!(http.room_socket_url("r").as_str(), "ws://127.0.0.1:9/ws/r");
+    }
+}

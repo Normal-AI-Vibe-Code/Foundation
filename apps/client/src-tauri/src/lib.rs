@@ -12,6 +12,7 @@
 //! any other localhost port). The bundled client still opens when
 //! the server is down, so the device's board copies keep working offline.
 
+pub mod flowform;
 mod local_server;
 mod server;
 
@@ -79,10 +80,15 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // the server switch, bottom right: a person can start Foundation's server from a checkout here
         .manage(local_server::LocalServer::default())
+        // flowform-server transport (M0-D spike): sign-in and room events, Rust-side only
+        .manage(flowform::commands::FlowformState::default())
         .invoke_handler(tauri::generate_handler![
             local_server::local_server_status,
             local_server::start_local_server,
-            local_server::stop_local_server
+            local_server::stop_local_server,
+            flowform::commands::flowform_sign_in,
+            flowform::commands::flowform_open_room,
+            flowform::commands::flowform_close_room
         ]);
     // the plugin's server panics on its own thread if it can't bind; check first and say why instead
     let port_free = dev || port_free(PORT);
