@@ -124,6 +124,7 @@ const HOW: Record<NeuronSystem["how"], string> = {
   page: "a live page in the built-in browser",
   frame: "a page in a frame",
   machine: "a machine",
+  file: "a CSV file on the grid",
 };
 const SUBJECT_WORD: Record<NeuronSubject["kind"], string> = { grid: "Grid", section: "Section", card: "Card" };
 
@@ -160,7 +161,6 @@ interface NodeSpec {
 function Head({ end, onGo, sub }: { end: NeuronEnd; onGo?: (id: string) => void; sub?: string }) {
   const body = (
     <>
-  file: "a CSV file on the grid",
       <i className="neuron-glyph" aria-hidden>
         {glyph(end.kind)}
       </i>
