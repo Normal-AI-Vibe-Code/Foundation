@@ -1,0 +1,634 @@
+{
+  "format": "foundation.project/1",
+  "id": "vision:modelform:drone:speed-5",
+  "name": "Racer · 5-inch · six cells",
+  "summary": "ModelForm's Racer · 5-inch · six cells (`speed-5`): an X frame, a 1300 mAh pack on top, the camera tilted up into the wind",
+  "source": {
+    "app": "Vision",
+    "kind": "ModelForm drone",
+    "ref": "speed-5"
+  },
+  "exportedAt": "2026-12-03T09:57:21.486Z",
+  "units": "mm",
+  "parts": [
+    {
+      "id": "assembly",
+      "name": "Racer · 5-inch · six cells (assembled)",
+      "file": "parts/speed-5-assembly.stl",
+      "sha256": "9ba939ee8a97c897be141d0319ccc4db93fd0ef46f37a08ae9d02ed2ee7faf7d",
+      "assembly": "Assembly",
+      "qty": 1
+    },
+    {
+      "id": "structure:frame:Bottom plate",
+      "name": "Bottom plate",
+      "file": "parts/speed-5-bottom-plate.stl",
+      "sha256": "71b7a1a751b93e099e5cec7b7a72353ab42ed48657d15b1778e357adde8e4edc",
+      "assembly": "Structure",
+      "qty": 1,
+      "material": "carbon"
+    },
+    {
+      "id": "structure:frame:Top plate",
+      "name": "Top plate",
+      "file": "parts/speed-5-top-plate.stl",
+      "sha256": "3ed4ac8d2db5037bd380c981ad8ffc5a348d7b5ec2925cf1490e14c5e10f7ad8",
+      "assembly": "Structure",
+      "qty": 1,
+      "material": "carbon"
+    },
+    {
+      "id": "structure:standoff:Standoffs",
+      "name": "Standoffs",
+      "file": "parts/speed-5-standoffs.stl",
+      "sha256": "fc3074f6d1f85cd8bc4069c42ccd756477fba1acb169688d7adbdd52920e476d",
+      "assembly": "Structure",
+      "qty": 1,
+      "material": "metal"
+    },
+    {
+      "id": "structure:arm:Arm",
+      "name": "Arm",
+      "file": "parts/speed-5-arm.stl",
+      "sha256": "5776b449871ffa82aeec5ebc249d6087246e17e712994f12b662941af4de05a8",
+      "assembly": "Structure",
+      "qty": 4,
+      "material": "carbon"
+    },
+    {
+      "id": "structure:mount:Camera side plates",
+      "name": "Camera side plates",
+      "file": "parts/speed-5-camera-side-plates.stl",
+      "sha256": "1bb0c404ff2ca22d20d601af34f8eb7fffc7d1ef8333eff969cffaf67674f87d",
+      "assembly": "Structure",
+      "qty": 1,
+      "material": "carbon"
+    },
+    {
+      "id": "structure:mount:Camera screws",
+      "name": "Camera screws",
+      "file": "parts/speed-5-camera-screws.stl",
+      "sha256": "3ea9812bf80e998ea5ec0cc3b9fa28001ff881d6413f835487afa966cd665bdb",
+      "assembly": "Structure",
+      "qty": 1,
+      "material": "metal"
+    },
+    {
+      "id": "propulsion:motor:Motor base",
+      "name": "Motor base",
+      "file": "parts/speed-5-motor-base.stl",
+      "sha256": "9a0fce0e6b49cb9aae0c45b76bf1daa7fc9bb98f9876ffbc9cd0007fb1ed69ba",
+      "assembly": "Propulsion",
+      "qty": 4,
+      "material": "dark"
+    },
+    {
+      "id": "propulsion:motor:Stator",
+      "name": "Stator",
+      "file": "parts/speed-5-stator.stl",
+      "sha256": "fbdcfc0e4092532cba9e2c239bb0a3e1ca6e6af49f904e54c4358647d239df67",
+      "assembly": "Propulsion",
+      "qty": 4,
+      "material": "dark"
+    },
+    {
+      "id": "propulsion:motor:Windings: twelve coils, one a tooth",
+      "name": "Windings: twelve coils, one a tooth",
+      "file": "parts/speed-5-windings-twelve-coils-one-a-tooth.stl",
+      "sha256": "4de82b079dc1cbfa83558f2a35db63a42a904011eae27a930370314e45432a31",
+      "assembly": "Propulsion",
+      "qty": 4,
+      "material": "copper"
+    },
+    {
+      "id": "propulsion:motor:Motor bell, its spokes and the shaft",
+      "name": "Motor bell, its spokes and the shaft",
+      "file": "parts/speed-5-motor-bell-its-spokes-and-the-shaft.stl",
+      "sha256": "839d07ddc7cb3af373c92240f4a1f9edeb60c8b688fe9a3df96116f9bdb7ae2c",
+      "assembly": "Propulsion",
+      "qty": 4,
+      "material": "metal"
+    },
+    {
+      "id": "propulsion:prop:Prop blades",
+      "name": "Prop blades",
+      "file": "parts/speed-5-prop-blades.stl",
+      "sha256": "da6022fa3b164d28166eb232b76e2cc6179b5681d1fa65df32d7e9a8b245178e",
+      "assembly": "Propulsion",
+      "qty": 4,
+      "material": "carbon"
+    },
+    {
+      "id": "propulsion:prop:Prop hub",
+      "name": "Prop hub",
+      "file": "parts/speed-5-prop-hub.stl",
+      "sha256": "ef28f695ad9551ba6661deb3fce0f749418a9938064e20150a11e45e5c3a05d6",
+      "assembly": "Propulsion",
+      "qty": 4,
+      "material": "dark"
+    },
+    {
+      "id": "propulsion:spinner:Prop nut",
+      "name": "Prop nut",
+      "file": "parts/speed-5-prop-nut.stl",
+      "sha256": "7f5648c368248d99017222cf30fc2870bf1d9f66afb5185fc200f3463cbf2eb5",
+      "assembly": "Propulsion",
+      "qty": 4,
+      "material": "metal"
+    },
+    {
+      "id": "power:battery:Battery",
+      "name": "Battery",
+      "file": "parts/speed-5-battery.stl",
+      "sha256": "64f96920573d81d80cdc8107be02db6737851ba979975780315f38978e757536",
+      "assembly": "Power",
+      "qty": 1,
+      "material": "battery"
+    },
+    {
+      "id": "power:battery:Battery strap",
+      "name": "Battery strap",
+      "file": "parts/speed-5-battery-strap.stl",
+      "sha256": "9b1896c8f08226b582daa2afdd0c6e4b181bad72f771cd21ce67703fab7bcea8",
+      "assembly": "Power",
+      "qty": 1,
+      "material": "strap"
+    },
+    {
+      "id": "avionics:body:Flight controller and ESCs",
+      "name": "Flight controller and ESCs",
+      "file": "parts/speed-5-flight-controller-and-escs.stl",
+      "sha256": "854717f0847a7cb04df08d3626eb5c6fc9973306241d2b2b3861dbe76cd976c2",
+      "assembly": "Avionics and sensors",
+      "qty": 1,
+      "material": "board"
+    },
+    {
+      "id": "avionics:camera:FPV camera",
+      "name": "FPV camera",
+      "file": "parts/speed-5-fpv-camera.stl",
+      "sha256": "f88b40435735f53882add1cbfd64aebe9675aa045cb689000a955006250f8e9b",
+      "assembly": "Avionics and sensors",
+      "qty": 1,
+      "material": "dark"
+    },
+    {
+      "id": "avionics:camera:Lens",
+      "name": "Lens",
+      "file": "parts/speed-5-lens.stl",
+      "sha256": "ed4e1cf34274e0eb36e683b651d362eecc61ff7102fa9aaded0f6a6821d0637a",
+      "assembly": "Avionics and sensors",
+      "qty": 1,
+      "material": "lens"
+    },
+    {
+      "id": "avionics:antenna:Receiver antennas",
+      "name": "Receiver antennas",
+      "file": "parts/speed-5-receiver-antennas.stl",
+      "sha256": "159992487ab690f0470d8efb169ca4ba0842447b33c734eb7f02eed6af4853cf",
+      "assembly": "Avionics and sensors",
+      "qty": 1,
+      "material": "dark"
+    },
+    {
+      "id": "avionics:antenna:Power lead (+)",
+      "name": "Power lead (+)",
+      "file": "parts/speed-5-power-lead.stl",
+      "sha256": "d21d67e1de945fdfca2d2f8da1c6784509609f1422479ba562a8e2755ef51097",
+      "assembly": "Avionics and sensors",
+      "qty": 1,
+      "material": "wire-red"
+    },
+    {
+      "id": "avionics:antenna:Power lead (−)",
+      "name": "Power lead (−)",
+      "file": "parts/speed-5-power-lead-2.stl",
+      "sha256": "6697f1f6e9e91509534524e78443cf2945cdfd6e5e8868f68220cba1e6e02f89",
+      "assembly": "Avionics and sensors",
+      "qty": 1,
+      "material": "wire-black"
+    },
+    {
+      "id": "avionics:antenna:XT60 connector",
+      "name": "XT60 connector",
+      "file": "parts/speed-5-xt60-connector.stl",
+      "sha256": "0b3dcd7f45788fae5225d2967b11a010d0186c2fc20a8d94f907072433e21389",
+      "assembly": "Avionics and sensors",
+      "qty": 1,
+      "material": "nylon"
+    },
+    {
+      "id": "avionics:antenna:Antenna",
+      "name": "Antenna",
+      "file": "parts/speed-5-antenna.stl",
+      "sha256": "25e914f725e4ef1c507b984355afff212bea1c3cc86292a47c3d8bc7c1263335",
+      "assembly": "Avionics and sensors",
+      "qty": 1,
+      "material": "dark"
+    }
+  ],
+  "bom": {
+    "name": "Parts list",
+    "columns": [
+      "Part",
+      "Assembly",
+      "Qty",
+      "Material",
+      "Triangles",
+      "File"
+    ],
+    "rows": [
+      [
+        "Bottom plate",
+        "Structure",
+        1,
+        "carbon",
+        128,
+        "speed-5-bottom-plate.stl"
+      ],
+      [
+        "Top plate",
+        "Structure",
+        1,
+        "carbon",
+        128,
+        "speed-5-top-plate.stl"
+      ],
+      [
+        "Standoffs",
+        "Structure",
+        1,
+        "metal",
+        320,
+        "speed-5-standoffs.stl"
+      ],
+      [
+        "Arm",
+        "Structure",
+        4,
+        "carbon",
+        1056,
+        "speed-5-arm.stl"
+      ],
+      [
+        "Camera side plates",
+        "Structure",
+        1,
+        "carbon",
+        32,
+        "speed-5-camera-side-plates.stl"
+      ],
+      [
+        "Camera screws",
+        "Structure",
+        1,
+        "metal",
+        224,
+        "speed-5-camera-screws.stl"
+      ],
+      [
+        "Motor base",
+        "Propulsion",
+        4,
+        "dark",
+        4608,
+        "speed-5-motor-base.stl"
+      ],
+      [
+        "Stator",
+        "Propulsion",
+        4,
+        "dark",
+        2560,
+        "speed-5-stator.stl"
+      ],
+      [
+        "Windings: twelve coils, one a tooth",
+        "Propulsion",
+        4,
+        "copper",
+        768,
+        "speed-5-windings-twelve-coils-one-a-tooth.stl"
+      ],
+      [
+        "Motor bell, its spokes and the shaft",
+        "Propulsion",
+        4,
+        "metal",
+        4608,
+        "speed-5-motor-bell-its-spokes-and-the-shaft.stl"
+      ],
+      [
+        "Prop blades",
+        "Propulsion",
+        4,
+        "carbon",
+        10944,
+        "speed-5-prop-blades.stl"
+      ],
+      [
+        "Prop hub",
+        "Propulsion",
+        4,
+        "dark",
+        896,
+        "speed-5-prop-hub.stl"
+      ],
+      [
+        "Prop nut",
+        "Propulsion",
+        4,
+        "metal",
+        640,
+        "speed-5-prop-nut.stl"
+      ],
+      [
+        "Battery",
+        "Power",
+        1,
+        "battery",
+        96,
+        "speed-5-battery.stl"
+      ],
+      [
+        "Battery strap",
+        "Power",
+        1,
+        "strap",
+        96,
+        "speed-5-battery-strap.stl"
+      ],
+      [
+        "Flight controller and ESCs",
+        "Avionics and sensors",
+        1,
+        "board",
+        16,
+        "speed-5-flight-controller-and-escs.stl"
+      ],
+      [
+        "FPV camera",
+        "Avionics and sensors",
+        1,
+        "dark",
+        16,
+        "speed-5-fpv-camera.stl"
+      ],
+      [
+        "Lens",
+        "Avionics and sensors",
+        1,
+        "lens",
+        160,
+        "speed-5-lens.stl"
+      ],
+      [
+        "Receiver antennas",
+        "Avionics and sensors",
+        1,
+        "dark",
+        200,
+        "speed-5-receiver-antennas.stl"
+      ],
+      [
+        "Power lead (+)",
+        "Avionics and sensors",
+        1,
+        "wire-red",
+        180,
+        "speed-5-power-lead.stl"
+      ],
+      [
+        "Power lead (−)",
+        "Avionics and sensors",
+        1,
+        "wire-black",
+        180,
+        "speed-5-power-lead-2.stl"
+      ],
+      [
+        "XT60 connector",
+        "Avionics and sensors",
+        1,
+        "nylon",
+        16,
+        "speed-5-xt60-connector.stl"
+      ],
+      [
+        "Antenna",
+        "Avionics and sensors",
+        1,
+        "dark",
+        120,
+        "speed-5-antenna.stl"
+      ]
+    ]
+  },
+  "analyses": [
+    {
+      "id": "numbers",
+      "kind": "other",
+      "name": "Its numbers",
+      "solver": "Vision ModelForm · blade-element rotors, drag build-up",
+      "summary": "an X frame, a 1300 mAh pack on top, the camera tilted up into the wind\n\n\n\nMass build-up, g:\n\n- Frame: 120\n- Flight controller, ESCs, camera, radio: 75\n- Pack · 6S 1300 mAh LiPo: 192.4\n- Motors · 4 × 2207 · 1950 Kv outrunner: 132\n- Props · 4 × 5.1 × 4.3 × 3: 18.587",
+      "metrics": [
+        {
+          "name": "All-up mass",
+          "value": 537.987,
+          "unit": "g"
+        },
+        {
+          "name": "Thrust to weight",
+          "value": 13.61
+        },
+        {
+          "name": "Top speed",
+          "value": 43.792,
+          "unit": "m/s"
+        },
+        {
+          "name": "Tilt at top speed",
+          "value": 79.999,
+          "unit": "°"
+        },
+        {
+          "name": "Punch-out climb",
+          "value": 48.241,
+          "unit": "m/s"
+        },
+        {
+          "name": "Hover rpm",
+          "value": 9577,
+          "unit": "rpm"
+        },
+        {
+          "name": "Hover current",
+          "value": 4.594,
+          "unit": "A"
+        },
+        {
+          "name": "Hover time",
+          "value": 13.249,
+          "unit": "min"
+        },
+        {
+          "name": "Peak current",
+          "value": 169.115,
+          "unit": "A"
+        },
+        {
+          "name": "Pack rating",
+          "value": 195,
+          "unit": "A"
+        }
+      ],
+      "tables": [
+        {
+          "name": "Mass build-up",
+          "columns": [
+            "What",
+            "Mass (g)"
+          ],
+          "rows": [
+            [
+              "Frame",
+              120
+            ],
+            [
+              "Flight controller, ESCs, camera, radio",
+              75
+            ],
+            [
+              "Pack · 6S 1300 mAh LiPo",
+              192.4
+            ],
+            [
+              "Motors · 4 × 2207 · 1950 Kv outrunner",
+              132
+            ],
+            [
+              "Props · 4 × 5.1 × 4.3 × 3",
+              18.587
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fea",
+      "kind": "fea",
+      "name": "Members under load",
+      "solver": "Vision ModelForm · beam FEA (droneFea)",
+      "summary": "Each member at its working load: 2 members and props. The safety is what the material allows over the largest stress.",
+      "metrics": [
+        {
+          "name": "Arm: peak stress",
+          "value": 26.995,
+          "unit": "MPa"
+        },
+        {
+          "name": "Arm: safety",
+          "value": 18.522
+        },
+        {
+          "name": "5.1 × 4.3 × 3 blade: peak stress",
+          "value": 24.608,
+          "unit": "MPa"
+        },
+        {
+          "name": "5.1 × 4.3 × 3 blade: safety",
+          "value": 6.096
+        }
+      ],
+      "tables": [
+        {
+          "name": "Members",
+          "columns": [
+            "Member",
+            "Load case",
+            "Material",
+            "Peak stress (MPa)",
+            "Strength (MPa)",
+            "Safety",
+            "Tip deflection (mm)"
+          ],
+          "rows": [
+            [
+              "Arm",
+              "its motor wide open: 2053 g",
+              "Carbon (laid up)",
+              26.995,
+              500,
+              18.522,
+              0.288
+            ],
+            [
+              "5.1 × 4.3 × 3 blade",
+              "34293 rpm, its own spin and the air on each strip",
+              "Glass-filled nylon",
+              24.608,
+              150,
+              6.096,
+              2.592
+            ]
+          ]
+        }
+      ],
+      "files": [
+        "fea/arm.csv",
+        "fea/blade-p5143x3.csv"
+      ]
+    },
+    {
+      "id": "cfd",
+      "kind": "cfd",
+      "name": "Air past it at 21.896 m/s",
+      "solver": "Vision ModelForm · lattice Boltzmann D3Q19 (Airflow), Smagorinsky LES",
+      "summary": "The air past Racer · 5-inch · six cells flying level at 21.896 m/s (half its top speed), its rotors at hover rpm, in a 77 × 43 × 33 lattice of 10.303 mm cells; the last third of 1925 steps averaged. The lattice is coarse: it shows where the air goes, not the drag to the per cent (the drag build-up in *Its numbers* gives that). Pictures: the plane through its middle seen from the side (pressure, speed) and from above (speed); solids grey.",
+      "metrics": [
+        {
+          "name": "Force along the flight (x)",
+          "value": -4.261,
+          "unit": "N"
+        },
+        {
+          "name": "Side force (y)",
+          "value": 0.027,
+          "unit": "N"
+        },
+        {
+          "name": "Vertical force (z)",
+          "value": -0.017,
+          "unit": "N"
+        },
+        {
+          "name": "Air speed",
+          "value": 21.896,
+          "unit": "m/s"
+        },
+        {
+          "name": "Lattice",
+          "value": "77 × 43 × 33"
+        },
+        {
+          "name": "Cell",
+          "value": 10.303,
+          "unit": "mm"
+        },
+        {
+          "name": "Steps",
+          "value": 1925
+        }
+      ],
+      "images": [
+        "cfd/pressure-side.png",
+        "cfd/speed-side.png",
+        "cfd/speed-top.png"
+      ],
+      "files": [
+        "cfd/mid-plane-side.csv"
+      ]
+    }
+  ],
+  "files": []
+}

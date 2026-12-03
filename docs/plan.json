@@ -2810,6 +2810,15 @@
       "area": "today",
       "status": "review",
       "body": "Josh, 2026-12-03: \"The Foundation Today panel needs a little clean up. and some sub-tabs. The first tab should show the top company goals which are set by a super admin … Todos should be self set by the account holder, and should be assigned by a super admin. There should be a personal page for everyone that has their goals which can be linked to a note but is set here.\" Plus fields outlined only on roll-over, an app's status on its mark, ⤢ inside its card. Built (SPEC §0.33): TodayPanel.tsx (Overview · Company · Todos · My goals · Notifications · Apps); super_admins (FOUNDATION_SUPER_ADMIN_EMAILS, default josh@formindustries.co, more added on the Company tab); goals.kind todo/goal with assigned_by; /api/today/assign, /super-admins, /notes. Checked: today.test.ts 7, e2e today-tabs.spec.ts, today/pages/extension specs updated. Not verified: a real Shiba turn; the desktop app until main ships."
+    },
+    {
+      "id": "cad-projects",
+      "title": "CAD projects as grids: the speed drone with its CFD, FEA and parts list, and Vision's Model Library",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "cad",
+      "status": "review",
+      "body": "Josh, 2026-12-02. A foundation.project/1 package (docs/project-packages.md) is imported as a grid: Overview, Model (a 3D card a part), Parts list, a section an analysis (CFD, FEA: results, tables, pictures, result files), Files; the same id again updates the same grid and leaves a person's work alone. Vision's Model Library is read in place (LOCAL_ONLY routes, by sha256), and Vision's tools/export-foundation-project.ts writes the speed drone with its CFD and FEA. 3MF draws on a CAD card. Checked: apps/server/test/projectpack.test.ts (5), network.test.ts; in Chromium with both racers and the Model Library imported, day and night; evidence in docs/evidence/2026-12-03_cad-projects. Left: a button and picker in the app, SolidCraft drawn via its CLI, Vision's Open in Foundation sending files (SPEC §7)."
     }
   ]
 }
