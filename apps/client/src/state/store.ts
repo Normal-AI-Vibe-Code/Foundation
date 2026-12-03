@@ -1351,19 +1351,24 @@ export function removeSection(id: string) {
   const sections: Record<string, Section> = { ...state.sections };
   delete sections[id];
 
-  // let an aligned neighbor absorb the hole
-  const others = Object.values(sections);
-  const above = others.find((o) => o.c0 === doomed.c0 && o.c1 === doomed.c1 && o.r1 === doomed.r0 - 1);
-  const below = others.find((o) => o.c0 === doomed.c0 && o.c1 === doomed.c1 && o.r0 === doomed.r1 + 1);
-  const left = others.find((o) => o.r0 === doomed.r0 && o.r1 === doomed.r1 && o.c1 === doomed.c0 - 1);
-  const right = others.find((o) => o.r0 === doomed.r0 && o.r1 === doomed.r1 && o.c0 === doomed.c1 + 1);
-  if (above) sections[above.id] = { ...above, r1: doomed.r1 };
-  else if (below) sections[below.id] = { ...below, r0: doomed.r0 };
-  else if (left) sections[left.id] = { ...left, c1: doomed.c1 };
-  else if (right) sections[right.id] = { ...right, c0: doomed.c0 };
+  const grid: GridTracks = { cols: [...state.grid.cols], rows: [...state.grid.rows] };
+  // the grid goes back to how it was before the section was added: its rows (or columns) come out, and a
+  // section that spans across them shrinks back (2026-12-02, Josh: "When I deleted the table it merged the top and
+  // bottom, it should have returned to its previous state"). Only when its tracks are shared does a neighbour
+  // grow into the hole instead
+  if (!removeBand(grid, sections, doomed, "rows") && !removeBand(grid, sections, doomed, "cols")) {
+    const others = Object.values(sections);
+    const above = others.find((o) => o.c0 === doomed.c0 && o.c1 === doomed.c1 && o.r1 === doomed.r0 - 1);
+    const below = others.find((o) => o.c0 === doomed.c0 && o.c1 === doomed.c1 && o.r0 === doomed.r1 + 1);
+    const left = others.find((o) => o.r0 === doomed.r0 && o.r1 === doomed.r1 && o.c1 === doomed.c0 - 1);
+    const right = others.find((o) => o.r0 === doomed.r0 && o.r1 === doomed.r1 && o.c0 === doomed.c1 + 1);
+    if (above) sections[above.id] = { ...above, r1: doomed.r1 };
+    else if (below) sections[below.id] = { ...below, r0: doomed.r0 };
+    else if (left) sections[left.id] = { ...left, c1: doomed.c1 };
+    else if (right) sections[right.id] = { ...right, c0: doomed.c0 };
+  }
 
   // prune tracks nothing spans anymore
-  const grid: GridTracks = { cols: [...state.grid.cols], rows: [...state.grid.rows] };
   pruneEmptyTracks(grid, sections);
 
   const nextActive =
@@ -1382,6 +1387,38 @@ export function removeSection(id: string) {
     snapRequest: { kind: "all", nonce: Math.random() },
     pendingRemoval: null,
   });
+}
+
+/**
+ * Take a removed section's band of rows (or columns) out of the grid, when nothing else lives only inside it:
+ * every other section touching the band spans across it and is longer than it, so each shrinks back by the band
+ * and nothing is left without a cell. The undo of addSectionAdjacent's inserted track. Mutates; false when the
+ * band is shared (a neighbour in the same rows, say), leaving everything as it was.
+ */
+export function removeBand(grid: GridTracks, sections: Record<string, Section>, doomed: Pick<Section, "r0" | "r1" | "c0" | "c1">, axis: "rows" | "cols"): boolean {
+  const [a0, a1] = axis === "rows" ? [doomed.r0, doomed.r1] : [doomed.c0, doomed.c1];
+  const lo = (o: Section) => (axis === "rows" ? o.r0 : o.c0);
+  const hi = (o: Section) => (axis === "rows" ? o.r1 : o.c1);
+  const tracks = axis === "rows" ? grid.rows : grid.cols;
+  const n = a1 - a0 + 1;
+  if (tracks.length - n < 1) return false;
+  const others = Object.values(sections);
+  if (!others.length) return false;
+  for (const o of others) {
+    if (hi(o) < a0 || lo(o) > a1) continue;
+    if (!(lo(o) <= a0 && hi(o) >= a1 && hi(o) - lo(o) + 1 > n)) return false;
+  }
+  tracks.splice(a0, n);
+  for (const o of others) {
+    let l = lo(o);
+    let h = hi(o);
+    if (l > a1) {
+      l -= n;
+      h -= n;
+    } else if (h >= a0) h -= n;
+    sections[o.id] = axis === "rows" ? { ...o, r0: l, r1: h } : { ...o, c0: l, c1: h };
+  }
+  return true;
 }
 
 function getObjectIn(

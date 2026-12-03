@@ -1,7 +1,7 @@
 {
   "about": "Foundation's plan as a kanban. GitHub issues are where the team moves cards; this file is the local copy the app shows in Settings → Plan. `npm run plan:push` writes it to GitHub, `npm run plan:pull` reads the issues back. Columns: needs-you (waits on a person: a key, an install, a decision), backlog, next, doing, review (built, waiting to merge or to be checked by a person), done.",
   "repo": "joshleong/Foundation",
-  "syncedAt": "2026-12-01T02:56:19.557Z",
+  "syncedAt": "2026-12-03T01:24:18.467Z",
   "columns": [
     {
       "id": "needs-you",
@@ -2799,7 +2799,8 @@
       "milestone": "polish",
       "area": "grid",
       "status": "review",
-      "body": "Josh, 2026-12-02: \"When I add a section it shouldn't default to a table as the primitive, or if I click and drag I should be able to go through a UI of primitives I can make the default, with roll over text\", and the left panel's Notes: more padding for Pages and On grids and the expansion arrow, better delineation and an expansion arrow for the section title above the notes, a notes icon instead of ¶. Built: lib/sectionStart.ts (empty, table, note, map, app or link; the default per computer, empty until chosen); components/SectionStartPicker.tsx (a press dragged 6 px out of a +, held 420 ms or right-clicked: five illustrated tiles, a strip that says what the tile under the pointer makes, ★ to make it the default; let go on a tile adds that). notes/GridNotesTree.tsx: section names fold with their own caret and a hairline, the note-page glyph, an 8 px gutter. Checked: e2e/section-start.spec.ts (2) in a real browser, day and night evidence in docs/evidence/2026-12-02_section-start/; client typecheck and unit tests. A person checks: the feel of the drag on the desktop app; not checked under Rune."
+      "body": "Josh, 2026-12-02: \"When I add a section it shouldn't default to a table as the primitive, or if I click and drag I should be able to go through a UI of primitives I can make the default, with roll over text\", and the left panel's Notes: more padding for Pages and On grids and the expansion arrow, better delineation and an expansion arrow for the section title above the notes, a notes icon instead of ¶. Built: lib/sectionStart.ts (empty, table, note, map, app or link; the default per computer, empty until chosen); components/SectionStartPicker.tsx (a press dragged 6 px out of a +, held 420 ms or right-clicked: five illustrated tiles, a strip that says what the tile under the pointer makes, ★ to make it the default; let go on a tile adds that). notes/GridNotesTree.tsx: section names fold with their own caret and a hairline, the note-page glyph, an 8 px gutter. Checked: e2e/section-start.spec.ts (2) in a real browser, day and night evidence in docs/evidence/2026-12-02_section-start/; client typecheck and unit tests. Then (Josh: \"When I deleted the table it merged the top and bottom, it should have returned to its previous state\"): removing a section takes its rows or columns back out and a spanning section shrinks back (removeBand), a neighbour grows into the hole only when both are shared; test/section-remove.test.ts (7) and the spec's third test. A person checks: the feel of the drag on the desktop app; not checked under Rune.",
+      "issue": 275
     }
   ]
 }

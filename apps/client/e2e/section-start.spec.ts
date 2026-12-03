@@ -175,3 +175,34 @@ test("the side menu's Notes: a gutter, a section's name with its own caret and r
   await where.click();
   await expect(company.locator(".grid-note-section").first().locator(".grid-note-row")).toHaveCount(n);
 });
+
+test("a section added and removed leaves the grid as it was: the one above doesn't stretch over both", async ({ browser }) => {
+  const { page } = await person(browser, "Admin", "admin@normal.dev");
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const id = await page.evaluate(async () => (await (await fetch("/api/boards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Removes", kind: "grid" }) })).json()).id as string);
+  await page.evaluate(() => localStorage.setItem("foundation-section-start", "table"));
+  await page.goto(`/?board=${id}#/board`);
+  await waitLive(page);
+  await settle(page, 900);
+  const layout = () =>
+    page.evaluate(() => {
+      const st = (window as unknown as { __foundation: { getState(): { grid: { cols: number[]; rows: number[] }; sections: Record<string, { id: string; c0: number; r0: number; c1: number; r1: number }> } } }).__foundation.getState();
+      return { cols: st.grid.cols, rows: st.grid.rows, spans: Object.fromEntries(Object.values(st.sections).map((s) => [s.id, [s.c0, s.r0, s.c1, s.r1]])) };
+    });
+  const before = await layout();
+  const top = Object.keys(before.spans)[0];
+  await page.locator(`.section-card[data-section-id="${top}"] .add-section-below`).focus();
+  await page.keyboard.press("Enter");
+  await settle(page, 1600);
+  const added = await holds(page);
+  expect(added.count).toBe(2);
+  expect(added.tables).toHaveLength(1);
+  // ✕ on the new section, then Remove: it goes with its table, and the grid is what it was
+  const card = page.locator(`.section-card[data-section-id="${added.id}"]`);
+  await card.hover({ position: { x: 300, y: 20 } });
+  await card.locator(".sec-remove").click();
+  await card.locator(".confirm-btn.danger").click();
+  await settle(page, 1600);
+  expect(await layout()).toEqual(before);
+  await page.screenshot({ path: `${SHOTS}/06-removed-back-as-it-was-night.png` });
+});
