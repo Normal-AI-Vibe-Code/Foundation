@@ -652,6 +652,8 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
   await ada.keyboard.press("ArrowDown");
   expect(await focused()).toBe("Council: ask this section's agents…");
   await ada.keyboard.press("ArrowDown");
+  expect(await focused(), "someone to ping, under the council").toBe("Ping someone about this section…");
+  await ada.keyboard.press("ArrowDown");
   expect(await focused()).toBe("Note");
   await ada.keyboard.press("ArrowDown");
   expect(await focused()).toBe("Voice or video note…");
@@ -673,11 +675,12 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
   expect(await focused(), "back up into the column it came from").toBe("App or web page…");
   await ada.keyboard.press("ArrowDown");
   await ada.keyboard.press("ArrowRight");
-  expect(await focused()).toBe("Insert section left");
+  expect(await focused()).toBe("Neuron view: what flows in and out");
   await ada.keyboard.press("ArrowDown");
   expect(await focused(), "round to the top").toBe("Council: ask this section's agents…");
   expect(await world(ada), "the arrows are the menu's while it's open: the grid doesn't pan").toBe(w0);
   // what has the keyboard looks as it does under the pointer
+  await ada.keyboard.press("ArrowDown");
   await ada.keyboard.press("ArrowDown");
   const fill = await ada.evaluate(() => getComputedStyle(document.activeElement!).backgroundColor);
   expect(fill).not.toBe("rgba(0, 0, 0, 0)");
@@ -701,12 +704,26 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
   // ---- an icon does its thing: Split column
   const sections = () => ada.evaluate(() => Object.keys((window as unknown as { __foundation: Store }).__foundation.getState().sections).length);
   const s0 = await sections();
-  await open(sb2.x + sb2.width - 30, sb2.y + sb2.height - 30);
+  // the note Enter added sits where the menu was opened: open it again on a bare spot of the section
+  const bare = await sec.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    for (let y = r.bottom - 20; y > r.top + 60; y -= 12)
+      for (let x = r.right - 20; x > r.left + 20; x -= 12) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit && el.contains(hit) && !hit.closest(".obj-slot, button, .section-header")) return { x, y };
+      }
+    return null;
+  });
+  expect(bare, "a bare spot in the section").not.toBeNull();
+  await open(bare!.x, bare!.y);
   const split = ada.locator('.menu-iconrow button[aria-label="Split column"]');
   const spb = await box(split);
   await click(ada, spb.x + spb.width / 2, spb.y + spb.height / 2);
   await expect(ada.locator(".context-menu")).toHaveCount(0);
   await expect.poll(sections, { message: "Split column makes a section" }).toBe(s0 + 1);
+  // and it's one step to undo: the board goes back as it was for the tests after this one
+  await ada.keyboard.press("Control+z");
+  await expect.poll(sections, { message: "Ctrl+Z takes the split back" }).toBe(s0);
 
   // ---- it fits the window: opened in the bottom-right corner, and on a narrow window (the columns stack)
   await ada.keyboard.press("0");
