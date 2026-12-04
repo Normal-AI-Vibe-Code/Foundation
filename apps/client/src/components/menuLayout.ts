@@ -16,6 +16,8 @@
  * Pure: the component (ContextMenu.tsx) draws it, the tests read it.
  */
 
+import type { ReactNode } from "react";
+
 export type MenuGroup = "add" | "live" | "grid";
 export type Zone = "top" | MenuGroup;
 
@@ -32,6 +34,65 @@ export interface MenuItem {
   action?: () => void;
   /** where it sits in a grouped menu: a column ("add", "live") or the icon row ("grid") */
   group?: MenuGroup;
+  /**
+   * A plain menu's line of buttons (2026-12-04, Josh: "the formatting right context menu for notes is too long"):
+   * items in a row with the same name, one after another, draw as one line of small buttons that name themselves
+   * on roll-over, the way a section's grid actions do. Left and right walk along it; up and down leave it.
+   */
+  row?: string;
+  /** in a row: drawn instead of the icon (a word: "Cut") */
+  short?: string;
+  /** a mark that is on here (bold where the selection is bold): the button shows pressed */
+  on?: boolean;
+  /** in a row: a drawn glyph, instead of the icon */
+  glyph?: ReactNode;
+  /** in a row: set a little apart from the one before it (the next kind of thing on the line) */
+  gap?: boolean;
+}
+
+/**
+ * Lines of a plain menu, for the arrow keys: each entry is how many things on that line can take the keyboard
+ * (a list row is a line of one; a `row` is a line of its buttons).
+ */
+export function menuLines(items: readonly MenuItem[]): MenuItem[][] {
+  const lines: MenuItem[][] = [];
+  let last: string | undefined;
+  for (const it of items) {
+    if (it.divider || it.heading) {
+      last = undefined;
+      continue;
+    }
+    if (it.row && it.row === last) lines[lines.length - 1].push(it);
+    else lines.push([it]);
+    last = it.row;
+  }
+  return lines;
+}
+
+/** a place in a plain menu: line `r`, button `c` along it */
+export interface LineSpot {
+  r: number;
+  c: number;
+}
+
+/**
+ * Where the keyboard goes next in a plain menu, given how many usable things each line has. Down and up move a
+ * line (skipping empty ones, round the ends), keeping as near the same place along it as there is; left and right
+ * walk along a line; Home and End jump to the first and the last.
+ */
+export function nextLine(lens: readonly number[], at: LineSpot | null, key: NavKey): LineSpot | null {
+  const lines = lens.map((n, r) => ({ n, r })).filter((l) => l.n > 0);
+  if (!lines.length) return null;
+  const first = lines[0];
+  const last = lines[lines.length - 1];
+  if (key === "Home") return { r: first.r, c: 0 };
+  if (key === "End") return { r: last.r, c: last.n - 1 };
+  if (!at || !lens[at.r]) return key === "ArrowUp" ? { r: last.r, c: 0 } : { r: first.r, c: 0 };
+  if (key === "ArrowLeft") return { r: at.r, c: clamp(at.c - 1, lens[at.r]) };
+  if (key === "ArrowRight") return { r: at.r, c: clamp(at.c + 1, lens[at.r]) };
+  const i = lines.findIndex((l) => l.r === at.r);
+  const to = lines[(i + (key === "ArrowDown" ? 1 : -1) + lines.length) % lines.length];
+  return { r: to.r, c: clamp(at.c, to.n) };
 }
 
 export interface MenuLayout {

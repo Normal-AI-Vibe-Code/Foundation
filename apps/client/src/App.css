@@ -1405,6 +1405,119 @@ body.rewiring {
   color: var(--danger);
 }
 
+/* A plain menu's line of buttons (menuLayout.ts `row`, 2026-12-04): a note's marks, its blocks, the clipboard and the
+   card's own actions, each a line instead of a column of rows. Each names itself on roll-over; a mark that's on
+   shows pressed, in the accent, the way the writing toolbar shows it. */
+.menu-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1);
+}
+.menu-strip .menu-iconbtn {
+  font-size: var(--text-13);
+}
+.menu-iconbtn.is-word {
+  width: auto;
+  padding: 0 var(--space-3);
+  font: 500 var(--text-13) / 1 var(--font-sans);
+}
+.menu-iconbtn.is-gap {
+  margin-left: var(--space-3);
+}
+.menu-iconbtn.is-on {
+  color: var(--select);
+  background: var(--select-soft);
+}
+.menu-iconbtn.is-on:hover {
+  background: var(--ink);
+  color: var(--paper-raised);
+}
+.menu-iconbtn > svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* What a menu is for (ContextMenu.tsx MenuScope, 2026-12-04, Josh: "another visual indicator below the cursor that
+   you are opening another type of context menu"). A tab across the menu's top, just under the pointer: the kind
+   of thing, small and dim ("TEXT", "SECTION", "EMPTY CELL"), and which one, in ink. */
+.menu-scope {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 320px;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) var(--space-2);
+  padding: 6px 10px 7px;
+  border-bottom: 1px solid var(--line);
+}
+.menu-scope::before {
+  /* the dot answers the ring on the thing itself */
+  content: "";
+  flex-shrink: 0;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--select);
+}
+.menu-scope-kind {
+  flex-shrink: 0;
+  color: var(--color-dim);
+  font: 600 var(--text-11) / 1.2 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.menu-scope-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font: 600 var(--text-12) / 1.2 var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-menu.is-grouped .menu-scope {
+  max-width: none;
+}
+
+/* under the pointer as a menu opens: a ring blooms out and fades (ContextMenu.tsx) */
+.menu-bloom {
+  position: fixed;
+  z-index: 200;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border: 1.5px solid var(--select);
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+
+/* the thing a menu is for, while it's open: a ring closes in on it */
+[data-menu-for] {
+  outline: 1.5px solid var(--select);
+  outline-offset: 3px;
+  animation: menu-scope-in var(--dur-lift) var(--ease-out-soft);
+}
+/* a block in the words: the ring sits close on it */
+.rich-text [data-menu-for] {
+  outline-offset: 1px;
+  border-radius: var(--radius-paper);
+}
+@keyframes menu-scope-in {
+  from {
+    outline-color: transparent;
+    outline-offset: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-menu-for] {
+    animation: none;
+  }
+  .menu-bloom {
+    display: none;
+  }
+}
+
 /* ---------- a section at rest: its agents chip, and the way into its own grid ---------- */
 
 .section-rest {
@@ -1554,6 +1667,20 @@ body.rewiring {
 .frame-card .rich-text:focus-visible,
 .frame-card .rich-text.is-writing {
   box-shadow: none;
+}
+/* the words' own menu is open (ContextMenu.tsx MenuScope): the words wear the ring, inside the card, so it reads
+   as the text's menu and not the card's */
+.rich-text[data-menu-for] {
+  outline: 1.5px solid var(--select);
+  outline-offset: -3px;
+  border-radius: var(--radius-paper);
+  animation-name: menu-scope-words;
+}
+@keyframes menu-scope-words {
+  from {
+    outline-color: transparent;
+    outline-offset: 10px;
+  }
 }
 .frame-card:fullscreen > .rich-bar-slot.is-under {
   top: auto;

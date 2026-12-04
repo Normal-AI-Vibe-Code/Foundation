@@ -598,13 +598,13 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
   const row = menu.locator(".menu-iconrow");
   const icons = row.locator("button");
   const names = await icons.evaluateAll((els) => els.map((el) => ({ tip: el.getAttribute("data-tip"), aria: el.getAttribute("aria-label"), title: el.getAttribute("title"), text: (el.textContent ?? "").trim(), danger: el.classList.contains("danger") })));
-  expect(names.map((n) => n.tip)).toEqual(["Open as its own grid", "Insert section left", "Insert section right", "Insert section above", "Insert section below", "Split column", "Split row", "Remove section…"]);
+  expect(names.map((n) => n.tip)).toEqual(["Open as its own grid", "Neuron view: what flows in and out", "Insert section left", "Insert section right", "Insert section above", "Insert section below", "Split column", "Split row", "Remove section…"]);
   for (const n of names) {
     expect(n.aria).toBe(n.tip);
     expect(n.title, "the app's own tip, never a title").toBeNull();
     expect(n.text.length, `“${n.tip}” is an icon, not words`).toBeLessThanOrEqual(1);
   }
-  expect(names.map((n) => n.danger)).toEqual([false, false, false, false, false, false, false, true]);
+  expect(names.map((n) => n.danger)).toEqual([false, false, false, false, false, false, false, false, true]);
   const rb = await box(row);
   expect(rb.y, "under the columns").toBeGreaterThan(Math.max(a.y + a.height, l.y + l.height) - 1);
   const ys = await icons.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().y)));
@@ -623,7 +623,7 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
     return c;
   }));
   // roll over one: its name comes up in the app's tip
-  const left = icons.nth(1);
+  const left = icons.nth(2);
   const lb = await box(left);
   await ada.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2, { steps: 4 });
   await expect(ada.locator(".f-tip.is-on")).toHaveText("Insert section left");
@@ -652,6 +652,8 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
   await ada.keyboard.press("ArrowDown");
   expect(await focused()).toBe("Council: ask this section's agents…");
   await ada.keyboard.press("ArrowDown");
+  expect(await focused()).toBe("Ping someone about this section…");
+  await ada.keyboard.press("ArrowDown");
   expect(await focused()).toBe("Note");
   await ada.keyboard.press("ArrowDown");
   expect(await focused()).toBe("Voice or video note…");
@@ -673,7 +675,7 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
   expect(await focused(), "back up into the column it came from").toBe("App or web page…");
   await ada.keyboard.press("ArrowDown");
   await ada.keyboard.press("ArrowRight");
-  expect(await focused()).toBe("Insert section left");
+  expect(await focused()).toBe("Neuron view: what flows in and out");
   await ada.keyboard.press("ArrowDown");
   expect(await focused(), "round to the top").toBe("Council: ask this section's agents…");
   expect(await world(ada), "the arrows are the menu's while it's open: the grid doesn't pan").toBe(w0);
@@ -684,6 +686,7 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
   // Enter does it
   const notes = () => ada.evaluate(() => Object.keys((window as unknown as { __foundation: Store }).__foundation.getState().notes).length);
   const n0 = await notes();
+  await ada.keyboard.press("ArrowDown");
   expect(await focused()).toBe("Note");
   await ada.keyboard.press("Enter");
   await expect(ada.locator(".context-menu")).toHaveCount(0);
@@ -694,14 +697,15 @@ test("3 · a section's menu: the council, Add and Live side by side, the grid's 
   await ada.keyboard.press("0");
   await settle(ada, 1200);
   const sb2 = (await sec.boundingBox())!;
-  await open(sb2.x + sb2.width - 30, sb2.y + sb2.height - 30);
+  // the note Enter added sits where the menu was opened: the section's own paper is at its other corner now
+  await open(sb2.x + 30, sb2.y + sb2.height - 30);
   await ada.keyboard.press("Escape");
   await expect(ada.locator(".context-menu")).toHaveCount(0);
 
   // ---- an icon does its thing: Split column
   const sections = () => ada.evaluate(() => Object.keys((window as unknown as { __foundation: Store }).__foundation.getState().sections).length);
   const s0 = await sections();
-  await open(sb2.x + sb2.width - 30, sb2.y + sb2.height - 30);
+  await open(sb2.x + 30, sb2.y + sb2.height - 30);
   const split = ada.locator('.menu-iconrow button[aria-label="Split column"]');
   const spb = await box(split);
   await click(ada, spb.x + spb.width / 2, spb.y + spb.height / 2);
@@ -794,6 +798,69 @@ test("3b · on a narrow window the menu's columns stack and it still fits; an em
   await p.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await c.close();
+});
+
+test("3c · a menu says what it's for and rings it; closed with nothing chosen, nothing changes: the grid doesn't pan, the note isn't written in, nothing stays selected", async () => {
+  // 2026-12-04, Josh: "after you cancel out of a context menu click it grabs the grid for panning", "the formatting
+  // right context menu for notes is too long … clean up what happens after you dismiss it", "another visual
+  // indicator … that you are opening another type of context menu"
+  await ada.keyboard.press("0");
+  await settle(ada, 1200);
+  const menu = ada.locator(".context-menu");
+
+  // a section's menu, dismissed with a press outside it; the mouse then moves with no button down
+  const sec = ada.locator(".section-card", { has: ada.locator(".section-name", { hasText: "Reading" }) }).first();
+  const sb = (await sec.boundingBox())!;
+  await ada.mouse.move(sb.x + sb.width - 30, sb.y + sb.height - 30, { steps: 3 });
+  await ada.mouse.click(sb.x + sb.width - 30, sb.y + sb.height - 30, { button: "right" });
+  await expect(menu).toBeVisible();
+  await expect(menu.locator(".menu-scope")).toContainText(/Section.*Reading/);
+  await expect(sec).toHaveAttribute("data-menu-for", "");
+  const before = await world(ada);
+  await ada.mouse.click(8, 300);
+  await expect(menu).toHaveCount(0);
+  await ada.mouse.move(300, 300, { steps: 6 });
+  await ada.mouse.move(500, 200, { steps: 6 });
+  await settle(ada, 400);
+  // (the camera may still be settling by a hair from the fit; a pan moves it hundreds of pixels)
+  const xy = (t: string) => (/translate3d\(([-\d.]+)px, ([-\d.]+)px/.exec(t) ?? []).slice(1).map(Number);
+  const [x0, y0] = xy(before);
+  const [x1, y1] = xy(await world(ada));
+  expect(Math.hypot(x1 - x0, y1 - y0), "no pan after the menu").toBeLessThan(1);
+  await expect(ada.locator(".grid-viewport.panning")).toHaveCount(0);
+  await expect(ada.locator("[data-menu-for]")).toHaveCount(0);
+
+  // a note's words: a short menu of lines, named as the text's, the words ringed (not the card)
+  const shortId = (await find(ada, "Short"))!;
+  const short = slot(ada, shortId);
+  const words = short.locator(".note-rendered");
+  const wb = (await words.boundingBox())!;
+  await ada.mouse.click(wb.x + 40, wb.y + wb.height - 12, { button: "right" });
+  await expect(menu).toBeVisible();
+  await expect(menu.locator(".menu-scope")).toContainText(/Text/);
+  await expect(words).toHaveAttribute("data-menu-for", "");
+  expect((await menu.boundingBox())!.height, "short: lines of buttons, not a column of rows").toBeLessThan(240);
+  await expect(menu.getByRole("button", { name: /^Bold/ })).toBeVisible();
+  await expect(menu.getByRole("button", { name: /^Remove this note/ })).toBeVisible();
+  await expect(menu.locator(".menu-item")).toHaveCount(0);
+  // the keys walk the lines; Esc closes it and the note is as it was: not written in, nothing selected
+  await ada.keyboard.press("ArrowDown");
+  await ada.keyboard.press("ArrowRight");
+  expect(await ada.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toMatch(/^Italic/);
+  await expect(words).toHaveAttribute("data-menu-for", "");
+  await ada.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  expect(await ada.evaluate(() => ({ writing: !!document.activeElement?.closest(".rich-text"), sel: String(getSelection()).trim(), inMenu: !!document.activeElement?.closest(".context-menu") }))).toEqual({ writing: false, sel: "", inMenu: false });
+  await expect(ada.locator("[data-menu-for]")).toHaveCount(0);
+
+  // the same note's card (its bar): named as the note, the card ringed
+  await card(ada, shortId).hover();
+  const title = await mid(short.locator(".frame-title"));
+  await ada.mouse.click(title.x, title.y, { button: "right" });
+  await expect(menu.locator(".menu-scope")).toContainText(/Note.*Short/);
+  await expect(short.locator(".frame-card").first()).toHaveAttribute("data-menu-for", "");
+  await ada.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
 });
 
 test("day and night: the board and #/design", async ({ browser }) => {

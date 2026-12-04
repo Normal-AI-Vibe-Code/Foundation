@@ -37,6 +37,9 @@ export function kindWord(o: AnyObject): string {
   return o.media === "audio" ? "sound" : o.media === "video" ? "video" : "image";
 }
 
+/** a word at the head of a label: "note" → "Note" */
+export const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+
 /** does this card have anything coming in or going out: ports of its own, or a wire to it */
 export function hasWiring(o: AnyObject): boolean {
   if (isPanel(o) && o.ports.length > 0) return true;

@@ -52,7 +52,7 @@ import { PANEL_GLYPH, PanelView } from "../panels/PanelView";
 import { SlackMark } from "./SlackMark";
 import { SectionCrew } from "./SectionCrew";
 import { isHostable } from "@foundation/protocol";
-import { isPanel } from "../state/store";
+import { getObject, isPanel } from "../state/store";
 import { ingest, ingestDrop } from "../lib/ingest";
 import { SectionEmpty } from "../panels/SectionEmpty";
 import { SectionStartPicker, addSectionAs, startAt, type AddSide } from "./SectionStartPicker";
@@ -68,7 +68,7 @@ import { NOTE_PAGE_MIME, placeNote } from "../notes/noteSync";
 import { openContextMenu } from "./ContextMenu";
 import { sectionMenuItems } from "./sectionMenu";
 import { SectionTools } from "./SectionTools";
-import { cardMenuItems } from "./cardMenu";
+import { cap, cardMenuItems, kindWord } from "./cardMenu";
 import { countRender } from "../state/renders";
 import { askGrid, gridOfSection, makeSectionAGrid, openAsGrid, putGridBack, staysBehind, useGridAsk } from "../lib/subgrid";
 import { openGrid } from "../lib/grids";
@@ -327,7 +327,11 @@ export const SectionView = memo(function SectionView({
       e.preventDefault();
       e.stopPropagation();
       setActiveSection(section.id);
-      openContextMenu(e.clientX, e.clientY, sectionMenuItems(section, worldPoint(e.clientX, e.clientY), { host, hostable, isOpen, isGrid, canRemove, upload: () => fileRef.current?.click(), screen: { x: e.clientX, y: e.clientY } }));
+      openContextMenu(e.clientX, e.clientY, sectionMenuItems(section, worldPoint(e.clientX, e.clientY), { host, hostable, isOpen, isGrid, canRemove, upload: () => fileRef.current?.click(), screen: { x: e.clientX, y: e.clientY } }), {
+        kind: isGrid ? "Section grid" : "Section",
+        name: `${sectionPlace(section)} · ${section.name}`,
+        el: (e.currentTarget as HTMLElement).closest(".section-card") ?? e.currentTarget,
+      });
     },
     [section.id, canRemove, host, hostable, worldPoint, section, isOpen, isGrid],
   );
@@ -340,7 +344,9 @@ export const SectionView = memo(function SectionView({
     e.preventDefault();
     e.stopPropagation();
     setActiveObject(id);
-    openContextMenu(e.clientX, e.clientY, items);
+    const o = getObject(id);
+    const at = e.currentTarget as HTMLElement;
+    openContextMenu(e.clientX, e.clientY, items, { kind: o ? cap(kindWord(o)) : "Card", name: o?.name || undefined, el: at.querySelector(".frame-card") ?? at.closest(".frame-card") ?? at });
   }, []);
 
   // the card pinned to this section: it spans it, on the section's own paper, under the flow
@@ -980,6 +986,12 @@ export function OsGlyph() {
       <path d="M6 13.5h4M8 11v2.5" />
     </svg>
   );
+}
+
+/** where a section is, as its header says it: "B2", or "B2:C3" */
+function sectionPlace(s: { c0: number; r0: number; c1: number; r1: number }): string {
+  const one = `${colName(s.c0)}${s.r0 + 1}`;
+  return s.c1 !== s.c0 || s.r1 !== s.r0 ? `${one}:${colName(s.c1)}${s.r1 + 1}` : one;
 }
 
 function colName(col: number): string {

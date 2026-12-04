@@ -2821,6 +2821,15 @@
       "status": "review",
       "body": "Josh, 2026-12-04: \"It's hard to resize things on the mac while creating them, especially on notes … make sure we can copy paste things here on the mac using the standard mac shortcuts as well\", \"Copy paste these notes would be helpful\", \"command b to bold in text mode would be helpful\". Built (SPEC §0.33): while a note's toolbar hangs under it, its bottom edge and corners sit at the toolbar's foot (they were hidden) and pulling them keeps the caret; ⌘C copies a card picked by its bar (focus on the shell's <main> no longer blocks it) and the note you're writing in when no words are picked, from the key itself (a copy the page starts) with WebKit's before-events answered for the Edit menu; the clipboard's plain text is the card's words, the marker beside it; ⌘B/⌘I/⌘U taken by the note on the live selection (WebKit has no Format menu in the app), and ⌘B/⌘I wrap ** and * in the markdown; a paste WebKit aims at words nobody is writing in is the grid's. Checked: e2e/note-keys.spec.ts in Chromium and WebKit (6/6), test/note-wrap.test.ts, test/keys.test.ts, card-chrome/files/cad-feed specs. Review: try it in the installed Mac app (WKWebView), including Edit → Copy/Paste from the menu bar.",
       "issue": 285
+    },
+    {
+      "id": "menu-scope",
+      "title": "A menu says what it's for; one closed with nothing chosen changes nothing; a note's menu in four lines",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-12-04: \"after you cancel out of a context menu click it grabs the grid for panning\", \"The formatting right context menu for notes is too long … clean up what happens after you dismiss it without action\", \"another visual indicator below the cursor that you are opening another type of context menu … please do that in other places of the interface as well\". Built (SPEC §0.34): the grid ends a press whose button is up or that became a menu (the Mac opens the menu on the press and its backdrop took the release); every right-click menu has a tab under the pointer naming its kind and which one, rings what it's for while open and blooms a ring under the pointer; a note's menu is four lines of buttons named on roll-over (marks, blocks, clipboard and size, the card's own), walked by the arrows; closed with nothing chosen the note is as it was (written in with its selection, or not with nothing selected). Checked: e2e pointer.spec 3, 3b, 3c and day/night, timeline-live, note-pages; test/menu.test.ts; a pan A/B in the browser pane. Review: right-click around the grid in the Mac app, and dismiss."
     }
   ]
 }

@@ -48,7 +48,10 @@ import { PeerCursors } from "../shell/Presence";
 import { CrewCursors, CrewFollow, CrewGuide } from "../shell/Crew";
 import { LevelBar } from "../shell/LevelBar";
 import { PortWires } from "../shell/AgentLayer";
-import { openContextMenu } from "./ContextMenu";
+import { onContextMenuOpen, openContextMenu } from "./ContextMenu";
+
+/** e.buttons' bit for each e.button: left 1, middle 4, right 2 */
+const BUTTON_BIT = [1, 4, 2, 8, 16];
 import { openSectionAgents } from "./SectionAgents";
 import { countRender } from "../state/renders";
 import { gridViewSlice, useStoreSlice } from "../state/slices";
@@ -561,6 +564,22 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
     } catch { /* synthetic */ }
   }, [runeHit]);
 
+  /** a press that ended somewhere else (or became a menu): no pan, no throw */
+  const endPan = useCallback(() => {
+    const d = panDrag.current;
+    if (!d.active) return;
+    d.active = false;
+    if (!d.moved) return;
+    containerRef.current?.classList.remove("panning");
+    try {
+      containerRef.current?.releasePointerCapture(d.pointerId);
+    } catch { /* not held */ }
+  }, []);
+  // a menu opening ends a press that hadn't become a pan yet: what follows is the menu's
+  useEffect(() => onContextMenuOpen(() => {
+    if (!panDrag.current.moved) endPan();
+  }), [endPan]);
+
   const onPointerMove = useCallback(
     (e: React.PointerEvent) => {
       const bg = bgRef.current;
@@ -574,6 +593,13 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       }
       const d = panDrag.current;
       if (!d.active) return;
+      // the button that started it is up: its release went to something else (on the Mac a right press opens
+      // the menu at once, and the menu's backdrop takes the release), so the press is over, not a drag
+      // (2026-12-04, Josh: "after you cancel out of a context menu click it grabs the grid for panning")
+      if (!(e.buttons & BUTTON_BIT[d.button])) {
+        endPan();
+        return;
+      }
       if (!d.moved) {
         if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 4) return;
         d.moved = true;
@@ -597,7 +623,7 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       d.lastT = now;
       camera.set(camera.x.value + dx, camera.y.value + dy);
     },
-    [camera],
+    [camera, endPan],
   );
 
   const onPointerUp = useCallback(() => {
@@ -963,7 +989,7 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
                       if (id) openSectionAgents(id, true);
                     },
                   },
-                ]);
+                ], { kind: "Empty cell", name: `${colName(c)}${r + 1}`, el: e.currentTarget });
               }}
             >
               <span className="empty-cell-label">

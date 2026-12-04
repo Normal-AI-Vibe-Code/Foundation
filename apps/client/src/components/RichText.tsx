@@ -31,7 +31,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { NOTE_SIZES, type NoteSize } from "@foundation/protocol";
 import { setNoteSize, takeFreshNote, updateNoteText, type NoteMeta } from "../state/store";
 import { getUi, toast } from "../state/ui";
-import { openContextMenu, type MenuItem } from "./ContextMenu";
+import { focusBeforeMenu, openContextMenu, type MenuItem } from "./ContextMenu";
 import { cardMenuItems } from "./cardMenu";
 import { formatKey, IS_MAC, keys } from "../lib/keys";
 import { renderNote } from "../notes/blocks";
@@ -694,40 +694,47 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
 
   /**
    * Right-click in the words (2026-11-26, Josh: "you should be able to right click format selections, in addition
-   * to other things to the note"): the selection's formatting first, then the clipboard, the text's size, and the
-   * note's own card menu (frame it, full screen, float, copy a link, remove). A reader gets the card's menu only.
+   * to other things to the note"): the selection's formatting, the clipboard, the text's size, and the note's own
+   * card menu (frame it, full screen, float, copy a link, remove). A reader gets the card's menu only.
+   *
+   * Short (2026-12-04, Josh: "The formatting right context menu for notes is too long … also clean up what happens
+   * after you dismiss it without action"): each kind of thing is one line of buttons that name themselves on
+   * roll-over, the way a section's grid actions are: the marks and the link, the blocks and lists, the clipboard
+   * and the size, then the card's own. Its tab says it's the words' menu, and which words. Closed with nothing
+   * chosen, the note is as it was: being written in, with the same selection, or not, with nothing selected.
    */
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    const words = el.current;
     const sel = window.getSelection();
     // the selection in these words, or none (never one left over from before)
-    range.current = sel?.rangeCount && el.current?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+    range.current = sel?.rangeCount && words?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
     const card = cardMenuItems(note.id, { x: e.clientX, y: e.clientY }) ?? [];
-    if (!canWrite) return openContextMenu(e.clientX, e.clientY, card);
+    const name = note.name || "Note";
+    if (!canWrite) return openContextMenu(e.clientX, e.clientY, card, { kind: "Note", name, el: words?.closest(".frame-card") ?? words });
+    // writing before the press (the press itself may have put the caret here on its way to the menu)
+    const writing = !!words && focusBeforeMenu() === words;
+    const before = writing ? range.current : null;
     const m = readMarks();
     const picked = !!range.current && !range.current.collapsed;
-    const tick = (on: boolean) => (on ? "✓" : "");
+    const said = picked ? range.current!.toString().replace(/\s+/g, " ").trim() : "";
     const mod = (k: string) => `  ${keys(`mod+${k}`)}`;
-    const fmt = (label: string, cmd: string, on: boolean, kbd = ""): MenuItem => ({ icon: tick(on), label: label + kbd, action: () => command(cmd) });
+    const fmt = (row: string, label: string, cmd: string, on: boolean, look: Partial<MenuItem>): MenuItem => ({ row, label, on, action: () => command(cmd), ...look });
     const step = NOTE_SIZES.indexOf(note.size ?? "m");
     const smaller = NOTE_SIZES[step - 1] as NoteSize | undefined;
     const larger = NOTE_SIZES[step + 1] as NoteSize | undefined;
+    const STYLE_SHORT: Record<Style, string> = { p: "¶", h1: "H1", h2: "H2", h3: "H3" };
     const items: MenuItem[] = [
-      { heading: picked ? "Format the selection" : "Format" },
-      fmt("Bold", "bold", m.bold, mod("B")),
-      fmt("Italic", "italic", m.italic, mod("I")),
-      fmt("Underline", "underline", m.underline, mod("U")),
-      fmt("Strikethrough", "strikeThrough", m.strike),
-      { divider: true },
-      ...STYLES.map((st): MenuItem => ({ icon: tick(m.style === st.id), label: st.label, action: () => command("formatBlock", st.id) })),
-      fmt("Bulleted list", "insertUnorderedList", m.ul),
-      fmt("Numbered list", "insertOrderedList", m.ol),
-      fmt("Quote", "quote", m.quote),
-      { divider: true },
+      fmt("marks", `Bold${mod("B")}`, "bold", m.bold, { glyph: <b>B</b> }),
+      fmt("marks", `Italic${mod("I")}`, "italic", m.italic, { glyph: <i>I</i> }),
+      fmt("marks", `Underline${mod("U")}`, "underline", m.underline, { glyph: <u>U</u> }),
+      fmt("marks", "Strikethrough", "strikeThrough", m.strike, { glyph: <s>S</s> }),
       {
-        icon: "⌁",
-        label: "Link…",
+        row: "marks",
+        gap: true,
+        glyph: <LinkGlyph />,
+        label: picked ? "Link the selected words…" : "Link: select some words first",
         disabled: !picked,
         action: () => {
           restore();
@@ -735,11 +742,16 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
           setLinkAsk((n) => n + 1);
         },
       },
-      { icon: "⌫", label: "Clear formatting", disabled: !picked, action: () => command("removeFormat") },
-      { divider: true },
-      { label: `Cut${mod("X")}`, disabled: !picked, action: () => (restore(), document.execCommand("cut"), commit()) },
-      { label: `Copy${mod("C")}`, disabled: !picked, action: () => (restore(), document.execCommand("copy")) },
+      { row: "marks", glyph: <ClearGlyph />, label: picked ? "Clear formatting" : "Clear formatting: select some words first", disabled: !picked, action: () => command("removeFormat") },
+      ...STYLES.map((st): MenuItem => ({ row: "blocks", short: STYLE_SHORT[st.id], label: st.label, on: m.style === st.id, action: () => command("formatBlock", st.id) })),
+      fmt("blocks", "Bulleted list", "insertUnorderedList", m.ul, { glyph: <ListGlyph />, gap: true }),
+      fmt("blocks", "Numbered list", "insertOrderedList", m.ol, { glyph: <ListGlyph numbered /> }),
+      fmt("blocks", "Quote", "quote", m.quote, { glyph: <QuoteGlyph /> }),
+      { row: "clip", short: "Cut", label: `Cut${mod("X")}`, disabled: !picked, action: () => (restore(), document.execCommand("cut"), commit()) },
+      { row: "clip", short: "Copy", label: `Copy${mod("C")}`, disabled: !picked, action: () => (restore(), document.execCommand("copy")) },
       {
+        row: "clip",
+        short: "Paste",
         label: `Paste${mod("V")}`,
         action: () =>
           void navigator.clipboard.readText().then(
@@ -751,12 +763,31 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
             () => toastPaste(),
           ),
       },
-      { divider: true },
-      { icon: "A", label: "Smaller text", disabled: !smaller, action: () => smaller && setNoteSize(note.id, smaller) },
-      { icon: "A", label: "Larger text", disabled: !larger, action: () => larger && setNoteSize(note.id, larger) },
+      { row: "clip", gap: true, short: "A−", label: smaller ? `Smaller text: ${SIZE_NAMES[smaller].toLowerCase()}` : "Smaller text: this is the smallest", disabled: !smaller, action: () => smaller && setNoteSize(note.id, smaller) },
+      { row: "clip", short: "A+", label: larger ? `Larger text: ${SIZE_NAMES[larger].toLowerCase()}` : "Larger text: this is the largest", disabled: !larger, action: () => larger && setNoteSize(note.id, larger) },
     ];
-    // the note itself: its card's menu, under its name
-    openContextMenu(e.clientX, e.clientY, card.length ? [...items, { divider: true }, ...card] : items);
+    // the note itself: its card's menu, as one more line of buttons (its name is in the tab)
+    const own = card.filter((it) => !it.divider && !it.heading).map((it): MenuItem => ({ ...it, row: "card" }));
+    openContextMenu(e.clientX, e.clientY, own.length ? [...items, { divider: true }, ...own] : items, {
+      kind: picked ? "Selected text" : "Text",
+      name: picked ? `“${said.length > 28 ? `${said.slice(0, 27)}…` : said}”` : name,
+      el: words,
+      onDismiss: () => {
+        const w = el.current;
+        if (!w) return;
+        if (writing) {
+          // still writing, the caret or the selection where it was
+          if (document.activeElement !== w) w.focus({ preventScroll: true });
+          range.current = before;
+          restore();
+          return;
+        }
+        // not writing before: nothing the press put here stays (the caret, a word it selected)
+        const s = window.getSelection();
+        if (s?.anchorNode && w.contains(s.anchorNode)) s.removeAllRanges();
+        if (document.activeElement === w) w.blur();
+      },
+    });
   };
 
   return (

@@ -335,7 +335,7 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
           danger: true,
           action: () => removeTable(table.id),
         },
-      ]);
+      ], { kind: "Cell", name: `${colLabel}${row + 1} in ${table.name || "the table"}`, el: (e.target as HTMLElement).closest("td, [role=gridcell], .cell") ?? (e.currentTarget as HTMLElement) });
     },
     [table.id, table.rows, table.cols, editing, commitEdit],
   );

@@ -222,7 +222,7 @@ export function Row({ c, meId, online, current, onOpen, typing, carry, icon }: {
                 isKept(c.id) ? { label: "Take out of the side menu", action: () => takeOutOfSideMenu(c.id) } : { label: "Keep in the side menu", action: () => (keepInSideMenu(c.id), setUi({ spacesView: "chats", pane: true, paneView: "spaces" })) },
                 // onto the grid that's open, as a card (chat/gridChatPlace.ts): a board write, so not offered to a viewer of it
                 ...(canPlaceChat() ? [{ label: "Put on the open grid", action: () => putOnOpenGrid(c) }] : []),
-              ]);
+              ], { kind: c.kind === "agent" ? "Agent" : c.kind === "dm" || c.kind === "group" ? "Conversation" : "Channel", name: title, el: e.currentTarget });
             }
           : undefined
       }

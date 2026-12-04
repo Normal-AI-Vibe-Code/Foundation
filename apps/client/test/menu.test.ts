@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { layoutMenu, nextSpot, type Counts, type MenuGroup, type MenuItem, type Spot } from "../src/components/menuLayout";
+import { layoutMenu, menuLines, nextLine, nextSpot, type Counts, type MenuGroup, type MenuItem, type Spot } from "../src/components/menuLayout";
 
 const tag = (group: MenuGroup, items: MenuItem[]): MenuItem[] => items.map((it) => ({ ...it, group }));
 const SECTION: MenuItem[] = [
@@ -98,4 +98,40 @@ test("arrows in a plain list: up and down through it, round at the ends; an empt
   assert.equal(go(null, "ArrowDown", "add", { top: 0, add: 0, live: 0, grid: 0 }), null);
   // only a Live column (no Add): the keyboard still finds it
   assert.deepEqual(go({ zone: "top", i: 0 }, "ArrowDown", "add", { top: 1, add: 0, live: 2, grid: 0 }), { zone: "live", i: 0 });
+});
+
+// ---------- a plain menu's lines of buttons (2026-12-04, Josh: "the formatting right context menu for notes is too long") ----------
+
+const NOTE: MenuItem[] = [
+  { row: "marks", label: "Bold" },
+  { row: "marks", label: "Italic" },
+  { row: "marks", label: "Link", disabled: true },
+  { row: "blocks", label: "Body" },
+  { row: "blocks", label: "Title" },
+  { row: "clip", label: "Cut" },
+  { divider: true },
+  { label: "Frame it" },
+  { row: "card", label: "Full screen" },
+  { row: "card", label: "Remove", danger: true },
+];
+
+test("a plain menu's rows gather into lines: a row's buttons on one, a list item on a line of its own", () => {
+  const lines = menuLines(NOTE).map((l) => l.map((i) => i.label));
+  assert.deepEqual(lines, [["Bold", "Italic", "Link"], ["Body", "Title"], ["Cut"], ["Frame it"], ["Full screen", "Remove"]]);
+  // the same row name either side of a divider is two lines
+  assert.equal(menuLines([{ row: "a", label: "1" }, { divider: true }, { row: "a", label: "2" }]).length, 2);
+});
+
+test("in a plain menu, up and down move a line, left and right walk along it", () => {
+  const lens = [3, 2, 1, 1, 2];
+  assert.deepEqual(nextLine(lens, null, "ArrowDown"), { r: 0, c: 0 });
+  assert.deepEqual(nextLine(lens, null, "ArrowUp"), { r: 4, c: 0 });
+  assert.deepEqual(nextLine(lens, { r: 0, c: 0 }, "ArrowRight"), { r: 0, c: 1 });
+  assert.deepEqual(nextLine(lens, { r: 0, c: 2 }, "ArrowRight"), { r: 0, c: 2 }, "the end of a line holds");
+  assert.deepEqual(nextLine(lens, { r: 0, c: 2 }, "ArrowDown"), { r: 1, c: 1 }, "as near the same place as the next line has");
+  assert.deepEqual(nextLine(lens, { r: 4, c: 1 }, "ArrowDown"), { r: 0, c: 1 }, "round the end to the top");
+  assert.deepEqual(nextLine(lens, { r: 0, c: 0 }, "ArrowUp"), { r: 4, c: 0 }, "round the top to the end");
+  assert.deepEqual(nextLine(lens, { r: 2, c: 0 }, "End"), { r: 4, c: 1 });
+  assert.deepEqual(nextLine([0, 2, 0, 1], { r: 1, c: 1 }, "ArrowDown"), { r: 3, c: 0 }, "an empty line (all disabled) is skipped");
+  assert.equal(nextLine([0, 0], null, "ArrowDown"), null);
 });
