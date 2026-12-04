@@ -217,7 +217,31 @@ export interface NoteDoc extends ObjectBaseDoc {
    * grid (every note made before note pages).
    */
   ref?: string;
+  /**
+   * A Text (2026-12-04, Josh: "a general Text Primitive … just a single line, that can be increased in size more like
+   * a powerpoint text tool than a note, that also doesn't show up as a note in the notes interface"): one line of
+   * words set large, for showing, not a page of writing. Its words are its `noteText` like any note's (so two people
+   * type into it at once), but it isn't listed in Notes and has no paper unless it's asked for (`bare: false` is
+   * spelled `paper: true` here). Its size is `px`, set by pulling its corner; its width follows its words.
+   */
+  line?: boolean;
+  /** a Text's type size in px (unset: TEXT_PX) */
+  px?: number;
+  /** a Text drawn on paper (a Text stands on the section by default) */
+  paper?: boolean;
+  /** a Text's animation or particles (unset: none) */
+  fx?: TextFx;
 }
+/** a Text's size when it's made, and the most and least it can be set */
+export const TEXT_PX = 48;
+export const TEXT_PX_MIN = 12;
+export const TEXT_PX_MAX = 480;
+/**
+ * What a Text can do as it's shown: animations of its letters (wave, rise, shimmer, type) and particles around it
+ * (sparkle, embers, confetti), which shy from the pointer and bounce off the cards near it.
+ */
+export const TEXT_FX = ["wave", "rise", "shimmer", "type", "sparkle", "embers", "confetti"] as const;
+export type TextFx = (typeof TEXT_FX)[number];
 /** the one note on a note page's own board: the page's words */
 export const NOTE_BODY = "body";
 /** a page line in a note's markdown: `[Title](note:<id>)` alone on its line */

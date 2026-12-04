@@ -1,0 +1,189 @@
+/* A Text (TextView.tsx): one line, set large, standing on the section's own paper. No fill, no edge, no shadow
+   unless it's given paper; under the pointer, while it's written in and while it's carried, a dashed hairline shows
+   its box. Its corner's buttons sit just above it, so they never cover the words. Tokens only (DESIGN.md §2). */
+.frame-card.text-card {
+  background: transparent;
+  border: 1px dashed transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.frame-card.text-card > .frame-body {
+  overflow: visible;
+}
+.frame-anchor:is(:hover, .is-hover, .dragging, :focus-within) .frame-card.text-card:not(.has-paper),
+.frame-card.text-card.is-editing:not(.has-paper) {
+  border-color: var(--line-strong);
+}
+.frame-card.text-card.ctx-active {
+  box-shadow: 0 0 0 2.5px var(--select);
+}
+.frame-card.text-card.has-paper {
+  background: var(--paper-raised);
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-sheet);
+}
+.frame-card.text-card > .frame-corner {
+  top: -40px;
+  right: 0;
+}
+
+.text-inner {
+  position: relative;
+  font-family: var(--font-display);
+  font-size: var(--text-px);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  white-space: pre;
+  padding: 0 calc(var(--text-px) * 0.25);
+  cursor: grab;
+}
+.frame-card.text-card.is-editing .text-inner {
+  cursor: text;
+}
+/* the twin its box is measured from: the same type, out of sight */
+.text-sizer {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre;
+  left: 0;
+  top: 0;
+}
+.text-words,
+.text-field {
+  display: block;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  white-space: pre;
+}
+.text-field {
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  caret-color: var(--color-pulse);
+}
+.text-field::placeholder,
+.text-placeholder {
+  color: var(--ink-faint);
+}
+.text-placeholder {
+  font-size: max(13px, calc(var(--text-px) * 0.5));
+  font-weight: 400;
+}
+.text-letter {
+  display: inline-block;
+}
+
+/* the letters' effects: each runs on transform and opacity alone (the compositor's), never layout */
+.fx-wave .text-letter {
+  animation: text-wave 1.8s var(--ease-out-soft) infinite;
+  animation-delay: calc(var(--i) * 70ms);
+}
+@keyframes text-wave {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-0.18em); }
+}
+.fx-rise .text-letter {
+  animation: text-rise 700ms var(--ease-spring) both;
+  animation-delay: calc(var(--i) * 45ms);
+}
+@keyframes text-rise {
+  from { transform: translateY(0.5em) scale(0.94); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.fx-type .text-letter {
+  animation: text-type 1ms linear both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+@keyframes text-type {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.fx-shimmer {
+  background: linear-gradient(100deg, var(--ink) 40%, var(--color-pulse) 50%, var(--ink) 60%) 0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: text-shimmer 3s linear infinite;
+}
+@keyframes text-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-wave .text-letter,
+  .fx-rise .text-letter,
+  .fx-type .text-letter,
+  .fx-shimmer {
+    animation: none;
+  }
+}
+
+/* particles: a canvas past the words on every side, never in the way of a press */
+.text-particles {
+  position: absolute;
+  inset: calc(var(--fx-pad) * -1);
+  width: calc(100% + var(--fx-pad) * 2);
+  height: calc(100% + var(--fx-pad) * 2);
+  pointer-events: none;
+}
+
+/* the effect menu: raised paper, pane radius, like the top bar's caret menu */
+.text-fx-menu {
+  position: fixed;
+  z-index: 1000;
+  width: 232px;
+  padding: var(--space-1);
+  background: var(--paper-raised);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pane);
+  box-shadow: var(--shadow-pane);
+  font-family: var(--font-sans);
+}
+.text-fx-eyebrow {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--color-moss);
+}
+.text-fx-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-paper);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.text-fx-row:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.text-fx-row.is-on {
+  background: color-mix(in srgb, var(--color-pulse) 12%, transparent);
+  color: var(--color-pulse);
+}
+.text-fx-name {
+  font-weight: 600;
+}
+.text-fx-hint {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.frame-corner .icon-btn.is-on {
+  color: var(--color-pulse);
+}

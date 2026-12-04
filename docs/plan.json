@@ -2871,6 +2871,15 @@
       "status": "review",
       "body": "Josh, 2026-12-02. A foundation.project/1 package (docs/project-packages.md) is imported as a grid: Overview, Model (a 3D card a part), Parts list, a section an analysis (CFD, FEA: results, tables, pictures, result files), Files; the same id again updates the same grid and leaves a person's work alone. Vision's Model Library is read in place (LOCAL_ONLY routes, by sha256), and Vision's tools/export-foundation-project.ts writes the speed drone with its CFD and FEA. 3MF draws on a CAD card. Checked: apps/server/test/projectpack.test.ts (5), network.test.ts; in Chromium with both racers and the Model Library imported, day and night; evidence in docs/evidence/2026-12-03_cad-projects. Left: a button and picker in the app, SolidCraft drawn via its CLI, Vision's Open in Foundation sending files (SPEC §7).",
       "issue": 282
+    },
+    {
+      "id": "text-primitive",
+      "title": "Text: one line set large, with emoji, animations and particles; not a note",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-12-04: a general Text primitive, a single line sized like a PowerPoint text box, not listed in Notes; presentation-focused, with particle effects or animations that interact with other elements, emoji inside, transparent by default. A note card with line: true (components/TextView.tsx). Checked: apps/server/test/notepages.test.ts; e2e/text.spec.ts day and night; docs/evidence/2026-12-04_text/. Not yet: a #/design demo; an agent tool to make one."
     }
   ]
 }

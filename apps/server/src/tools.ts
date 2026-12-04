@@ -386,7 +386,7 @@ export const TOOLS: BoardTool[] = [
       const o = boardMaps(doc).objects.get(id) as ({ id: string; kind: string; name?: string; text?: string; sectionId?: string } & Record<string, unknown>) | undefined;
       if (!o) throw new HttpError(404, `No card ${id} on this board`);
       if (o.kind === "note" && typeof o.ref === "string") return readRefNote(ctx, id, o.name ?? "", o.sectionId ?? "", o.ref);
-      if (o.kind === "note") return { id, kind: "note", name: o.name ?? "", section: o.sectionId, markdown: noteTextOf(doc, o) };
+      if (o.kind === "note") return { id, kind: o.line ? "text" : "note", name: o.name ?? "", section: o.sectionId, markdown: noteTextOf(doc, o) };
       if (o.kind === "table") {
         // a formula is computed here as the browsers compute it (sheetvalues.ts): `cells` is what was typed, `values` what each formula comes to
         const values = tableValues(doc, id);

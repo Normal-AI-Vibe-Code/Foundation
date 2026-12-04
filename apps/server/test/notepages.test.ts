@@ -239,6 +239,23 @@ test("Notes lists only grids a person can see; a card of a page they can't see i
   assert.equal(gridNotesFor(ada)[secret.id], undefined);
 });
 
+test("a Text (one line, NoteDoc.line) isn't a note: Notes leaves it out, and read_card says it's text", async () => {
+  const { indexNotes } = await import("../src/noteindex.ts");
+  const { gridNotesFor } = await import("../src/notes.ts");
+  const doc = grid("g-text");
+  const sec = [...boardMaps(doc).sections.values()][0];
+  await runTool(as(ada, "g-text"), "add_note", { title: "A real note", markdown: "words" });
+  doc.transact(() => {
+    boardMaps(doc).objects.set("text-1", { id: "text-1", kind: "note", sectionId: sec.id, name: "Title", x: 0, y: 0, w: 300, h: 60, float: false, bornAt: 1, line: true, px: 96, fx: "sparkle" });
+    setNoteText(doc, "text-1", "Launch day 🚀");
+  });
+  indexNotes("g-text", doc);
+  assert.deepEqual(gridNotesFor(ada)["g-text"].map((n) => n.name), ["A real note"]);
+  const read = (await runTool(as(ada, "g-text"), "read_card", { id: "text-1" })) as { kind: string; markdown: string };
+  assert.equal(read.kind, "text");
+  assert.equal(read.markdown, "Launch day 🚀");
+});
+
 test("a board not open since the index began is read once from its stored updates", async () => {
   const { backfillNoteIndex } = await import("../src/noteindex.ts");
   const { gridNotesFor } = await import("../src/notes.ts");
