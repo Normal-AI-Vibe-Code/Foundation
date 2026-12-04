@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-flowform-open-room"
+description = "Enables the flowform_open_room command without any pre-configured scope."
+commands.allow = ["flowform_open_room"]
+
+[[permission]]
+identifier = "deny-flowform-open-room"
+description = "Denies the flowform_open_room command without any pre-configured scope."
+commands.deny = ["flowform_open_room"]
