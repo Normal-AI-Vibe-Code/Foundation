@@ -53,6 +53,20 @@
   color: var(--color-frost);
   font: 500 var(--text-13) / 1 var(--font-sans);
 }
+/* a side-menu row's name being changed in place (PaneRename.tsx): the tab's field, as wide as the row */
+.pane-rename {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 var(--space-2);
+  margin-left: calc(var(--space-2) * -1);
+  border: 0;
+  outline: 1px solid var(--color-pulse);
+  border-radius: var(--radius-paper);
+  background: var(--color-raise);
+  color: var(--color-frost);
+  font: 500 var(--text-13) / 1 var(--font-sans);
+}
 .tab-new-wrap {
   position: relative;
   flex-shrink: 0;

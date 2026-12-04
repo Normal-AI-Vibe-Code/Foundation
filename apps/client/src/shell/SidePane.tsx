@@ -37,6 +37,7 @@ import { isNight, setNight } from "@foundation/ui";
 import { SideChats } from "../chat/SideChats";
 import { usePins } from "../chat/pins";
 import { HereStack } from "./HereStack";
+import { PaneRename } from "./PaneRename";
 
 interface Props {
   user: UserInfo;
@@ -45,6 +46,7 @@ interface Props {
   place: Place;
   onSwitch(id: string): void;
   onNew(kind?: SpaceKind, parent?: string | null): void;
+  onRename(id: string, name: string): void;
 }
 
 export const paneSpring = { type: "spring", stiffness: 340, damping: 34 } as const;
@@ -54,7 +56,7 @@ export const isSystemGrid = (id: string) => id.startsWith("foundation-");
 
 const DRAG = "application/x-foundation-grid";
 
-export function SidePane({ user, boards, current, place, onSwitch, onNew }: Props) {
+export function SidePane({ user, boards, current, place, onSwitch, onNew, onRename }: Props) {
   const ui = useUi();
   /** a ChatForm conversation in the hand (chat/carryChat.ts): this menu can keep it, under Chats */
   const held = usePins().held;
@@ -65,6 +67,8 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
   /** the grid being dragged, and the row (or "top") it's over */
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  /** the row whose name is being changed in place (a double-click on it) */
+  const [renaming, setRenaming] = useState<string | null>(null);
 
   // grids, and note pages: notes are their own tree (Notes), never in Recent or All Grids (docs/notes.md)
   const listed = useMemo(() => boards.filter((b) => !isSystemGrid(b.id) && !isNoteKind(b.kind)), [boards]);
@@ -112,7 +116,7 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
   };
 
   const dragProps = (b: BoardRow) =>
-    viewer || b.role === "viewer"
+    viewer || b.role === "viewer" || renaming === b.id
       ? {}
       : {
           draggable: true,
@@ -149,6 +153,7 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
     const parent = parentOf(b, pool);
     const kind = b.kind ?? "grid";
     const note = isNoteKind(kind);
+    const mine = !viewer && b.role !== "viewer";
     return (
       <div key={b.id} className="grid-node">
         <div
@@ -181,11 +186,22 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
           ) : (
             tree && <span className="grid-caret is-none" aria-hidden />
           )}
+          {renaming === b.id ? (
+            <PaneRename
+              name={b.name}
+              glyph={<SpaceGlyph space={b} />}
+              onDone={(name) => {
+                setRenaming(null);
+                if (name) onRename(b.id, name);
+              }}
+            />
+          ) : (
           <button
             type="button"
             className="pane-row space-open"
             onClick={() => onSwitch(b.id)}
-            data-tip={`${b.name} · ${KIND_NAME[kind]}${parent ? ` · inside ${parent.name}` : ""}${viewer ? "" : note ? " · drag onto a note to put it inside, or onto a section to put it on the grid" : " · drag onto a grid to put it inside"}`}
+            onDoubleClick={() => mine && setRenaming(b.id)}
+            data-tip={`${b.name} · ${KIND_NAME[kind]}${parent ? ` · inside ${parent.name}` : ""}${mine ? " · double-click to rename" : ""}${viewer ? "" : note ? " · drag onto a note to put it inside, or onto a section to put it on the grid" : " · drag onto a grid to put it inside"}`}
           >
             <span className="pane-glyph" aria-hidden>
               <SpaceGlyph space={b} />
@@ -199,7 +215,8 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
             {!tree && parent && <span className="pane-when" title={parent.name}>{parent.name}</span>}
             {tree && kids.length > 0 && <span className="pane-when">{kids.length}</span>}
           </button>
-          {tree && !viewer && b.role !== "viewer" && (note || !isPageKind(kind)) && (
+          )}
+          {tree && mine && renaming !== b.id && (note || !isPageKind(kind)) && (
             <button type="button" className="space-move" onClick={() => onNew(note ? "note" : "grid", b.id)} aria-label={`Create new ${note ? "note" : "grid"} inside ${b.name}`} data-tip={note ? "New note inside" : "New grid inside"}>
               ＋
             </button>
@@ -237,7 +254,7 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
               </section>
             ) : ui.spacesView === "tables" ? (
               <section className="pane-group is-notes is-tables" aria-label="Tables">
-                <GridTablesTree grids={listed} current={place.kind === "grid" ? current : ""} live={ui.pane && ui.spacesView === "tables"} />
+                <GridTablesTree grids={listed} current={place.kind === "grid" ? current : ""} live={ui.pane && ui.spacesView === "tables"} canWrite={!viewer} />
               </section>
             ) : ui.spacesView === "notes" ? (
               <section className="pane-group is-notes" aria-label="Notes">
@@ -258,7 +275,7 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
                     Drop here to bring it to the top
                   </div>
                 )}
-                <GridNotesTree grids={listed} current={place.kind === "grid" ? current : ""} live={ui.pane && ui.spacesView === "notes"} />
+                <GridNotesTree grids={listed} pages={notes} current={place.kind === "grid" ? current : ""} live={ui.pane && ui.spacesView === "notes"} onRename={viewer ? undefined : onRename} />
               </section>
             ) : (
             <section className="pane-group">

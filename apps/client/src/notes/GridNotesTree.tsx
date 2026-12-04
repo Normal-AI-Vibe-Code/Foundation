@@ -13,13 +13,17 @@ import { useUi } from "../state/ui";
 import { SpaceGlyph } from "../shell/SpaceGlyph";
 import { PageGlyph } from "../components/NoteView";
 import { openGridNote, useGridNotes, type GridNote } from "./gridNotes";
+import { PaneRename } from "../shell/PaneRename";
 import "./blocks.css";
 
-export function GridNotesTree({ grids, current, live }: { grids: BoardRow[]; current: string; live: boolean }) {
+export function GridNotesTree({ grids, pages, current, live, onRename }: { grids: BoardRow[]; pages: BoardRow[]; current: string; live: boolean; onRename?(id: string, name: string): void }) {
   const ui = useUi();
   const all = useGridNotes(live);
   const [open, setOpen] = useState<Set<string>>(() => new Set(current ? [current] : []));
   const [shut, setShut] = useState<Set<string>>(() => new Set());
+  /** a page's card whose name is being changed in place: the page is renamed (a grid's own note is named by its first line) */
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const canRename = (n: GridNote) => !!onRename && !!n.ref && pages.some((p) => p.id === n.ref && p.role !== "viewer");
   /** sections folded shut, by grid and path: they start open */
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
   const foldSection = (key: string) =>
@@ -64,11 +68,22 @@ export function GridNotesTree({ grids, current, live }: { grids: BoardRow[]; cur
   const noteRow = (g: BoardRow, n: GridNote, depth: number) => (
     <div key={n.id} className="space-row grid-note-row" style={{ ["--depth" as string]: depth } as React.CSSProperties} data-grid-note-row={n.id}>
       <span className="grid-caret is-none" aria-hidden />
+      {renaming === n.id ? (
+        <PaneRename
+          name={n.name}
+          glyph="▤"
+          onDone={(name) => {
+            setRenaming(null);
+            if (name && n.ref) onRename?.(n.ref, name);
+          }}
+        />
+      ) : (
       <button
         type="button"
         className={`pane-row space-open${ui.noteOpen?.note === n.id ? " is-current" : ""}`}
         onClick={() => openGridNote(g.id, n)}
-        data-tip={n.ref ? `${n.name} · a page, on ${g.name} as a card · opens the page` : `${n.name} · on ${g.name}${n.sectionPath ? ` › ${n.sectionPath}` : ""}${n.preview ? ` · ${n.preview}` : ""}`}
+        onDoubleClick={() => canRename(n) && setRenaming(n.id)}
+        data-tip={n.ref ? `${n.name} · a page, on ${g.name} as a card · opens the page${canRename(n) ? " · double-click to rename" : ""}` : `${n.name} · on ${g.name}${n.sectionPath ? ` › ${n.sectionPath}` : ""}${n.preview ? ` · ${n.preview}` : ""}`}
       >
         <span className="pane-glyph" aria-hidden>
           {n.ref ? "▤" : <PageGlyph />}
@@ -77,6 +92,7 @@ export function GridNotesTree({ grids, current, live }: { grids: BoardRow[]; cur
           {n.name || "A note"}
         </span>
       </button>
+      )}
     </div>
   );
 

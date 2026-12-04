@@ -337,7 +337,7 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
         {place.kind === "chat" && !ui.presenting && <ChatForm place={place} user={user} />}
       </MainWrap>
       {!ui.presenting && <TopBar boards={boards} current={onGrid ? current : ""} place={place} onSwitch={switchBoard} onNew={newSpace} onClose={closeSpace} onRename={(id, name) => void updateSpace(id, { name })} />}
-      {!ui.presenting && (ui.paneView === "spaces" || !onGrid) && <SidePane user={user} boards={boards} current={current} place={place} onSwitch={switchBoard} onNew={newSpace} />}
+      {!ui.presenting && (ui.paneView === "spaces" || !onGrid) && <SidePane user={user} boards={boards} current={current} place={place} onSwitch={switchBoard} onNew={newSpace} onRename={(id, name) => void updateSpace(id, { name })} />}
       {!ui.presenting && ui.paneView === "info" && onGrid && <SpaceInfo user={user} space={space} boards={boards} onUpdate={updateSpace} />}
       <SessionView />
       <SearchPane />
