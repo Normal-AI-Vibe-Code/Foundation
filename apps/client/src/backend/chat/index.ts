@@ -21,11 +21,11 @@ import { BODY_MAX_CHARS, bodyLength, markdownToBody } from "./richText";
 
 /**
  * Writing from this app: sending, reacting, read marks, starting, joining and leaving conversations, members, topics,
- * archiving. Off in the read-only preview (2026-12-03: Aron reads his real messages from Tauri first, and nothing this
- * app does may move them, not even an unread count in Electron); the write routes then answer "To be implemented"
- * and ChatForm grays out what would call them.
+ * archiving. A build with `VITE_CHAT_READ_ONLY=1` is the read-only preview (2026-12-03: reading real messages from
+ * Tauri first, where nothing this app does may move them, not even an unread count in Electron); the write routes then
+ * answer "To be implemented" and ChatForm grays out what would call them.
  */
-export const CHAT_WRITES = false;
+export const CHAT_WRITES = (import.meta.env?.VITE_CHAT_READ_ONLY as string | undefined) !== "1";
 
 /** what ChatForm may offer on flowform-server today ("exact": anything not listed is grayed out) */
 export const READ_FEATURES = ["exact", "channels", "direct", "threads"];
