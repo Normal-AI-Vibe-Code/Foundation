@@ -22,9 +22,13 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
-        // updates (SPEC: Desktop updates): the page asks the signed feed and a person presses Update
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        // TODO(updates, after the flowform-server migration): updates are off. The feed this app
+        // used (joshleong/Foundation's `latest.json`) is the Node-sidecar line (0.3.77), and
+        // installing it would replace this app. They come back pointed at our own repo's feed
+        // (Normal-AI-Vibe-Code/Foundation, M10 release plumbing): add `tauri-plugin-updater` and
+        // `tauri-plugin-process` back, register them here, restore `plugins.updater` in
+        // tauri.conf.json and the `updater:*` / `process:allow-restart` permissions, and set
+        // `UPDATES_ON` in src/update/updater.ts.
         // flowform-server: sign-in, the session (token in the OS keychain), rooms
         .manage(flowform::commands::FlowformState::new(
             flowform::keychain::shared_os_store(),
