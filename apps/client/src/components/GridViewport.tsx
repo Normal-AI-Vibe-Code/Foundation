@@ -752,6 +752,9 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       // a double-click in a gap can land on an add-section + (it's in the gap): that's the paper, not a press
       const onAdd = Boolean(t.closest(".add-btn"));
       if (!onAdd && t.closest("input, textarea, select, button, [contenteditable='true'], .gutter, .port, .side-pane, .hud")) return;
+      // a card's name on its bar: the double-click renames it (ObjectFrame onRename). The bar holds the pointer, so
+      // the event names the bar: what is under the point says whether it was the name
+      if (t.closest(".frame-header") && document.elementFromPoint(e.clientX, e.clientY)?.closest(".frame-title.is-renamable")) return;
       const st = getState();
       const objEl = onAdd ? null : t.closest<HTMLElement>("[data-obj-id]");
       const secEl = onAdd ? null : t.closest<HTMLElement>("[data-section-id]");

@@ -36,6 +36,10 @@ export interface UiState {
   /** the left pane: open or folded away, and which of its two faces shows */
   pane: boolean;
   paneW: number;
+  /** ChatForm is the place on screen (Shell.tsx says): there the side menu can stand as a rail of icons */
+  inChat: boolean;
+  /** in ChatForm the side menu is folded to a rail of icons (2026-12-04), kept on this device; un-collapsed from the rail */
+  chatRail: boolean;
   /** "spaces": every space, by recent or by project folder · "info": the open space's own people and activity */
   paneView: "spaces" | "info";
   /** how the side menu lists grids: by when this device last opened each, or all of them as a tree (grids inside grids); or the ChatForm conversations kept there (chat/SideChats.tsx) */
@@ -102,7 +106,7 @@ export const WIDTHS = {
 };
 
 const KEY = "foundation-floor";
-type Stored = Pick<UiState, "pane" | "paneW" | "paneView" | "spaces" | "sessions" | "session" | "sessionW" | "search" | "searchW" | "agents" | "agentsW" | "searchPinned" | "toolW">;
+type Stored = Pick<UiState, "pane" | "paneW" | "chatRail" | "paneView" | "spaces" | "sessions" | "session" | "sessionW" | "search" | "searchW" | "agents" | "agentsW" | "searchPinned" | "toolW">;
 
 function stored(): Partial<Stored> & { spacesView?: string } {
   try {
@@ -130,6 +134,8 @@ let ui: UiState = {
   // the side menu is open the first time (2026-11-15): it is how you get to a grid
   pane: s0.pane ?? true,
   paneW: clampW(s0.paneW, WIDTHS.pane),
+  inChat: false,
+  chatRail: s0.chatRail !== false,
   paneView: s0.paneView === "info" ? "info" : "spaces",
   spacesView: s0.spacesView === "recent" ? "recent" : s0.spacesView === "chats" ? "chats" : s0.spacesView === "notes" ? "notes" : s0.spacesView === "tables" ? "tables" : "all",
   noteOpen: null,
@@ -196,9 +202,9 @@ export function setUi(patch: Partial<UiState>) {
     if (short() > 0 && ui.agents) ui.agents = false;
     if (short() > 0) ui.paneW = Math.max(WIDTHS.pane.min, ui.paneW - short());
   }
-  if ((["pane", "paneW", "paneView", "spacesView", "spaces", "sessions", "session", "sessionW", "search", "searchW", "agents", "agentsW", "searchPinned", "toolW"] as const).some((k) => k in patch)) {
+  if ((["pane", "paneW", "chatRail", "paneView", "spacesView", "spaces", "sessions", "session", "sessionW", "search", "searchW", "agents", "agentsW", "searchPinned", "toolW"] as const).some((k) => k in patch)) {
     try {
-      const keep: Stored & { spacesView: string } = { pane: ui.pane, paneW: ui.paneW, paneView: ui.paneView, spacesView: ui.spacesView, spaces: ui.spaces, sessions: ui.sessions, session: ui.session, sessionW: ui.sessionW, search: ui.search, searchW: ui.searchW, agents: ui.agents, agentsW: ui.agentsW, searchPinned: ui.searchPinned, toolW: ui.toolW };
+      const keep: Stored & { spacesView: string } = { pane: ui.pane, paneW: ui.paneW, chatRail: ui.chatRail, paneView: ui.paneView, spacesView: ui.spacesView, spaces: ui.spaces, sessions: ui.sessions, session: ui.session, sessionW: ui.sessionW, search: ui.search, searchW: ui.searchW, agents: ui.agents, agentsW: ui.agentsW, searchPinned: ui.searchPinned, toolW: ui.toolW };
       localStorage.setItem(KEY, JSON.stringify(keep));
     } catch { /* private window */ }
   }
@@ -234,11 +240,23 @@ if (typeof window !== "undefined") {
   queueMicrotask(fitFloor);
 }
 
+/** the side menu as a rail of icons: how wide it stands */
+export const RAIL_W = 52;
+/** in ChatForm the side menu is a rail: when it's folded to one there, or folded away everywhere else (ChatForm always keeps the rail) */
+export const isRail = (u: UiState = ui) => u.inChat && !u.presenting && (u.chatRail || !u.pane);
+/** how wide the side menu stands now: the rail, the menu, or nothing */
+export const paneWidth = (u: UiState = ui) => (isRail(u) ? RAIL_W : u.pane ? u.paneW : 0);
+/** the top bar's fold button and ⌘\: open or fold the side menu; in ChatForm, between the menu and its rail of icons */
+export function togglePane(u: UiState = ui): Partial<UiState> {
+  if (u.inChat) return isRail(u) ? { chatRail: false, pane: true, paneView: "spaces" } : { chatRail: true };
+  return u.pane && u.paneView === "spaces" ? { pane: false } : { pane: true, paneView: "spaces" };
+}
+
 /** how much of the screen the floor chrome takes on each side (px) */
 export function floorInsets(u: UiState = ui) {
   if (u.presenting) return { left: 0, top: 0, right: 0, bottom: 0 };
   const session = u.session ? u.sessionW : 0;
-  return { left: (u.pane ? u.paneW : 0) + session, top: TOP_BAR + u.strip + u.councilH, right: u.search ? u.searchW : u.tool ? u.toolW : u.agents || u.agentInfo || u.detail ? u.agentsW : 0, bottom: u.timelineH };
+  return { left: paneWidth(u) + session, top: TOP_BAR + u.strip + u.councilH, right: u.search ? u.searchW : u.tool ? u.toolW : u.agents || u.agentInfo || u.detail ? u.agentsW : 0, bottom: u.timelineH };
 }
 
 /** ⌘F and the bar's search pill: search where it was last kept (over the bar, or pinned on the right), or put it away */

@@ -22,7 +22,7 @@ import { DetailPane } from "./DetailPane";
 import { Council, CouncilPreload } from "../characters/Council";
 import { AgentInfoPane } from "../characters/AgentInfo";
 import { TrailGrid } from "../trail/TrailGrid";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { UserInfo } from "@foundation/protocol";
 import { GridViewport } from "../components/GridViewport";
@@ -55,7 +55,7 @@ import { api } from "../lib/api";
 import { ingest } from "../lib/ingest";
 import { holdsKeys } from "../lib/keysHeld";
 import { getState, requestSnap } from "../state/store";
-import { closeSpaceTab, getUi, noteSpaceOpen, setUi, toast, toggleSearch, toggleSession, useUi } from "../state/ui";
+import { closeSpaceTab, getUi, noteSpaceOpen, setUi, toast, togglePane, toggleSearch, toggleSession, useUi } from "../state/ui";
 import { ToolPane } from "./Tools";
 import { TimelineLayer } from "../timeline/TimelineBar";
 import { toggleGridTimeline } from "../timeline/model";
@@ -250,8 +250,7 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
         fileRef.current?.click();
       } else if (mod && e.key === "\\") {
         e.preventDefault();
-        const u = getUi();
-        setUi(u.pane && u.paneView === "spaces" ? { pane: false } : { pane: true, paneView: "spaces" });
+        setUi(togglePane());
       } else if (mod && e.key.toLowerCase() === "l") {
         e.preventDefault();
         setUi({ command: true });
@@ -291,6 +290,11 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
   // away from the grids (Today, a Settings page), no grid is "the open one": its tab isn't current and its tools rest
   const onGrid = place.kind === "grid";
   const away = !onGrid && !systemGrid;
+  // ChatForm keeps the side menu as a rail of icons (state/ui.ts isRail): the floor is told before it paints
+  const inChat = place.kind === "chat";
+  useLayoutEffect(() => {
+    if (getUi().inChat !== inChat) setUi({ inChat });
+  }, [inChat]);
 
   // the interface wears the theme of what is in focus (DESIGN.md §2.1): Today is the room; a grid may pin day or
   // night for itself; everything else (Settings, an app's tab, a page) is paper, which follows the orb

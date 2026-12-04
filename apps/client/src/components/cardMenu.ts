@@ -21,18 +21,24 @@ import { openDetail } from "../lib/detail";
 import { openAppTab, openGrid } from "../lib/grids";
 import { makeNotePage } from "../notes/noteSync";
 import { IS_MAC, keys } from "../lib/keys";
-import { canPin, getObject, getState, hostOf, isPanel, objectsInSection, removeObject, requestSnap, setObjectFloat, setObjectFolded, setObjectPinned, setSectionHost, updatePanel, type AnyObject } from "../state/store";
+import { canPin, getObject, getState, hostOf, isPanel, objectsInSection, removeObject, requestSnap, setObjectFloat, setObjectFolded, setObjectPinned, setObjectSide, setSectionHost, updatePanel, type AnyObject } from "../state/store";
 import { getUi, toast } from "../state/ui";
 import { activeBoard } from "../sync/board";
 import type { MenuItem } from "./menuLayout";
 import { pingAboutCard } from "../chat/ping";
+
+/**
+ * Copy, cut and paste of cards, for the menus (lib/cardClipboard.ts fills these in when it binds the keys; it reads
+ * this file, so the menus reach it this way round).
+ */
+export const clipActs: { copy?(id: string, cut: boolean): void; paste?(at?: { x: number; y: number }): void; canPaste?(): boolean } = {};
 
 /** what a card is called in a sentence */
 export function kindWord(o: AnyObject): string {
   if (isPanel(o)) return o.panel === "app" ? "app" : o.panel === "link" ? "page" : o.panel === "file" ? "file" : o.panel === "machine" ? "machine" : o.panel;
   if ("cols" in o) return "table";
   if ("sourceTableId" in o) return "map";
-  if ("text" in o) return "note";
+  if ("text" in o) return o.line ? "text" : "note";
   if (o.note) return o.media === "audio" ? "voice note" : "video note";
   return o.media === "audio" ? "sound" : o.media === "video" ? "video" : "image";
 }
@@ -81,8 +87,25 @@ export function cardMenuItems(id: string, at?: { x: number; y: number }): MenuIt
       if (hosted) place.push({ icon: "◱", label: "Show as a card", action: () => setSectionHost(o.sectionId, null) });
       else if (objectsInSection(o.sectionId).length === 1) place.push({ icon: "◳", label: "Let it fill the section", action: () => setSectionHost(o.sectionId, id) });
     }
-    if (!hosted && !o.pinned) place.push(o.float ? { icon: "⌗", label: "Dock into the section", action: () => setObjectFloat(id, false) } : { icon: "✥", label: "Float freely", action: () => setObjectFloat(id, true) });
+    if (!hosted && !o.pinned) {
+      const side = o.float ? undefined : o.side;
+      // docked: in the flow, or at a side of the section, the section's height (store.setObjectSide)
+      if (o.float || side) place.push({ icon: "⌗", label: side ? "Dock into the flow" : "Dock into the section", action: () => setObjectSide(id, null) });
+      if (side !== "left") place.push({ icon: "◧", label: "Dock to the section's left side", action: () => setObjectSide(id, "left") });
+      if (side !== "right") place.push({ icon: "◨", label: "Dock to the section's right side", action: () => setObjectSide(id, "right") });
+      if (!o.float) place.push({ icon: "✥", label: "Float freely", action: () => setObjectFloat(id, true) });
+    }
     if (place.length) items.push({ divider: true }, ...place);
+  }
+
+  // copy, cut and paste: the keys' own (lib/cardClipboard.ts); a viewer copies
+  if (clipActs.copy) {
+    const clip: MenuItem[] = [{ icon: "⧉", label: `Copy this ${word}  ${keys("mod+C")}`, action: () => clipActs.copy?.(id, false) }];
+    if (!viewer) {
+      clip.push({ icon: "✂", label: `Cut this ${word}  ${keys("mod+X")}`, action: () => clipActs.copy?.(id, true) });
+      clip.push({ icon: "⎘", label: `Paste a copied card here  ${keys("mod+V")}`, disabled: !clipActs.canPaste?.(), action: () => clipActs.paste?.(at) });
+    }
+    items.push({ divider: true }, ...clip);
   }
 
   const more: MenuItem[] = [];

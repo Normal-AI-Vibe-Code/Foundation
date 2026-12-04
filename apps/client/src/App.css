@@ -3800,6 +3800,100 @@ body.is-viewer .chrome-icons .frame-card {
   font-weight: 700;
 }
 
+/* A card's name, changed on its bar (ObjectFrame `onRename`; 2026-12-04): a double-click on it turns it into a
+   field the bar's own height, the name's own type; Enter or leaving keeps it, Esc drops it. */
+.frame-title.is-renamable {
+  cursor: text;
+}
+input.frame-title.frame-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--space-2);
+  margin-left: calc(var(--space-2) * -1);
+  border: 0;
+  outline: 1px solid var(--color-pulse);
+  border-radius: var(--radius-paper);
+  background: var(--color-raise);
+  color: var(--color-frost);
+  font-family: inherit;
+  text-overflow: clip;
+  user-select: text;
+  cursor: text;
+}
+
+/* A note without its paper keeps its bar without paper too (2026-12-04, Josh: "when in invisible mode, the top bar
+   of the note should also be transparent background and outlined, until you go and mouse over the individual
+   elements"): the bar is the card's dashed outline carried up, clear; each thing on it (the grip, the name, a
+   button) gets its own ground only under the pointer or the keyboard's focus. */
+.frame-anchor.bar-rise:not(.is-folded) > .frame-card.note-card.is-bare > .frame-header {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  border-bottom-color: transparent;
+}
+.frame-card.note-card.is-bare > .frame-header :is(.icon-btn, .frame-title, .grip) {
+  border-radius: var(--radius-paper);
+}
+.frame-card.note-card.is-bare > .frame-header .frame-title {
+  padding: var(--space-1) var(--space-2);
+  margin-left: calc(var(--space-2) * -1);
+}
+.frame-card.note-card.is-bare > .frame-header :is(.icon-btn, .frame-title, .grip):is(:hover, :focus-visible) {
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+}
+/* a button that is on (Background, here) says so in the pulse alone: its tint comes with the pointer */
+.frame-card.note-card.is-bare > .frame-header .icon-btn.is-on:not(:hover, :focus-visible) {
+  background: transparent;
+}
+
+/* A card docked to a side of its section (ObjectBase.side; store flowAt): its slot stands where the flow put it,
+   at the left or right edge, and scales it to the section's height from its own top-left corner. */
+.obj-slot.side-slot {
+  transform-origin: 0 0;
+}
+/* Where a carried card can dock (components/DockGuides.tsx, lib/dockGuide.ts): each place drawn the size the card
+   would be there, a dashed outline on a faint wash; the one under the pointer is the pulse, filled a little, its
+   name showing. While they show, the section's dots are stronger, so the places read against the paper. */
+.dock-guides {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+.dock-guide {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--color-frost) 3%, transparent);
+  color: var(--color-dim);
+}
+.dock-guide.is-over {
+  border-color: var(--color-pulse);
+  border-style: solid;
+  background: var(--color-pulse-dim);
+  color: var(--color-pulse);
+}
+.dock-guide-name {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line);
+  font: 600 var(--text-12) / 1.4 var(--font-sans);
+  white-space: nowrap;
+  opacity: 0.7;
+}
+.dock-guide.is-over .dock-guide-name {
+  opacity: 1;
+  box-shadow: 0 0 0 1px var(--color-pulse);
+}
+.section-body:has(> .section-content.is-docking) {
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--color-frost) 34%, transparent) 1.3px, transparent 1.6px);
+}
+
 /* a YouTube card (components/YouTubeCard.tsx): its still at rest, a quiet play mark over it, and the player while it
    plays. Its options show in the corner while its section (or it) is focused, without a hover */
 .yt-host {

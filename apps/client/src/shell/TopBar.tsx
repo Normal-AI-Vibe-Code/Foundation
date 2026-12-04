@@ -26,7 +26,7 @@ import { NotificationBell } from "../chat/Bell";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { keys } from "../lib/keys";
 import { motion, AnimatePresence } from "motion/react";
-import { setUi, useUi } from "../state/ui";
+import { isRail, setUi, togglePane, useUi } from "../state/ui";
 import { PresenceStack, useBoardTick } from "./Presence";
 import { SpaceGlyph } from "./SpaceGlyph";
 import { KIND_GLYPH, KIND_NAME, type BoardRow, type SpaceKind } from "../lib/grids";
@@ -133,7 +133,9 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
     if (more && !hiddenTabs.length) setMore(false);
   }, [more, hiddenTabs.length]);
 
-  const spacesOpen = ui.pane && ui.paneView === "spaces";
+  // in ChatForm the side menu is a rail of icons until it's un-collapsed: the fold button goes between the two
+  const rail = isRail(ui);
+  const spacesOpen = ui.pane && !rail && (ui.inChat || ui.paneView === "spaces");
   const infoOpen = ui.pane && ui.paneView === "info";
   const timelineOpen = !!useTimeline(GRID);
 
@@ -143,7 +145,7 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
           edge) and a line down to the menu's own edge between it and the tabs. The tabs start where the menu ends */}
       {/* over the open menu the group ends on the menu's edge: its width is the menu's less the bar's own inset,
           which a Mac widens for its lights (spaces.css, --bar-inset), so the line lands on the menu's edge there too */}
-      <div className={`top-left${ui.pane ? " is-over-pane" : ""}`} style={ui.pane ? ({ "--pane-w": `${ui.paneW}px` } as CSSProperties) : undefined}>
+      <div className={`top-left${ui.pane && !rail ? " is-over-pane" : ""}`} style={ui.pane && !rail ? ({ "--pane-w": `${ui.paneW}px` } as CSSProperties) : undefined}>
         {/* Today and the bell, one pair in the window's top-left corner (2026-11-26, Josh: the bell was "a bit
             floating"): over the open menu they keep the corner together and the fold keeps the menu's edge */}
         <span className="top-today-pair" data-top-today-pair>
@@ -164,10 +166,10 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
         <button
           type="button"
           className={`top-btn pane-fold${spacesOpen ? " is-on" : ""}`}
-          onClick={() => setUi(spacesOpen ? { pane: false } : { pane: true, paneView: "spaces" })}
-          aria-label={spacesOpen ? "Fold side menu" : "Open side menu"}
+          onClick={() => setUi(togglePane())}
+          aria-label={spacesOpen ? (ui.inChat ? "Fold side menu to icons" : "Fold side menu") : "Open side menu"}
           aria-expanded={spacesOpen}
-          data-tip={spacesOpen ? "Fold the side menu" : "The side menu: your grids, Settings"}
+          data-tip={spacesOpen ? (ui.inChat ? "Fold the side menu to its icons" : "Fold the side menu") : "The side menu: your grids, Settings"}
           data-kbd={keys("mod+\\")}
         >
           <PaneGlyph />
