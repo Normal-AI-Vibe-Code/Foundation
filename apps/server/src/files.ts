@@ -14,7 +14,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, statSync } from "node:fs";
+import { closeSync, createReadStream, createWriteStream, existsSync, openSync, readSync, statSync } from "node:fs";
 import { rename, writeFile, readFile, unlink } from "node:fs/promises";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -72,7 +72,7 @@ const OCTET = "application/octet-stream";
 /** shown in place (img, video, audio, the browser's PDF viewer, plain text), and the 3D/CAD types the client reads with fetch */
 const INLINE_TYPES = new Set([
   "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
-  "video/mp4", "video/webm",
+  "video/mp4", "video/webm", "video/quicktime", "video/x-m4v",
   "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac", "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", "audio/ogg", "audio/webm",
   "application/pdf",
   "text/plain",
@@ -125,13 +125,69 @@ export function fileHeaders(mime: string, name: string): Record<string, string> 
   };
 }
 
+/** up to this an upload is read whole and kept as before; past it, it goes from the wire to the archive (a phone's video is gigabytes) */
+const SMALL_UPLOAD = 64 * 1024 * 1024;
+/** the most one upload may be (FOUNDATION_UPLOAD_MAX_GB, default 16) */
+export function uploadLimit() {
+  return Math.max(1, Number(process.env.FOUNDATION_UPLOAD_MAX_GB) || 16) * 1024 ** 3;
+}
+/** what search and the picture probe read of a file: its first 2 MB */
+const HEAD_BYTES = 2 * 1024 * 1024;
+
 export async function uploadFile(req: Req, userId: string): Promise<FileRow> {
   const name = (req.query.get("name") || "untitled").slice(0, 240);
   const boardId = req.query.get("board");
   const mime = storedMime(req.headers["content-type"]);
-  const body = await readBody(req);
-  if (!body.length) throw new HttpError(400, "empty file");
-  return storeFile(body, { name, mime, boardId, userId });
+  const limit = uploadLimit();
+  const declared = Number(req.headers["content-length"]);
+  if (declared > limit) throw new HttpError(413, `That file is over the ${limit / 1024 ** 3} GB upload limit`);
+  if (declared > 0 && declared <= SMALL_UPLOAD) {
+    const body = await readBody(req, SMALL_UPLOAD);
+    if (!body.length) throw new HttpError(400, "empty file");
+    return storeFile(body, { name, mime, boardId, userId });
+  }
+  return storeStream(req, { name, mime, boardId, userId }, limit);
+}
+
+/** a large upload, kept straight from the wire: hashed as it's written, never held whole in memory */
+async function storeStream(req: Req, f: { name: string; mime: string; boardId: string | null; userId: string }, limit: number): Promise<FileRow> {
+  const tmp = join(config.dataDir, "files", `${randomBytes(16).toString("hex")}.part`);
+  const hash = createHash("sha256");
+  const head = Buffer.alloc(HEAD_BYTES);
+  let size = 0;
+  const meter = new Transform({
+    transform(chunk: Buffer, _encoding, cb) {
+      if (size < head.length) chunk.copy(head, size, 0, Math.min(chunk.length, head.length - size));
+      size += chunk.length;
+      if (size > limit) return cb(new HttpError(413, `That file is over the ${limit / 1024 ** 3} GB upload limit`));
+      hash.update(chunk);
+      cb(null, chunk);
+    },
+  });
+  let published = false;
+  try {
+    await pipeline(req, meter, createWriteStream(tmp, { flags: "wx" }));
+    if (!size) throw new HttpError(400, "empty file");
+    const sha = hash.digest("hex");
+    const same = sameFile(sha, f.boardId, f.userId);
+    if (same) return same;
+    const dest = filePath(sha);
+    if (!existsSync(dest)) {
+      await rename(tmp, dest);
+      published = true;
+    }
+    return recordFile(sha, size, head.subarray(0, Math.min(size, head.length)), { ...f, mime: storedMime(f.mime) });
+  } finally {
+    // only the staging bytes of an unfinished (or already kept) upload go; an archived upload is never deleted
+    if (!published) await unlink(tmp).catch(() => {});
+  }
+}
+
+/** the same bytes already kept for this board (for chat, for this uploader) */
+function sameFile(sha: string, boardId: string | null, userId: string) {
+  return boardId === "chat"
+    ? one<FileRow>("select * from files where sha256 = ? and board_id = 'chat' and uploaded_by is ? and archived_at is null", sha, userId)
+    : one<FileRow>("select * from files where sha256 = ? and board_id is ? and archived_at is null", sha, boardId);
 }
 
 /** Large VM media goes straight to the archive, never Buffer.concat (ISOs exceed the regular upload limit). */
@@ -182,10 +238,7 @@ export async function storeFile(body: Buffer, f: { name: string; mime: string; b
   const mime = storedMime(f.mime);
   const sha = createHash("sha256").update(body).digest("hex");
   // a chat upload ("chat", ChatForm's reserved board) is its uploader's until a message carries it: the same bytes from someone else are their own file
-  const same =
-    boardId === "chat"
-      ? one<FileRow>("select * from files where sha256 = ? and board_id = 'chat' and uploaded_by is ? and archived_at is null", sha, userId)
-      : one<FileRow>("select * from files where sha256 = ? and board_id is ? and archived_at is null", sha, boardId);
+  const same = sameFile(sha, boardId, userId);
   if (same) return same;
   const dest = filePath(sha);
   if (!existsSync(dest)) {
@@ -193,19 +246,25 @@ export async function storeFile(body: Buffer, f: { name: string; mime: string; b
     await writeFile(tmp, body);
     await rename(tmp, dest);
   }
-  const probed = probeImage(body, mime);
+  return recordFile(sha, body.length, body, { name, mime, boardId, userId, about: f.about });
+}
+
+/** a file's row, once its bytes are in the archive: `head` is all of it, or (a large upload) its first bytes */
+function recordFile(sha: string, size: number, head: Buffer, f: { name: string; mime: string; boardId: string | null; userId: string; about?: string }): FileRow {
+  const { name, mime, boardId, userId } = f;
+  const probed = probeImage(head, mime);
   const width = probed?.width ?? null;
   const height = probed?.height ?? null;
   const id = `f_${randomBytes(8).toString("hex")}`;
   run(
     "insert into files (id, board_id, name, mime, size, sha256, uploaded_by, created_at, about, width, height) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    id, boardId, name, mime, body.length, sha, userId, Date.now(), f.about ?? null, width, height,
+    id, boardId, name, mime, size, sha, userId, Date.now(), f.about ?? null, width, height,
   );
   const row = one<FileRow>("select * from files where id = ?", id)!;
-  indexFile(row, body);
+  indexFile(row, head);
   // a document's inside, after this answers (indexed again when it's read)
   if (isDocument(name, mime)) void queueFileText(row);
-  if (mime === "image/jpeg" || mime === "image/png") warmImageLevels(sha, dest, mime);
+  if (mime === "image/jpeg" || mime === "image/png") warmImageLevels(sha, filePath(sha), mime);
   return row;
 }
 
@@ -227,7 +286,7 @@ export function shareFileWith(fileId: string, boardId: string, userId: string): 
   );
   const row = one<FileRow>("select * from files where id = ?", id)!;
   const dest = filePath(f.sha256);
-  if (existsSync(dest)) indexFile(row, readFileSync(dest));
+  if (existsSync(dest)) indexFile(row, readHead(dest));
   return id;
 }
 
@@ -269,6 +328,17 @@ export async function storeImportedFile(f: {
     if (mime === "image/jpeg" || mime === "image/png") warmImageLevels(sha, dest, mime);
   }
   return { created: true };
+}
+
+/** a kept file's first bytes (all search reads of it; a video can be gigabytes) */
+function readHead(path: string): Buffer {
+  const fd = openSync(path, "r");
+  try {
+    const buf = Buffer.alloc(HEAD_BYTES);
+    return buf.subarray(0, readSync(fd, buf, 0, HEAD_BYTES, 0));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** put a file into search: a document by its text once read (else its name), anything else as it is */
@@ -513,7 +583,7 @@ export function reindexFilesIfNeeded() {
   if (needsFileReindex) {
     for (const f of all<FileRow>("select * from files where archived_at is null")) {
       try {
-        indexFile(f, isDocument(f.name, f.mime) ? Buffer.alloc(0) : readFileSync(filePath(f.sha256)));
+        indexFile(f, isDocument(f.name, f.mime) ? Buffer.alloc(0) : readHead(filePath(f.sha256)));
       } catch {
         /* missing bytes: leave it out of search */
       }

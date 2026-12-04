@@ -2095,10 +2095,11 @@ export function addMediaNote(
 }
 
 /** swap a local preview for the shared URL once the upload lands */
-export function setMediaSrc(id: string, src: string) {
+/** `keepBlob`: the local copy stays (lib/fileSrc.ts keepLocalCopy shows it in place of the server's) */
+export function setMediaSrc(id: string, src: string, opts: { keepBlob?: boolean } = {}) {
   const m = state.media[id];
   if (!m) return;
-  if (m.src.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(m.src), 4000);
+  if (m.src.startsWith("blob:") && !opts.keepBlob) setTimeout(() => URL.revokeObjectURL(m.src), 4000);
   set({ media: { ...state.media, [id]: { ...m, src } } });
 }
 
