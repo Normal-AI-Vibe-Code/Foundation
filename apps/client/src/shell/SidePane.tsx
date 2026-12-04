@@ -4,9 +4,10 @@
  * first time Foundation runs: it is how you get to a grid.
  *
  * Top to bottom: **Grids** (Today lives in the top bar's right end since 2026-11-17), listed two
- * ways, in an outlined pill whose left edge the rows start at: **Recent** (every grid by when this
- * device last opened it, a grid inside another saying which) and **All Grids** (the tree: a grid
- * can hold grids). Drag a grid onto another and it becomes its child, here and on the parent grid
+ * ways, in an outlined pill whose left edge the rows start at: **All Grids** first (2026-12-04; the
+ * tree: a grid can hold grids, and its row unfolds to them and to its own notes and sheets, by
+ * section: GridContents.tsx) and **Recent** (every grid by when this device last opened it, a grid
+ * inside another saying which). Drag a grid onto another and it becomes its child, here and on the parent grid
  * itself, where a section stands for it (the server keeps that link: boards.ts). Drag it onto
  * "All Grids" to bring it back to the top. The third segment, **Chats**, lists the ChatForm conversations
  * kept here (chat/SideChats.tsx; pulled out of ChatForm's list, 2026-11-20). Then **Settings**, and you.
@@ -19,13 +20,21 @@ import { SunGlyph, PlusGlyph } from "./glyphs";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { UserInfo } from "@foundation/protocol";
-import { WIDTHS, setUi, spaceOpenedAt, toast, useUi } from "../state/ui";
+import { RAIL_W, WIDTHS, isRail, setUi, spaceOpenedAt, toast, useUi, type UiState } from "../state/ui";
+import { PageGlyph } from "../components/NoteView";
+import { SheetGlyph } from "../sheets/GridTablesTree";
+import { IconHash } from "../chat/Icons";
+import { TimeGlyph } from "./glyphs";
 import { KIND_NAME, childrenOf, isNoteKind, isPageKind, fileGrid, parentOf, wouldLoop, type BoardRow, type SpaceKind } from "../lib/grids";
 import { NOTE_PAGE_MIME } from "../notes/noteSync";
 import { GridNotesTree } from "../notes/GridNotesTree";
-import { GridTablesTree } from "../sheets/GridTablesTree";
+import { GridTablesTree, useOpenGridTables } from "../sheets/GridTablesTree";
+import { useGridNotes } from "../notes/gridNotes";
+import { useGridTables } from "../sheets/gridTables";
+import { GridContents } from "./GridContents";
 import { goSettings, type Place } from "../lib/place";
 import { ProfileFoot } from "./Profile";
+import { initials } from "./Presence";
 import { FloorEdge } from "./FloorEdge";
 import { ServerSwitch } from "../server/ServerSwitch";
 import { NightOrb } from "./NightOrb";
@@ -55,12 +64,49 @@ export const isSystemGrid = (id: string) => id.startsWith("foundation-");
 
 const DRAG = "application/x-foundation-grid";
 
+/** the menu's five lists, in the order they stand: All Grids first (2026-12-04) */
+const VIEWS = ["all", "recent", "notes", "tables", "chats"] as const;
+const VIEW_NAME: Record<UiState["spacesView"], string> = { all: "All Grids", recent: "Recent", notes: "Notes", tables: "Tables", chats: "Chats" };
+
+/** All Grids, as a mark: four cells */
+function GridsGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden>
+      <rect x="2.5" y="2.5" width="4.4" height="4.4" rx="1" />
+      <rect x="9.1" y="2.5" width="4.4" height="4.4" rx="1" />
+      <rect x="2.5" y="9.1" width="4.4" height="4.4" rx="1" />
+      <rect x="9.1" y="9.1" width="4.4" height="4.4" rx="1" />
+    </svg>
+  );
+}
+/** the menu, opened out from its rail (a panel and an arrow out of it) or folded back to it */
+function RailGlyph({ out }: { out: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="2" y="3" width="12" height="10" rx="2" />
+      <path d="M5.6 3v10" />
+      <path d={out ? "M8.6 6.2 10.4 8l-1.8 1.8" : "M10.4 6.2 8.6 8l1.8 1.8"} />
+    </svg>
+  );
+}
+const viewGlyph = (v: UiState["spacesView"]) => (v === "all" ? <GridsGlyph /> : v === "recent" ? <TimeGlyph /> : v === "notes" ? <PageGlyph /> : v === "tables" ? <SheetGlyph /> : <IconHash size={16} />);
+
 export function SidePane({ user, boards, current, place, onSwitch, onNew, onRename }: Props) {
   const ui = useUi();
   /** a ChatForm conversation in the hand (chat/carryChat.ts): this menu can keep it, under Chats */
   const held = usePins().held;
   const viewer = user.role === "viewer";
   const [shut, setShut] = useState<Set<string>>(() => new Set());
+  /** rows unfolded by hand: a grid holding grids starts unfolded, and so does the open grid; the rest start folded */
+  const [opened, setOpened] = useState<Set<string>>(() => new Set());
+  /** what is on each grid (its notes and its sheets), under its row in All Grids; read while All Grids shows */
+  const rail = isRail(ui);
+  const allLive = ui.pane && !rail && ui.spacesView === "all";
+  const onGridNow = place.kind === "grid" ? current : "";
+  const notesOn = useGridNotes(allLive);
+  const tablesKept = useGridTables(allLive);
+  const tablesHere = useOpenGridTables(allLive ? onGridNow : "");
+  const tablesOn = useMemo(() => (tablesHere && onGridNow ? { ...tablesKept, [onGridNow]: tablesHere } : tablesKept), [tablesKept, tablesHere, onGridNow]);
   /** where the server switch draws its panel: above the Settings band */
   const [serverSlot, setServerSlot] = useState<HTMLDivElement | null>(null);
   /** the grid being dragged, and the row (or "top") it's over */
@@ -148,10 +194,29 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew, onRena
   const row = (b: BoardRow, depth: number, tree: boolean): React.ReactNode => {
     const pool = poolOf(b.id);
     const kids = tree ? childrenOf(b.id, pool) : [];
-    const open = !shut.has(b.id);
     const parent = parentOf(b, pool);
     const kind = b.kind ?? "grid";
     const note = isNoteKind(kind);
+    // a grid's own notes and sheets, under it with the grids inside it (All Grids only)
+    const itsNotes = tree && !note ? (notesOn[b.id] ?? []) : [];
+    const itsTables = tree && !note ? (tablesOn[b.id] ?? []) : [];
+    const inside = kids.length + itsNotes.length + itsTables.length;
+    const open = !shut.has(b.id) && (opened.has(b.id) || kids.length > 0 || (b.id === onGridNow && inside > 0));
+    const flip = () => {
+      const fold = open;
+      setShut((s) => {
+        const n = new Set(s);
+        if (fold) n.add(b.id);
+        else n.delete(b.id);
+        return n;
+      });
+      setOpened((s) => {
+        const n = new Set(s);
+        if (fold) n.delete(b.id);
+        else n.add(b.id);
+        return n;
+      });
+    };
     const mine = !viewer && b.role !== "viewer";
     return (
       <div key={b.id} className="grid-node">
@@ -165,21 +230,8 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew, onRena
           {...dragProps(b)}
           {...dropProps(b.id)}
         >
-          {tree && kids.length > 0 ? (
-            <button
-              type="button"
-              className={`grid-caret${open ? " is-open" : ""}`}
-              aria-expanded={open}
-              aria-label={open ? `Fold ${b.name}` : `Unfold ${b.name}`}
-              onClick={() =>
-                setShut((s) => {
-                  const n = new Set(s);
-                  if (n.has(b.id)) n.delete(b.id);
-                  else n.add(b.id);
-                  return n;
-                })
-              }
-            >
+          {tree && inside > 0 ? (
+            <button type="button" className={`grid-caret${open ? " is-open" : ""}`} aria-expanded={open} aria-label={open ? `Fold ${b.name}` : `Unfold ${b.name}`} onClick={flip}>
               ›
             </button>
           ) : (
@@ -212,7 +264,11 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew, onRena
             <HereStack boardId={b.id} me={user.id} />
             {b.id === LOCAL_GRID_ID && <LocalRowDot />}
             {!tree && parent && <span className="pane-when" title={parent.name}>{parent.name}</span>}
-            {tree && kids.length > 0 && <span className="pane-when">{kids.length}</span>}
+            {tree && inside > 0 && (
+              <span className="pane-when" title={[kids.length ? `${kids.length} ${note ? (kids.length === 1 ? "note" : "notes") : kids.length === 1 ? "grid" : "grids"}` : "", itsNotes.length ? `${itsNotes.length} ${itsNotes.length === 1 ? "note" : "notes"}` : "", itsTables.length ? `${itsTables.length} ${itsTables.length === 1 ? "sheet" : "sheets"}` : ""].filter(Boolean).join(", ")}>
+                {inside}
+              </span>
+            )}
           </button>
           )}
           {tree && mine && renaming !== b.id && (note || !isPageKind(kind)) && (
@@ -222,20 +278,44 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew, onRena
           )}
         </div>
         {tree && open && kids.map((k) => row(k, depth + 1, true))}
+        {tree && open && itsNotes.length + itsTables.length > 0 && <GridContents grid={b} depth={depth + 1} current={b.id === onGridNow} notes={itsNotes} tables={itsTables} pages={notes} canWrite={!viewer} onRename={onRename} />}
       </div>
     );
   };
 
   return (
     <AnimatePresence initial={false}>
-      {ui.pane && (
+      {/* in ChatForm the menu stands as a rail of icons (2026-12-04, Josh: "collapse the left panel to a single icon
+          pane on the left that can be un-collapsed"): un-collapse at its top, then each list (pressing one opens the
+          menu on it), Settings and you at its foot */}
+      {rail && (
+        <motion.aside key="rail" className="side-pane side-rail floor-pane" style={{ width: RAIL_W }} initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={paneSpring} aria-label="Foundation menu, as icons" data-side-rail>
+          <button type="button" className="rail-btn" onClick={() => setUi({ chatRail: false, pane: true, paneView: "spaces" })} aria-label="Open the side menu" aria-expanded={false} data-tip="Open the side menu" data-rail-open>
+            <RailGlyph out />
+          </button>
+          <span className="rail-rule" aria-hidden />
+          {VIEWS.map((v) => (
+            <button key={v} type="button" className={`rail-btn${v === "chats" && held ? " is-over" : ""}`} onClick={() => setUi({ chatRail: false, pane: true, paneView: "spaces", spacesView: v })} aria-label={VIEW_NAME[v]} data-tip={VIEW_NAME[v]} data-rail-view={v}>
+              {viewGlyph(v)}
+            </button>
+          ))}
+          <span className="rail-gap" />
+          <button type="button" className="rail-btn" onClick={() => goSettings()} aria-label="Settings" data-tip="Settings" data-place="settings">
+            <SunGlyph />
+          </button>
+          <span className="me-avatar rail-me" style={{ background: user.color }} title={user.name} data-tip={user.name}>
+            {initials(user.name)}
+          </span>
+        </motion.aside>
+      )}
+      {ui.pane && !rail && (
         <motion.aside key="pane" className="side-pane floor-pane" style={{ width: ui.paneW }} initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={paneSpring} aria-label="Foundation menu">
           {/* how the grids are listed, at the top of them; the rows start at the selector's own left edge */}
           <div className="pane-pick">
             <div className="pane-seg" role="tablist" aria-label="How grids are listed">
-              {(["recent", "all", "notes", "tables", "chats"] as const).map((v) => (
+              {VIEWS.map((v) => (
                 <button key={v} type="button" role="tab" aria-selected={ui.spacesView === v} className={`pane-seg-btn${ui.spacesView === v ? " is-on" : ""}${((v === "all" || v === "notes") && over === "top" && (v === "notes") === (poolOf(drag) === notes)) || (v === "chats" && held) ? " is-over" : ""}`} onClick={() => setUi({ spacesView: v })} data-pane-seg={v} {...(v === "all" || v === "notes" ? dropProps(null) : {})}>
-                  {v === "recent" ? "Recent" : v === "all" ? "All Grids" : v === "notes" ? "Notes" : v === "tables" ? "Tables" : "Chats"}
+                  {VIEW_NAME[v]}
                 </button>
               ))}
             </div>
@@ -313,6 +393,12 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew, onRena
           <footer className="pane-foot">
             {/* you: press for your profile (which account, your photo, sign out) — 2026-12-04 */}
             <ProfileFoot user={user} />
+            {/* in ChatForm: back to the rail of icons */}
+            {ui.inChat && (
+              <button type="button" className="pane-new pane-to-rail" onClick={() => setUi({ chatRail: true })} aria-label="Fold the side menu to icons" data-tip="Fold to icons" data-rail-fold>
+                <RailGlyph out={false} />
+              </button>
+            )}
             {/* day and night, right of you, at the foot's other end (2026-11-18, Josh: "to the right of the profile button … on the other side") */}
             <NightOrb onToggle={() => setNight(!isNight())} />
           </footer>

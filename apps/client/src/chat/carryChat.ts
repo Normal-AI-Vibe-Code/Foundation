@@ -16,7 +16,7 @@
 
 import { Spring2D, presets } from "../physics/spring";
 import { PAPER, grabPoint, leanToward } from "../lib/pickupMath";
-import { getUi, setUi, toast } from "../state/ui";
+import { getUi, isRail, setUi, toast } from "../state/ui";
 import { getPins, keepInSideMenu, setHeld } from "./pins";
 import { dropIndex } from "./sideMenuLogic";
 import { getChat } from "./model";
@@ -131,9 +131,10 @@ export function carryChat(id: string, title: string, from: HTMLElement, press: {
       lastX = x;
       lastT = now;
       root.style.setProperty("--lean", `${lean.toFixed(2)}deg`);
-      // the side menu folded (or showing the grid's own people): the hand at the window's edge opens it
+      // the side menu folded, a rail of icons (ChatForm's own way of it) or showing the grid's own people: the hand
+      // at the window's edge opens it
       const ui = getUi();
-      if (x <= EDGE && (!ui.pane || ui.paneView !== "spaces")) setUi({ pane: true, paneView: "spaces" });
+      if (x <= EDGE && (!ui.pane || ui.paneView !== "spaces" || isRail(ui))) setUi({ pane: true, paneView: "spaces", chatRail: false });
       const over = overMenu(x, y);
       // over the menu it shows its Chats, so you see where it will go (put back as it was if it flies home)
       if (over && getUi().spacesView !== "chats") {

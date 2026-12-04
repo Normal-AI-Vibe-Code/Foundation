@@ -181,6 +181,27 @@ export function htmlToMarkdown(root: HTMLElement): string {
   return out.join("\n\n");
 }
 
+// ---------- formatted text from the clipboard ----------
+
+/**
+ * What was copied with its formatting, as these words would hold it (2026-12-04, Josh: "copying text as well from
+ * one note to the other should carry its formatting"). The clipboard's HTML is never put on the page: it is parsed
+ * apart from it (nothing in it runs or loads), read as the note's markdown, which keeps only what a note can say
+ * (bold, italic, underline, strike, code, links, headings, lists, quotes, tables), and drawn the way a note draws
+ * its own. One plain paragraph comes back as its inside, so it joins the line the caret is on. Null when there is
+ * nothing in it to keep.
+ */
+export function pastedHtml(html: string): string | null {
+  if (!html.trim() || typeof DOMParser === "undefined") return null;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("script, style, meta, link, title, template, noscript, iframe, object, embed").forEach((n) => n.remove());
+  const md = htmlToMarkdown(doc.body).trim();
+  if (!md) return null;
+  const drawn = new DOMParser().parseFromString(surfaceHtml(md), "text/html").body;
+  const only = drawn.children.length === 1 ? drawn.children[0] : null;
+  return only && only.tagName === "P" ? only.innerHTML : drawn.innerHTML;
+}
+
 // ---------- the caret, across a re-render ----------
 
 /** how many characters of text come before the caret */
@@ -592,6 +613,8 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
    */
   const drawn = useRef<string | null>(null);
   const wrote = useRef(false);
+  /** the paste on its way is the words alone (Shift was down with the V) */
+  const plainPaste = useRef(false);
   const [focused, setFocused] = useState(false);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
   const [linkAsk, setLinkAsk] = useState(0);
@@ -708,6 +731,22 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
     const picked = !!range.current && !range.current.collapsed;
     const tick = (on: boolean) => (on ? "✓" : "");
     const mod = (k: string) => `  ${keys(`mod+${k}`)}`;
+    const pasteFrom = (plain: boolean) => {
+      const put = (html: string | null, text: string) => {
+        restore();
+        if (html) document.execCommand("insertHTML", false, html);
+        else document.execCommand("insertText", false, text);
+        commit();
+      };
+      const asText = () => void navigator.clipboard.readText().then((t) => put(null, t), () => toastPaste());
+      if (plain || !navigator.clipboard.read) return asText();
+      void navigator.clipboard.read().then(async (items) => {
+        const rich = items.find((i) => i.types.includes("text/html"));
+        const text = items.find((i) => i.types.includes("text/plain"));
+        const html = rich ? pastedHtml(await (await rich.getType("text/html")).text()) : null;
+        put(html, text ? await (await text.getType("text/plain")).text() : "");
+      }, asText);
+    };
     const fmt = (label: string, cmd: string, on: boolean, kbd = ""): MenuItem => ({ icon: tick(on), label: label + kbd, action: () => command(cmd) });
     const step = NOTE_SIZES.indexOf(note.size ?? "m");
     const smaller = NOTE_SIZES[step - 1] as NoteSize | undefined;
@@ -738,18 +777,8 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
       { divider: true },
       { label: `Cut${mod("X")}`, disabled: !picked, action: () => (restore(), document.execCommand("cut"), commit()) },
       { label: `Copy${mod("C")}`, disabled: !picked, action: () => (restore(), document.execCommand("copy")) },
-      {
-        label: `Paste${mod("V")}`,
-        action: () =>
-          void navigator.clipboard.readText().then(
-            (t) => {
-              restore();
-              document.execCommand("insertText", false, t);
-              commit();
-            },
-            () => toastPaste(),
-          ),
-      },
+      { label: `Paste${mod("V")}`, action: () => pasteFrom(false) },
+      { label: `Paste without formatting  ${keys("mod+shift+V")}`, action: () => pasteFrom(true) },
       { divider: true },
       { icon: "A", label: "Smaller text", disabled: !smaller, action: () => smaller && setNoteSize(note.id, smaller) },
       { icon: "A", label: "Larger text", disabled: !larger, action: () => larger && setNoteSize(note.id, larger) },
@@ -793,12 +822,19 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") (e.currentTarget as HTMLElement).blur();
+          // ⌘⇧V / Ctrl+Shift+V: the paste that follows is the words alone
+          if (e.key.toLowerCase() === "v" && (e.metaKey || e.ctrlKey)) plainPaste.current = e.shiftKey;
         }}
         onKeyUp={(e) => e.stopPropagation()}
         onPaste={(e) => {
-          // words only: what's pasted takes the box's own formatting
+          // what was copied keeps its formatting, as far as a note can hold it (pastedHtml); with Shift, or when
+          // there's none, the words alone, in the formatting of where they land
           e.preventDefault();
-          document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
+          const plain = plainPaste.current;
+          plainPaste.current = false;
+          const html = plain ? null : pastedHtml(e.clipboardData.getData("text/html"));
+          if (html) document.execCommand("insertHTML", false, html);
+          else document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
         }}
         onClick={(e) => {
           const a = (e.target as HTMLElement).closest("a[href]") as HTMLAnchorElement | null;

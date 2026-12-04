@@ -170,6 +170,13 @@ interface ObjectBaseDoc {
    * Unpinned, it is a card again. Tables first (a new section a person adds starts with one).
    */
   pinned?: boolean;
+  /**
+   * Docked to a side of its section (2026-12-04): it leaves the flow and stands at the section's left or right
+   * edge, top to bottom, drawn at the scale that makes it the section's height (so it grows and shrinks with the
+   * section); several on one side share the height, in the order they were made. The flow keeps to the room
+   * beside them. Only while docked (`float` false); picked up, it is a floating card again.
+   */
+  side?: "left" | "right";
   /** Minimized: drawn as its title bar alone, wherever it sits; its content is kept and comes back when restored */
   folded?: boolean;
 }

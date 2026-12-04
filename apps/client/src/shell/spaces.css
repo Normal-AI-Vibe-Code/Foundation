@@ -1195,3 +1195,53 @@
     animation: none;
   }
 }
+
+/* ---- the side menu as a rail of icons, in ChatForm (2026-12-04; SidePane.tsx): one column of 36 px buttons on
+   the floor, un-collapse at its top, the menu's lists under it, Settings and you at its foot ---- */
+.side-pane.side-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-3) 0 var(--space-4);
+}
+.rail-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-paper);
+  background: transparent;
+  color: var(--color-mist);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .rail-btn:hover {
+    background: color-mix(in srgb, var(--color-frost) 6%, transparent);
+    color: var(--color-frost);
+  }
+}
+.rail-btn:focus-visible {
+  outline: 2px solid var(--color-pulse);
+  outline-offset: -2px;
+}
+.rail-btn.is-over {
+  background: var(--color-pulse-dim);
+  color: var(--color-pulse);
+}
+.rail-rule {
+  flex: none;
+  width: 20px;
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--color-line);
+}
+.rail-gap {
+  flex: 1;
+}
+.rail-me {
+  flex: none;
+  margin-top: var(--space-2);
+}

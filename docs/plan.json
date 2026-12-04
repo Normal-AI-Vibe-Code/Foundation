@@ -93,6 +93,15 @@
   ],
   "cards": [
     {
+      "id": "side-menu-notes-dock",
+      "title": "All Grids first and unfolding, ChatForm's rail, a note's name and bare bar, copy and paste on notes, docking to a section's sides",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "board",
+      "status": "review",
+      "body": "Josh, 2026-12-04. Built (SPEC 0.39, DESIGN 5): All Grids is the side menu's first list and a grid's row unfolds to its grids, notes and sheets by section (shell/GridContents.tsx); in ChatForm the side menu is a rail of icons that opens and folds (state/ui.ts isRail); a note's name is renamed by a double-click on its bar; a bare note's bar is clear and outlined until something on it is under the pointer; Ctrl/Cmd+C and V reach a note's card from inside its words, and Copy, Cut and Paste are on a card's menu; words pasted into a note keep their formatting (Shift for plain); a card docks to its section's left or right side at the section's height, from its menu or by carrying it to the edge with the places drawn (ObjectBaseDoc.side, store.flowAt, lib/dockGuide.ts). Checked: e2e panel-dock.spec.ts (7) in a real browser, chatform-sidemenu.spec.ts updated and passing, npm test 474 and typecheck green. Not on #/design, night only, not in Tauri, WebKit or Rune; the server's layout and tools do not know side docks. See SPEC 7."
+    },
+    {
       "id": "sheets-formulas-channels",
       "title": "Tables as sheets, formulas that read the grid, and data channels under the sections",
       "kind": "plan",

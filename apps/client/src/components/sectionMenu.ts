@@ -46,6 +46,8 @@ import { setUi } from "../state/ui";
 import type { MenuGroup, MenuItem } from "./menuLayout";
 import { addChatPicker } from "../chat/gridChatPlace";
 import { pingAboutSection } from "../chat/ping";
+import { clipActs } from "./cardMenu";
+import { keys } from "../lib/keys";
 import { CHAT_CARD } from "../chat/gridChat";
 
 export interface SectionMenuContext {
@@ -95,6 +97,8 @@ export function sectionMenuItems(section: Section, pt: { x: number; y: number } 
     { icon: "⚇", label: "Council: ask this section's agents…", agent: true, action: () => openCouncil({ kind: "section", id: section.id }) },
     // someone, in ChatForm, about this section (chat/ping.ts)
     { icon: "@", label: "Ping someone about this section…", action: () => pingAboutSection(section.id, screen?.x ?? window.innerWidth / 2 - 150, screen?.y ?? 120) },
+    // a card copied off a grid (lib/cardClipboard.ts) goes down where the section was right-clicked
+    ...(clipActs.canPaste?.() ? [{ icon: "⎘", label: `Paste the copied card here  ${keys("mod+V")}`, action: () => clipActs.paste?.(screen ?? undefined) }] : []),
     ...tag("add", [
     { heading: "Add" },
     { icon: "¶", label: "Note", action: () => addNote(section.id, undefined, at(NOTE_W, NOTE_H)) },
