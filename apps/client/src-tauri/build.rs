@@ -11,6 +11,11 @@ fn main() {
             "flowform_sign_out",
             "flowform_open_room",
             "flowform_close_room",
+            "flowform_chat_call",
+            "flowform_chat_log",
+            "flowform_chat_open",
+            "flowform_chat_send",
+            "flowform_chat_close",
         ]),
     ))
     .expect("failed to run tauri-build");

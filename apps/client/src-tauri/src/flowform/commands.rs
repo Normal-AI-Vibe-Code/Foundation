@@ -152,9 +152,10 @@ pub fn flowform_chat_log(app: AppHandle, line: String) {
 }
 
 /// Opens the `/ws/me` socket and streams its frames (JSON strings) to `channel`. Its status
-/// changes and event types go to `chat.log`.
+/// changes and event types go to `chat.log`. Async so that it runs on Tauri's Tokio runtime (the
+/// socket is a Tokio task; a sync command runs on the main thread, where `tokio::spawn` panics).
 #[tauri::command]
-pub fn flowform_chat_open(
+pub async fn flowform_chat_open(
     app: AppHandle,
     state: State<'_, FlowformState>,
     server: String,

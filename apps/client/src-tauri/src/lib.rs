@@ -71,3 +71,35 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Foundation");
 }
+
+#[cfg(test)]
+mod command_permissions {
+    /// The commands `run` hands to Tauri, read from this file.
+    fn handled() -> Vec<String> {
+        let src = include_str!("lib.rs");
+        let start = src.find("generate_handler![").expect("a handler list");
+        let end = start + src[start..].find(']').unwrap();
+        src[start..end]
+            .split("::")
+            .filter_map(|s| s.split(|c: char| !(c.is_alphanumeric() || c == '_')).next())
+            .filter(|s| s.starts_with("flowform_"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// A command missing from build.rs's manifest or the window's capability is refused in the
+    /// real app ("… not allowed. Command not found") while every test that calls it directly passes:
+    /// this is what kept ChatForm empty in the first preview build.
+    #[test]
+    fn every_command_is_in_the_manifest_and_granted() {
+        let build = include_str!("../build.rs");
+        let caps = include_str!("../capabilities/default.json");
+        let cmds = handled();
+        assert!(cmds.len() >= 13, "{cmds:?}");
+        for c in cmds {
+            assert!(build.contains(&format!("\"{c}\"")), "{c} is not in build.rs's app manifest");
+            let perm = format!("\"allow-{}\"", c.replace('_', "-"));
+            assert!(caps.contains(&perm), "{c} is not granted in capabilities/default.json ({perm})");
+        }
+    }
+}
