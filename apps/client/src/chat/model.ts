@@ -21,6 +21,7 @@
  */
 
 import { placeWords } from "./logic";
+import { chatCan } from "./serverLogic";
 import { useSyncExternalStore } from "react";
 import {
   CHAT_TYPING_MS,
@@ -37,7 +38,7 @@ import {
   type WhereBoard,
 } from "@foundation/protocol";
 import { ApiError } from "../lib/api";
-import { CHAT_REMOTE, CHAT_SERVER_NAME, chatApi as api, chatAuthHeaders as authHeaders, chatBearer, chatConfig, chatSignOut, claimChatSession, chatUrl as serverUrl, chatWho, forgetChatBearer, openChatSocket as openSocket, type ChatAccount } from "./server";
+import { CHAT_FLOWFORM, CHAT_REMOTE, CHAT_SERVER_NAME, chatApi as api, chatAuthHeaders as authHeaders, chatBearer, chatConfig, chatSignOut, claimChatSession, chatUrl as serverUrl, chatWho, forgetChatBearer, openChatSocket as openSocket, type ChatAccount } from "./server";
 import { loadWhereabouts, setChatWhereabouts, setWhereabouts } from "../lib/whereabouts";
 import { clearImageCache } from "../lib/imageCache";
 import { bumpRoot, failPending, mergeMessages, requestId, retryPending, settlePending, toggleReaction, upsertMessage, type PendingMessage } from "./logic";
@@ -197,6 +198,8 @@ async function startRemote() {
       // unreachable: the list's own failure says so and tries again
     }
   }
+  // flowform-server says exactly what it has: known before anything is drawn, so nothing it lacks shows for a moment
+  if (!state.features && CHAT_FLOWFORM) await chatConfig().then((c) => set({ features: c.features ?? null }), () => undefined);
   if (!state.features) void chatConfig().then((c) => (set({ features: c.features ?? null }), tellWhere()), () => undefined);
   if (await loadList()) connect();
 }
@@ -363,7 +366,13 @@ function onEvent(ev: ChatEvent) {
 
 const mentionsMe = (m: ChatMessage, me: string | undefined) => !!me && (m.mentions.includes(me) || m.mentions.includes("channel") || m.mentions.includes("here"));
 
+/**
+ * The unread count. On flowform-server a message's seq is numbered across the whole server, so `lastSeq - readSeq`
+ * would count other conversations' messages: there the count is the server's (`unread_count`, in the list and a
+ * channel's view), counted on here as messages land (`land`), and nothing once it's read to the end.
+ */
 function withUnread(c: ChatChannelView): ChatChannelView {
+  if (CHAT_FLOWFORM) return { ...c, unread: !c.me || c.me.readSeq >= c.lastSeq ? 0 : Math.max(0, c.unread ?? 0) };
   return { ...c, unread: chatUnread(c.lastSeq, c.me) };
 }
 
@@ -376,7 +385,8 @@ function land(m: ChatMessage, reqId?: string) {
     if (c && m.seq > c.lastSeq) {
       const mine = m.author.id === s.me?.id;
       const me = c.me ? { ...c.me, readSeq: mine ? m.seq : c.me.readSeq, mentions: c.me.mentions + (!mine && mentionsMe(m, s.me?.id) ? 1 : 0) } : null;
-      out.channels = { ...s.channels, [c.id]: withUnread({ ...c, lastSeq: m.seq, lastPostAt: m.createdAt, lastText: m.text.slice(0, 120), me }) };
+      const unread = CHAT_FLOWFORM && !mine ? (c.unread ?? 0) + 1 : c.unread;
+      out.channels = { ...s.channels, [c.id]: withUnread({ ...c, lastSeq: m.seq, lastPostAt: m.createdAt, lastText: m.text.slice(0, 120), me, unread }) };
     }
     if (m.root) {
       const t = s.threads[m.root];
@@ -810,6 +820,7 @@ export function markUnreadFrom(m: ChatMessage) {
 let lastTyping = 0;
 let lastTypingAt = "";
 export function sayTyping(channel: string, root: string | null = null) {
+  if (!chatCan(state.remote, state.features, "typing")) return;
   const key = `${channel}:${root ?? ""}`;
   const now = Date.now();
   if (key === lastTypingAt && now - lastTyping < 3000) return;

@@ -34,17 +34,20 @@ export interface MessageMe {
   handle: string;
 }
 
+/** Optional actions are absent where the server doesn't have them (their buttons aren't offered). */
 export interface MessageActions {
-  react(m: ChatMessage, emoji: string, on: boolean): void;
+  react?(m: ChatMessage, emoji: string, on: boolean): void;
+  /** the only emoji a reaction may be (flowform-server's 100); absent: any */
+  reactions?: readonly string[];
   reply(m: ChatMessage): void;
   /** absent where the server has no pins (a chat server of its own) */
   pin?(m: ChatMessage, on: boolean): void;
   copyLink(m: ChatMessage): void;
-  markUnread(m: ChatMessage): void;
-  edit(m: ChatMessage): void;
+  markUnread?(m: ChatMessage): void;
+  edit?(m: ChatMessage): void;
   saveEdit(m: ChatMessage, text: string): void;
   cancelEdit(): void;
-  remove(m: ChatMessage): void;
+  remove?(m: ChatMessage): void;
   openPlace?(m: ChatMessage): void;
   joinHuddle?(huddleId: string): void;
 }
@@ -92,6 +95,14 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
   }
 
   const hover = !removed && actions && !editing;
+  // the ⋯ menu: what this server lets me do with this message
+  const more = actions
+    ? [
+        ...(actions.markUnread ? [{ label: "Mark unread from here", icon: <IconUnread />, run: () => actions.markUnread?.(m) }] : []),
+        ...(mine && m.type === "text" && actions.edit ? [{ label: "Edit", icon: <IconEdit />, run: () => actions.edit?.(m) }] : []),
+        ...(mine && actions.remove ? [{ label: "Remove…", icon: <IconTrash />, run: () => setConfirm(true), bad: true }] : []),
+      ]
+    : [];
   return (
     <div
       className={`chat-msg${continued ? " is-continued" : ""}${flash ? " is-flash" : ""}${m.author.kind === "agent" ? " is-agent" : ""}${m.author.kind === "ghost" ? " is-ghost" : ""}${editing ? " is-editing" : ""}${m.pinned ? " is-pinned" : ""}${menu || picker || confirm ? " is-held" : ""}`}
@@ -138,7 +149,8 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
                   key={r.emoji}
                   type="button"
                   className={`chat-reaction${on ? " is-mine" : ""}`}
-                  onClick={() => actions?.react(m, r.emoji, !on)}
+                  onClick={() => actions?.react?.(m, r.emoji, !on)}
+                  disabled={!actions?.react}
                   data-tip={`${listNames(r.by, me?.name)} reacted with ${emojiName(r.emoji)}`}
                   aria-label={`${emojiName(r.emoji)}, ${r.by.length} ${r.by.length === 1 ? "reaction" : "reactions"}`}
                   aria-pressed={on}
@@ -148,7 +160,7 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
                 </button>
               );
             })}
-            {actions && (
+            {actions?.react && (
               <button type="button" className="chat-reaction is-add" onClick={(e) => setPicker(e.currentTarget)} data-tip="Add a reaction" aria-label="Add a reaction">
                 <IconReact />
               </button>
@@ -194,7 +206,7 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
               className="chat-confirm-yes"
               onClick={() => {
                 setConfirm(false);
-                actions.remove(m);
+                actions.remove?.(m);
               }}
             >
               Remove message
@@ -207,29 +219,31 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
       </div>
       {hover && (
         <div className="chat-hoverbar" role="toolbar" aria-label="Message actions">
-          {["👍", "✅", "👀"].map((e) => (
+          {actions.react && ["👍", "✅", "👀"].map((e) => (
             <button
               key={e}
               type="button"
               className="chat-hoverbar-quick"
-              onClick={() => actions.react(m, e, !(me && m.reactions.find((r) => r.emoji === e)?.by.includes(me.name)))}
+              onClick={() => actions.react?.(m, e, !(me && m.reactions.find((r) => r.emoji === e)?.by.includes(me.name)))}
               data-tip={`React ${emojiName(e)}`}
               aria-label={`React with ${emojiName(e)}`}
             >
               {e}
             </button>
           ))}
-          <span className="chat-hoverbar-rule" />
-          <button
-            onClick={(e) => {
-              const b = e.currentTarget;
-              setPicker((p) => (p ? null : b));
-            }}
-            data-tip="Add a reaction"
-            aria-label="Add a reaction"
-          >
-            <IconReact />
-          </button>
+          {actions.react && <span className="chat-hoverbar-rule" />}
+          {actions.react && (
+            <button
+              onClick={(e) => {
+                const b = e.currentTarget;
+                setPicker((p) => (p ? null : b));
+              }}
+              data-tip="Add a reaction"
+              aria-label="Add a reaction"
+            >
+              <IconReact />
+            </button>
+          )}
           {!inThread && (
             <button type="button" onClick={() => actions.reply(m)} data-tip="Reply in thread" aria-label="Reply in thread">
               <IconThread />
@@ -243,30 +257,29 @@ export const MessageView = memo(function MessageView({ message: m, continued, me
           <button type="button" onClick={() => actions.copyLink(m)} data-tip="Copy a link to this message" aria-label="Copy link">
             <IconLink />
           </button>
-          <button type="button" className={menu ? "is-on" : ""} onClick={() => setMenu((x) => !x)} data-tip="More" aria-label="More" aria-haspopup="menu" aria-expanded={menu}>
-            <IconMore />
-          </button>
+          {more.length > 0 && (
+            <button type="button" className={menu ? "is-on" : ""} onClick={() => setMenu((x) => !x)} data-tip="More" aria-label="More" aria-haspopup="menu" aria-expanded={menu}>
+              <IconMore />
+            </button>
+          )}
           <AnimatePresence>
             {menu && (
               <MoreMenu
                 onClose={() => setMenu(false)}
-                items={[
-                  { label: "Mark unread from here", icon: <IconUnread />, run: () => actions.markUnread(m) },
-                  ...(mine && m.type === "text" ? [{ label: "Edit", icon: <IconEdit />, run: () => actions.edit(m) }] : []),
-                  ...(mine ? [{ label: "Remove…", icon: <IconTrash />, run: () => setConfirm(true), bad: true }] : []),
-                ]}
+                items={more}
               />
             )}
           </AnimatePresence>
         </div>
       )}
-      {picker && actions && (
+      {picker && actions?.react && (
         <EmojiPicker
           anchor={picker}
+          only={actions.reactions}
           onClose={() => setPicker(null)}
           onPick={(e) => {
             setPicker(null);
-            actions.react(m, e, !(me && m.reactions.find((r) => r.emoji === e)?.by.includes(me.name)));
+            actions.react?.(m, e, !(me && m.reactions.find((r) => r.emoji === e)?.by.includes(me.name)));
           }}
         />
       )}

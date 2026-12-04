@@ -13,7 +13,7 @@ import type { ChatHit } from "./model";
 import { NoticeRow } from "./Bell";
 import { isSeen, type Notice, type Seen } from "./notifyLogic";
 
-export function BrowseView({ channels, meId, onOpen, onJoin }: { channels: ChatChannelView[]; meId?: string; onOpen(id: string): void; onJoin(id: string): void }) {
+export function BrowseView({ channels, meId, onOpen, onJoin }: { channels: ChatChannelView[]; meId?: string; onOpen(id: string): void; onJoin?(id: string): void }) {
   const open = channels.filter((c) => c.kind === "open" && !c.archivedAt).sort((a, b) => b.lastPostAt - a.lastPostAt);
   return (
     <div className="chat-view" data-chat-view="browse">
@@ -37,11 +37,11 @@ export function BrowseView({ channels, meId, onOpen, onJoin }: { channels: ChatC
             </button>
             {c.me ? (
               <span className="chat-browse-joined">Joined</span>
-            ) : (
+            ) : onJoin ? (
               <button type="button" className="f-pill" onClick={() => onJoin(c.id)}>
                 Join
               </button>
-            )}
+            ) : null}
           </div>
         ))}
         {!open.length && <p className="chat-view-empty">No open channels yet. Make the first with ＋ beside Channels.</p>}

@@ -1,5 +1,5 @@
 //! The signed-in shell, as one service: sign-in, session restore, `/auth/me`, `GET /rooms`,
-//! sign-out and room sockets, for whichever flowform-server the webview has chosen.
+//! sign-out, room sockets and messages (`chat.rs`), for whichever flowform-server the webview has chosen.
 //!
 //! The Tauri commands (`commands.rs`) and the e2e harness (`examples/flowform_harness.rs`)
 //! both call this, so the e2e runs the same code the app does. The session token never
@@ -18,6 +18,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::auth::{self, SignInError, SignInOptions, SIGN_IN_TIMEOUT};
+use super::chat::{self, ChatAnswer, ChatCall, ChatSocketHandle};
 use super::http::{FlowformHttp, Gate, HttpError, Me, PresignedUrl, RoomSummary};
 use super::keychain::{account_for, KeychainError, SessionKeychain};
 use super::room::{self, EndReason, Peer, RoomConfig, RoomEvent, RoomHandle, RoomStatus};
@@ -123,6 +124,7 @@ pub struct FlowformService {
     /// opened on the same room after it
     rooms: Mutex<HashMap<u64, RoomHandle>>,
     next_stream: std::sync::atomic::AtomicU64,
+    chat_socket: Mutex<Option<ChatSocketHandle>>,
     sign_in_timeout: Duration,
 }
 
@@ -134,6 +136,7 @@ impl FlowformService {
             clients: Mutex::default(),
             sign_in: Mutex::default(),
             rooms: Mutex::default(),
+            chat_socket: Mutex::default(),
             next_stream: std::sync::atomic::AtomicU64::new(1),
             sign_in_timeout: SIGN_IN_TIMEOUT,
         }
@@ -304,6 +307,7 @@ impl FlowformService {
     pub async fn sign_out(&self, server: &Url) -> Result<SignedOut, ShellError> {
         self.sign_in_cancel();
         self.close_all_rooms();
+        self.close_chat_socket();
         let token = self.token(server).unwrap_or(None);
         let server_confirmed = match token {
             Some(token) => self.http(server)?.logout(&token).await.is_ok(),
@@ -362,6 +366,59 @@ impl FlowformService {
             }
         });
         Ok(id)
+    }
+
+    /// A messaging call (`chat::allowed` routes only) with this server's session.
+    pub async fn chat_call(&self, server: &Url, call: &ChatCall) -> Result<ChatAnswer, ShellError> {
+        let token = self.token(server)?.ok_or(ShellError::SignedOut)?;
+        match chat::call(&self.http(server)?, &token, call).await {
+            Err(ShellError::SignedOut) => {
+                let _ = self.forget(server);
+                Err(ShellError::SignedOut)
+            }
+            other => other,
+        }
+    }
+
+    /// Opens the `/ws/me` socket for `server` (one at a time: a new one replaces the last) and
+    /// hands each frame to `sink` as one JSON string. The sink returns false once nobody
+    /// listens, which closes the socket.
+    pub fn open_chat_socket(
+        &self,
+        server: &Url,
+        sink: impl Fn(String) -> bool + Send + 'static,
+    ) -> Result<(), ShellError> {
+        // whatever was open goes first, whichever server it was on: after a server switch (a
+        // reload) the last server's socket must not outlive it, even if this open fails
+        self.close_chat_socket();
+        let token = self.token(server)?.ok_or(ShellError::SignedOut)?;
+        let (handle, mut events) = chat::spawn(self.http(server)?, token);
+        let mine = handle.clone();
+        *self.chat_socket.lock().unwrap() = Some(handle);
+        tokio::spawn(async move {
+            while let Some(frame) = events.recv().await {
+                if !sink(frame) {
+                    // nobody listens (the page reloaded or closed): the session ends with it
+                    mine.close();
+                    break;
+                }
+            }
+        });
+        Ok(())
+    }
+
+    /// A client frame on the messages socket (typing only).
+    pub fn chat_socket_send(&self, frame: &serde_json::Value) -> Result<(), ShellError> {
+        match self.chat_socket.lock().unwrap().as_ref() {
+            Some(h) => h.send(frame),
+            None => Ok(()),
+        }
+    }
+
+    pub fn close_chat_socket(&self) {
+        if let Some(h) = self.chat_socket.lock().unwrap().take() {
+            h.close();
+        }
     }
 
     /// A `flowform-media:<key>` source as a presigned URL (`GET /media/url?key=`). The server
@@ -922,5 +979,73 @@ mod tests {
         assert!(!media_key_ok("a//b"));
         assert!(!media_key_ok("a/b?c=d"));
         assert!(!media_key_ok("a b"));
+    }
+
+    /// A `/ws/me` stand-in: accepts sockets, says when each one opens and when it ends.
+    async fn ws_server() -> (Url, tokio::sync::mpsc::UnboundedReceiver<&'static str>) {
+        use futures_util::StreamExt;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            loop {
+                let (s, _) = listener.accept().await.unwrap();
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(s).await else {
+                        return;
+                    };
+                    let _ = tx.send("open");
+                    while let Some(Ok(m)) = ws.next().await {
+                        if m.is_close() {
+                            break;
+                        }
+                    }
+                    let _ = tx.send("ended");
+                });
+            }
+        });
+        (url, rx)
+    }
+
+    async fn next(rx: &mut tokio::sync::mpsc::UnboundedReceiver<&'static str>) -> &'static str {
+        tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("in time")
+            .expect("open")
+    }
+
+    #[tokio::test]
+    async fn a_server_switch_closes_the_last_servers_messages_socket() {
+        super::super::http::install_crypto_provider();
+        let (a, mut a_events) = ws_server().await;
+        let (b, mut b_events) = ws_server().await;
+        let (store, svc) = service();
+        store.put_raw(&account_for(&a), &Uuid::new_v4().simple().to_string());
+        svc.open_chat_socket(&a, |_| true).unwrap();
+        assert_eq!(next(&mut a_events).await, "open");
+        // switched to b, where this device isn't signed in yet: the open fails, and a's socket goes anyway
+        assert_eq!(
+            svc.open_chat_socket(&b, |_| true),
+            Err(ShellError::SignedOut)
+        );
+        assert_eq!(next(&mut a_events).await, "ended");
+        // signed in on b: b's socket opens, and only b's
+        store.put_raw(&account_for(&b), &Uuid::new_v4().simple().to_string());
+        svc.open_chat_socket(&b, |_| true).unwrap();
+        assert_eq!(next(&mut b_events).await, "open");
+        assert!(a_events.try_recv().is_err(), "nothing reopened on a");
+    }
+
+    #[tokio::test]
+    async fn a_socket_nobody_listens_to_closes() {
+        super::super::http::install_crypto_provider();
+        let (a, mut a_events) = ws_server().await;
+        let (store, svc) = service();
+        store.put_raw(&account_for(&a), &Uuid::new_v4().simple().to_string());
+        // the page reloaded: its channel refuses the first frame
+        svc.open_chat_socket(&a, |_| false).unwrap();
+        assert_eq!(next(&mut a_events).await, "open");
+        assert_eq!(next(&mut a_events).await, "ended");
     }
 }

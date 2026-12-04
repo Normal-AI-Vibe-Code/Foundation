@@ -25,6 +25,11 @@
     "allow-flowform-close-room",
     "allow-flowform-media-url",
     "allow-flowform-asset-url",
-    "allow-flowform-ping"
+    "allow-flowform-ping",
+    "allow-flowform-chat-call",
+    "allow-flowform-chat-log",
+    "allow-flowform-chat-open",
+    "allow-flowform-chat-send",
+    "allow-flowform-chat-close"
   ]
 }

@@ -485,7 +485,7 @@ fn refused(status: u16, headers: &http_headers::Map) -> Stop {
 
 /// `wss://` through rustls (ring, installed once like reqwest's) with the OS's certificate
 /// verifier, the same trust as the app's HTTP requests. `ws://` (a local dev server) is plain.
-fn tls_connector() -> Result<tokio_tungstenite::Connector, String> {
+pub(crate) fn tls_connector() -> Result<tokio_tungstenite::Connector, String> {
     use rustls_platform_verifier::ConfigVerifierExt;
     super::http::install_crypto_provider();
     let config = rustls::ClientConfig::with_platform_verifier().map_err(|e| e.to_string())?;

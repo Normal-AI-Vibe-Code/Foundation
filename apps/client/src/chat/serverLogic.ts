@@ -100,17 +100,45 @@ export function rememberedChatServers(known: KnownChatServer[], used: string[], 
  * and downloads they are read back as) and the list of what was said to me are there only when the server says so:
  * a chat server that doesn't say has neither, and the client never falls back to Foundation's archive for them.
  */
-export type ChatFeature = "files" | "pins" | "topics" | "members" | "notify" | "star" | "export" | "archive" | "threads-list" | "huddles" | "agents" | "previews" | "mentions";
+export type ChatFeature =
+  | "files"
+  | "pins"
+  | "topics"
+  | "members"
+  | "notify"
+  | "star"
+  | "export"
+  | "archive"
+  | "threads-list"
+  | "huddles"
+  | "agents"
+  | "previews"
+  | "mentions"
+  // named later (flowform-server, 2026-12-03): every chat server before then had them without saying so
+  | "edit"
+  | "delete"
+  | "search"
+  | "typing"
+  | "unread-from"
+  /** writing at all: sending, reacting, read marks, starting, joining and leaving conversations */
+  | "write";
 
 const FOUNDATION_ONLY: ChatFeature[] = ["huddles", "agents"];
 /** on a chat server: only when it lists them */
 const ONLY_WHEN_SAID: ChatFeature[] = ["files", "mentions"];
+/** a server that lists its features without "exact" has these whether it lists them or not (apps/chatserver does) */
+const NAMED_LATER: ChatFeature[] = ["edit", "delete", "search", "typing", "unread-from", "write"];
 
+/**
+ * A server whose list includes "exact" has only what it lists (flowform-server, through src/backend/chat: what it
+ * doesn't list is grayed out until it says it has it).
+ */
 export function chatCan(remote: boolean, features: string[] | null, what: ChatFeature): boolean {
   if (!remote) return true;
   if (FOUNDATION_ONLY.includes(what)) return false;
   if (ONLY_WHEN_SAID.includes(what)) return !!features?.includes(what);
   if (!features) return true;
+  if (NAMED_LATER.includes(what) && !features.includes("exact")) return true;
   return features.includes(what);
 }
 

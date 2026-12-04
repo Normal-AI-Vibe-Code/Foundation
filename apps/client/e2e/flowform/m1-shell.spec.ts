@@ -87,10 +87,9 @@ test("sign in, list rooms, open one, restore the session, sign out", async ({ pa
   expect(called(log, "flowform_sign_in_begin").length).toBe(begins);
   expect(called(log, "flowform_session").at(-1)?.out.ok).toMatchObject({ email: "editor@flowform.test" });
 
-  // surfaces without a backend are grayed out, labelled, not gone
+  // messages are ChatForm on flowform-server now (messages.spec.ts)
   await page.goto("/?rafshim#/chat");
-  await expect(page.locator("[data-tbi]").first()).toContainText("To be implemented");
-  await page.screenshot({ path: `${SHOTS}/04-chat-to-be-implemented.png` });
+  await expect(page.locator("[data-channel-row]", { hasText: "general" }).first()).toBeVisible({ timeout: 30_000 });
   await page.goto("/?rafshim");
 
   // sign out: POST /auth/logout, then the login page

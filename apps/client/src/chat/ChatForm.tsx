@@ -73,6 +73,8 @@ import { SlackNudge } from "./tabs/SlackGuide";
 import { ServerNote } from "../server/ServerAbout";
 import { ChatServerNote, ChatSignIn } from "./ChatServer";
 import { chatCan, type ChatFeature } from "./serverLogic";
+import { GrayOut } from "../backend/ToBeImplemented";
+import { REACTION_GLYPHS } from "../backend/chat/reactions";
 import "./chat.css";
 
 const AgentsTab = lazy(() => import("./tabs/Agents"));
@@ -134,6 +136,7 @@ export function ChatForm({ user, place }: { user: UserInfo; place: Extract<Place
           ))}
         </nav>
         <span className="chat-head-gap" />
+        {chatCan(s.remote, s.features, "search") ? (
         <label className="chat-strip-search">
           <IconSearch />
           <input
@@ -157,6 +160,14 @@ export function ChatForm({ user, place }: { user: UserInfo; place: Extract<Place
             </button>
           )}
         </label>
+        ) : (
+          <GrayOut label="Searching messages: to be implemented">
+            <label className="chat-strip-search" data-chat-search-off>
+              <IconSearch />
+              <input placeholder="Search messages" aria-label="Search messages" disabled />
+            </label>
+          </GrayOut>
+        )}
         {s.remote ? <ChatServerNote /> : <ServerNote />}
       </header>
       <div className="chat-body">
@@ -296,7 +307,7 @@ function ChatTabView({ user: foundationUser, s, route }: { user: UserInfo; s: Ch
 
   const actions: MessageActions = useMemo(
     () => ({
-      react: (m, e, on) => void react(m, e, on).catch((x: Error) => toast(x.message, "bad")),
+      react: can("write") ? (m, e, on) => void react(m, e, on).catch((x: Error) => toast(x.message, "bad")) : undefined,
       reply: (m) => go({ channel: m.channel, thread: m.id }),
       pin: can("pins") ? (m, on) => void pin(m, on).catch((x: Error) => toast(x.message, "bad")) : undefined,
       copyLink: (m) => {
@@ -306,22 +317,26 @@ function ChatTabView({ user: foundationUser, s, route }: { user: UserInfo; s: Ch
           () => toast(url),
         );
       },
-      markUnread: (m) => {
-        held.current = m.channel;
-        setRuleAt({ channel: m.channel, seq: m.seq - 1 });
-        void markUnreadFrom(m);
-      },
-      edit: (m) => setEditing(m.id),
+      // each only where the server has it (a server that says exactly what it has: flowform-server)
+      markUnread: can("unread-from")
+        ? (m) => {
+            held.current = m.channel;
+            setRuleAt({ channel: m.channel, seq: m.seq - 1 });
+            void markUnreadFrom(m);
+          }
+        : undefined,
+      edit: can("edit") ? (m) => setEditing(m.id) : undefined,
       saveEdit: (m, text) => {
         setEditing(null);
         void editMessage(m, text).catch((x: Error) => toast(`Not saved: ${x.message}`, "bad"));
       },
       cancelEdit: () => setEditing(null),
-      remove: (m) => void removeMessage(m).catch((x: Error) => toast(x.message, "bad")),
+      remove: can("delete") ? (m) => void removeMessage(m).catch((x: Error) => toast(x.message, "bad")) : undefined,
+      reactions: s.remote && s.features?.includes("exact") ? REACTION_GLYPHS : undefined,
       // the grid it's on, and the camera on the card (lib/openPlace.ts)
       openPlace: (m) => m.place && openPlace(m.place),
     }),
-    [go, can],
+    [go, can, s.remote, s.features],
   );
 
   const items = useMemo(
@@ -374,7 +389,8 @@ function ChatTabView({ user: foundationUser, s, route }: { user: UserInfo; s: Ch
   };
 
   const viewer = user.role === "viewer";
-  const disabled = !channel ? undefined : channel.archivedAt ? "This channel is archived: everything said stays readable" : viewer && !channel.me ? "View only: a viewer posts where they're a member" : undefined;
+  const writes = can("write");
+  const disabled = !channel ? undefined : !writes ? "Read-only preview: sending is to be implemented in this app" : channel.archivedAt ? "This channel is archived: everything said stays readable" : viewer && !channel.me ? "View only: a viewer posts where they're a member" : undefined;
   const title = channel ? chatTitle(channel, meId) : "";
   const placeholder = channel ? (channel.kind === "open" || channel.kind === "private" ? `Message #${title}${channel.me ? "" : " (sending joins it)"}` : `Message ${title}`) : "";
   const typingWords = (root: string | null) => {
@@ -443,13 +459,24 @@ function ChatTabView({ user: foundationUser, s, route }: { user: UserInfo; s: Ch
       </div>
     );
   } else if (route.view === "browse") {
-    main = <BrowseView channels={channels} meId={meId} onOpen={(id) => go({ channel: id })} onJoin={(id) => void joinChannel(id).then(() => go({ channel: id }), fail)} />;
+    main = <BrowseView channels={channels} meId={meId} onOpen={(id) => go({ channel: id })} onJoin={writes ? (id) => void joinChannel(id).then(() => go({ channel: id }), fail) : undefined} />;
   } else if (route.view === "threads") {
     main = <ThreadsView threads={threadRows} busy={!threadRows} why={threadsWhy} onOpen={(m) => go({ channel: m.channel, thread: m.id })} />;
   } else if (route.view === "mentions") {
     main = <MentionsView notices={notices.list} seen={notices.seen} channels={s.channels} busy={notices.busy} why={notices.listed ? "" : notices.why} unseen={unseen} onOpen={(n) => openNotice(n, true)} onAll={seeAllNotices} />;
   } else if (route.view === "search") {
     main = <SearchView q={route.q} hits={hits} busy={searching} why={searchWhy} onOpen={(h) => go(h.message.root ? { channel: h.channel.id, thread: h.message.root, at: h.message.seq } : { channel: h.channel.id, at: h.message.seq })} />;
+  } else if (!channel && s.status === "offline") {
+    // the list didn't come: said, never an empty list that looks like no conversations
+    main = (
+      <div className="chat-tab-empty" role="alert" data-chat-list-error>
+        <h2>The conversations didn't come</h2>
+        <p>{s.why || "The chat server didn't answer."}</p>
+        <button type="button" className="f-pill" onClick={() => refreshList()}>
+          Try again
+        </button>
+      </div>
+    );
   } else if (!channel) {
     main = (
       <div className="chat-tab-empty">
@@ -498,9 +525,9 @@ function ChatTabView({ user: foundationUser, s, route }: { user: UserInfo; s: Ch
           onWantMembers={() => void refreshChannel(channel.id)}
           onJump={(m) => go({ channel: channel.id, at: m.seq })}
           onExport={can("export") ? (f) => void exportChannel(channel.id, f).catch(fail) : undefined}
-          onLeave={() => void leaveChannel(channel.id).catch(fail)}
+          onLeave={writes ? () => void leaveChannel(channel.id).catch(fail) : undefined}
           onArchive={can("archive") ? () => void archiveChannel(channel.id).then(() => toast(`#${channel.name} is archived`), fail) : undefined}
-          onJoin={!viewer ? () => void joinChannel(channel.id).catch(fail) : undefined}
+          onJoin={!viewer && writes ? () => void joinChannel(channel.id).catch(fail) : undefined}
           onUnfold={folded ? () => setListFolded(false) : undefined}
         />
         {s.status === "offline" && (
@@ -570,7 +597,7 @@ function ChatTabView({ user: foundationUser, s, route }: { user: UserInfo; s: Ch
 
   return (
     <div className={`chat-tab-chat${route.thread && channel ? " has-thread" : ""}${folded ? " is-list-folded" : ""}`}>
-      {!folded && <Sidebar channels={channels} meId={meId} online={s.online} current={channelId} view={route.view} onOpen={(id) => go({ channel: id })} onView={(v) => go({ view: v })} onNew={setDialog} typing={typingIn} carry={!s.remote} noThreads={!can("threads-list")} mentions={hasMentions ? { unseen } : undefined} />}
+      {!folded && <Sidebar channels={channels} meId={meId} online={s.online} current={channelId} view={route.view} onOpen={(id) => go({ channel: id })} onView={(v) => go({ view: v })} onNew={writes ? setDialog : undefined} typing={typingIn} carry={!s.remote} noThreads={!can("threads-list")} mentions={hasMentions ? { unseen } : undefined} />}
       {main}
       <AnimatePresence>
         {route.thread && channel && (

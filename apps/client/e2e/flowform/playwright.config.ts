@@ -47,6 +47,8 @@ export default defineConfig({
     {
       command: `node local-server.mjs --port ${FLOWFORM_PORT} --seed-media`,
       cwd: ".",
+      // a second person for the messages checks (dev sign-in for anyone @flowform.test)
+      env: { FLOWFORM_ALLOWLIST_SEED: "@flowform.test" },
       url: `http://127.0.0.1:${FLOWFORM_PORT}/maintenance`,
       reuseExistingServer: false,
       timeout: 60_000,

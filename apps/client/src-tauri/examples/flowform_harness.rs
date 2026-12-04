@@ -194,6 +194,11 @@ async fn invoke(harness: &Harness, cmd: &str, args: &Value) -> Result<Value, She
             }
             json!(id)
         }
+        // the app writes these to chat.log; the harness prints them (the e2e reads the page's lines)
+        "flowform_chat_log" => {
+            eprintln!("chat.log page {}", args["line"].as_str().unwrap_or(""));
+            Value::Null
+        }
         "flowform_close_room" => {
             let stream = args.get("stream").and_then(Value::as_u64).unwrap_or(0);
             service.close_room(stream);

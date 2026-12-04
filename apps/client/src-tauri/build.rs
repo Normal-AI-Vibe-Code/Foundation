@@ -14,6 +14,11 @@ fn main() {
             "flowform_media_url",
             "flowform_asset_url",
             "flowform_ping",
+            "flowform_chat_call",
+            "flowform_chat_log",
+            "flowform_chat_open",
+            "flowform_chat_send",
+            "flowform_chat_close",
         ]),
     ))
     .expect("failed to run tauri-build");
