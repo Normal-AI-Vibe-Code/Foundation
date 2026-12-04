@@ -93,6 +93,42 @@
   ],
   "cards": [
     {
+      "id": "sheets-formulas-channels",
+      "title": "Tables as sheets, formulas that read the grid, and data channels under the sections",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "tables",
+      "status": "review",
+      "body": "Josh, 2026-12-03: \"a table view of the spreadsheets that are in a grid and a section as well, like the notes feature ... a fully fleshed out spreadsheet app ... can reference other tables and objects within the Foundation Grid ... data channels ... under the sections ... shown more clearly if you roll over one of the outputs or inputs ... the same data flow system\". Built (SPEC 0.35, DESIGN 5 Sheet and 5.1.13): the side menu's Tables (tableindex.ts, GET /api/tables); a table full size (sheets/SheetPage.tsx) with a formula bar, ranges, copy/paste/fill, what a cell reads, names to use and tabs by section; formulas read a column by header, a note, a card's port and a section (engine/evaluate.ts, gridRefs.ts; 65 functions); wires, map bindings and formula references are one list (shell/channels.ts) shared by the wire layers, the nubs, the sheet and the neuron view; both layers rest under the sections and lift from a port or a nub. Checked: formula.test.ts (9), sheet-ops.test.ts (8), channels.test.ts (2), tableindex.test.ts (3), e2e channels.spec.ts (5) and sheets.spec.ts (5) in a real browser; flows, neuron, one-interface, grid-undo and renders specs pass. Not seen in Tauri, WebKit or under Rune; not on Josh's real grids."
+    },
+    {
+      "id": "formulas-on-the-server",
+      "title": "Compute formulas on the server: read_card, wires out of a cell and search give the value, not the text",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "tables",
+      "status": "next",
+      "body": "SPEC 7 (2026-12-03, sheets) #1. The formula engine runs only in an open browser (apps/client/src/engine). Move formula.ts, evaluate.ts and the workbook into packages/protocol, give the server a resolver over the board document (as gridRefs.ts is over the store), and have read_card, machineio and the search index give computed values. Done looks like: an agent reads 16, not =SUM(Parts!Qty), with no browser open; the same tests run against both."
+    },
+    {
+      "id": "sheet-absolute-refs-formats",
+      "title": "The sheet: absolute references ($A$1), cell formats, column widths, sort and filter",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "tables",
+      "status": "backlog",
+      "body": "SPEC 7 (2026-12-03, sheets) #2 and #3. A copied formula always moves its cells; numbers and dates show as computed; columns are one width; no sort, filter, find or charts in the full-size sheet."
+    },
+    {
+      "id": "channels-under-rune-tauri",
+      "title": "See the channels under the sections in the Tauri window, in WebKit and under Rune; run the frames check",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "wires",
+      "status": "backlog",
+      "body": "SPEC 7 (2026-12-03, sheets) #8 and #9. The wire layers now sit at z-index -1 inside the world, under the section cards. Rune draws sections on a canvas: check what shows there. Run PERF_GPU=1 frames with wires lifted and at rest."
+    },
+    {
       "id": "outlets-pull-into-table",
       "title": "Pull a list out of a card into a table: a connector's lists, a page's tables, and CSV",
       "kind": "plan",

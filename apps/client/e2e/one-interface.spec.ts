@@ -182,18 +182,22 @@ test("a port under the pointer says what's on it and where it goes, and lights i
   const b = (await out.boundingBox())!;
   await ada.mouse.move(b.x - 40, b.y - 40);
   await ada.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
-  const label = out.locator(".port-label.is-open");
+  // the port's card is on the page's top layer since 2026-11-24 (portHover.tsx PortCard), not inside the pill
+  const label = ada.locator(`.port-card[data-port-card^="${ids.Maker}:"]`);
   await expect(label).toBeVisible();
   await expect(label).toContainText("parts");
   await expect(label).toContainText("output");
   await expect(label).toContainText("Rim drive BOM");
-  await expect(label.locator(".port-link")).toContainText("Taker");
-  await expect(label.locator(".port-link")).toContainText("into its bom");
+  await expect(label.locator(".port-link").first()).toContainText("Taker");
+  await expect(label.locator(".port-link").first()).toContainText("into its bom");
   await expect(pipe).toHaveClass(/is-hover/);
+  // lit, its layer is over the cards; at rest it lies under the sections (2026-12-03)
+  await expect(ada.locator(".port-layer.is-lifted")).toHaveCount(1);
   await settle(ada, 500);
   await ada.screenshot({ path: `${SHOTS}/port-hover.png` });
   // the A key no longer switches a layer on
   await ada.mouse.move(700, 870);
+  await expect(ada.locator(".port-layer.is-lifted")).toHaveCount(0);
   await ada.keyboard.press("a");
   await expect(ada.locator(".app.shell")).not.toHaveClass(/agent-layer-on/);
   await expect(ada.locator(".frame-header .icon-btn.is-agent")).toHaveCount(0);

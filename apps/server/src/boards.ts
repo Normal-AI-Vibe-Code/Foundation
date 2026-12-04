@@ -20,6 +20,7 @@ import { appendSection, boardMaps, describeBoard, logActivity, noteTextOf, table
 import { all, db, indexDoc, one, run, unindexDoc } from "./db.ts";
 import { actorScope } from "./audit.ts";
 import { indexNotes } from "./noteindex.ts";
+import { indexTables } from "./tableindex.ts";
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -245,6 +246,8 @@ function indexBoard(board: Board) {
   indexedRefs.set(board.id, seen);
   // the side menu's Notes: every grid's notes, by grid and section (noteindex.ts)
   indexNotes(board.id, board.doc);
+  // …and its Tables, the same way (tableindex.ts)
+  indexTables(board.id, board.doc);
 }
 
 /** is this board open in memory (its own updates keep its indexes) */

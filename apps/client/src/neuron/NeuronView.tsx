@@ -31,6 +31,8 @@ import { revertTo, wireHistory, type WireEntry, type WireStep } from "./history"
 import { buildNeuron, mcpAddress, sectionTree, subjectKey, type NeuronLane, type NeuronObject, type NeuronSnapshot, type NeuronSubject } from "./model";
 import { NeuronFrame, type ConsoleLine, type NeuronCrumb, type NeuronTap, type OutletsState, type SourceState, type SourceView } from "./NeuronFrame";
 import { NeuronTerminal } from "./NeuronTerminal";
+import { sheetChannelLinks } from "../shell/channels";
+import { workbook } from "../engine/workbook";
 import { Place, type PlaceWhere } from "./Place";
 import { NodePreview, previewCard } from "./NodePreview";
 import { closeNeuron, finishClose, openNeuron, useNeuronState } from "./open";
@@ -49,13 +51,25 @@ function snapshot(): NeuronSnapshot {
     board: activeBoard()?.boardId ?? "",
     sections: st.allSections,
     objects: [...Object.values(st.tables).map(as("table")), ...Object.values(st.maps).map(as("map")), ...Object.values(st.notes).map(as("note")), ...Object.values(st.media).map(as("media")), ...Object.values(st.panels).map(as("panel"))],
-    links: Object.values(st.links),
+    // wires, and the channels that aren't wires (a formula's, a map's rows): one list of what flows (shell/channels.ts)
+    links: [...Object.values(st.links), ...sheetChannelLinks()],
   };
 }
 
 /** changes when the board's sections, cards or wires do (the store keeps each map's identity until it changes) */
 function useBoardTick(): unknown {
   return useSyncExternalStore(subscribe, getState);
+}
+
+/** changes when a formula starts or stops reading another table, a note, a card or a section (cells aren't in the store) */
+function useChannelsTick(): string {
+  return useSyncExternalStore(
+    (fn) => workbook.subscribeAll(fn),
+    () =>
+      sheetChannelLinks()
+        .map((l) => l.id)
+        .join(","),
+  );
 }
 
 const tool = <T,>(board: string, name: string, input: Record<string, unknown>) => api<{ result: T }>(`/api/boards/${encodeURIComponent(board)}/tools/${name}`, { method: "POST", json: input }).then((r) => r.result);
@@ -86,8 +100,9 @@ export function NeuronLayer() {
 function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: "grid" | "view"; leaving: boolean }) {
   const ui = useUi();
   const tick = useBoardTick();
+  const channels = useChannelsTick();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const snap = useMemo(snapshot, [tick]);
+  const snap = useMemo(snapshot, [tick, channels]);
   const model = useMemo(() => buildNeuron(snap, subject), [snap, subject]);
   const board = snap.board;
   const canWrite = ui.role !== "viewer";

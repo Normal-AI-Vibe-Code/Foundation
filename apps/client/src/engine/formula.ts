@@ -1,13 +1,18 @@
 /**
- * Spreadsheet formula engine: tokenizer + recursive descent parser + evaluator.
+ * Spreadsheet formula engine: tokenizer + recursive descent parser (the evaluator is evaluate.ts).
  *
  * Supported:
  *   numbers, strings ("..."), + - * / ^ %, unary minus, parentheses
  *   cell refs        A1, BC23
  *   ranges           A1:B3            (inside function args)
  *   cross-table refs Revenue!A1, 'My Table'!A1:B2
- *   functions        SUM AVG AVERAGE MIN MAX COUNT IF ROUND ABS SQRT
- *   comparisons      = <> < > <= >=   (for IF)
+ *   columns by name  [Qty] (this table), Parts!Qty, Parts![Unit cost]: the rows under that header
+ *   grid objects     'Meeting notes'!text, BomForm!out, BomForm!out.lines.qty, Apps!cards:
+ *                    a note's text, what is on a card's port (and a path into it), a section's counts.
+ *                    What a name stands for is the workbook's to say (its resolver); a list
+ *                    (a column, an array on a port) is taken whole by a function.
+ *   functions        see FUNCTIONS at the foot of this file
+ *   comparisons      = <> < > <= >=
  *   string concat    &
  */
 
@@ -27,8 +32,15 @@ export interface RangeRef {
   r1: number;
 }
 
+/** a name after `!` that isn't a cell: a column by its header, or a field of a card on the grid (and a path into it) */
+export interface NameRef {
+  table: string | null; // null = this table (a column by header)
+  path: string[];
+}
+
 export type AstNode =
   | { kind: "num"; value: number }
+  | { kind: "name"; ref: NameRef }
   | { kind: "str"; value: string }
   | { kind: "ref"; ref: CellRef }
   | { kind: "range"; range: RangeRef }
@@ -76,7 +88,9 @@ type Token =
   | { t: "rparen" }
   | { t: "comma" }
   | { t: "colon" }
-  | { t: "bang" };
+  | { t: "bang" }
+  | { t: "dot" }
+  | { t: "bracket"; v: string }; // [Header name]
 
 function tokenize(src: string): Token[] {
   const tokens: Token[] = [];
@@ -90,7 +104,15 @@ function tokenize(src: string): Token[] {
     }
     if (c >= "0" && c <= "9") {
       let j = i;
-      while (j < n && /[0-9.]/.test(src[j])) j++;
+      while (j < n && /[0-9]/.test(src[j])) j++;
+      if (src[j] === "." && /[0-9]/.test(src[j + 1] ?? "")) {
+        j++;
+        while (j < n && /[0-9]/.test(src[j])) j++;
+      } else if (src[j] === "." && !/[A-Za-z_\[]/.test(src[j + 1] ?? "")) j++; // "5." as typed
+      if (/[eE]/.test(src[j] ?? "") && /[-+0-9]/.test(src[j + 1] ?? "") && /[0-9]/.test(src.slice(j + 1, j + 3))) {
+        j += 2;
+        while (j < n && /[0-9]/.test(src[j])) j++;
+      }
       const num = parseFloat(src.slice(i, j));
       if (isNaN(num)) throw new FormulaError("#ERR", "bad number");
       tokens.push({ t: "num", v: num });
@@ -151,6 +173,20 @@ function tokenize(src: string): Token[] {
     if (c === "!") {
       tokens.push({ t: "bang" });
       i++;
+      continue;
+    }
+    if (c === ".") {
+      tokens.push({ t: "dot" });
+      i++;
+      continue;
+    }
+    if (c === "[") {
+      const j = src.indexOf("]", i + 1);
+      if (j < 0) throw new FormulaError("#ERR", "unterminated [name]");
+      const v = src.slice(i + 1, j).trim();
+      if (!v) throw new FormulaError("#ERR", "empty [name]");
+      tokens.push({ t: "bracket", v });
+      i = j + 1;
       continue;
     }
     if (c === "#") {
@@ -299,6 +335,9 @@ class Parser {
       return inner;
     }
 
+    // [Header]: a column of this table, by its header
+    if (tok.t === "bracket") return { kind: "name", ref: { table: null, path: [tok.v] } };
+
     if (tok.t === "quoted") {
       // 'Table Name'!A1
       const bang = this.next();
@@ -341,6 +380,7 @@ class Parser {
       // booleans
       if (upper === "TRUE") return { kind: "num", value: 1 };
       if (upper === "FALSE") return { kind: "num", value: 0 };
+      if (upper === "PI") return { kind: "num", value: Math.PI };
 
       // plain cell ref / range
       const m = CELL_RE.exec(upper);
@@ -354,10 +394,25 @@ class Parser {
 
   private refAfterTable(table: string): AstNode {
     const cellTok = this.next();
-    if (!cellTok || cellTok.t !== "ident") throw new FormulaError("#REF", "expected cell after !");
+    if (cellTok?.t === "bracket") return { kind: "name", ref: { table, path: [cellTok.v, ...this.pathTail()] } };
+    if (!cellTok || cellTok.t !== "ident") throw new FormulaError("#REF", "expected a cell or a name after !");
     const upper = cellTok.v.toUpperCase();
-    if (!CELL_RE.test(upper)) throw new FormulaError("#REF", `bad ref ${cellTok.v}`);
-    return this.refOrRange(table, upper);
+    // a cell (Parts!B2) unless a path follows it (Card!a1.total is a port named a1)
+    if (CELL_RE.test(upper) && this.peek()?.t !== "dot") return this.refOrRange(table, upper);
+    return { kind: "name", ref: { table, path: [cellTok.v, ...this.pathTail()] } };
+  }
+
+  /** `.field.0.other` after a name */
+  private pathTail(): string[] {
+    const out: string[] = [];
+    while (this.peek()?.t === "dot") {
+      this.next();
+      const t = this.next();
+      if (t?.t === "ident" || t?.t === "bracket") out.push(t.v);
+      else if (t?.t === "num" && Number.isInteger(t.v)) out.push(String(t.v));
+      else throw new FormulaError("#REF", "expected a name after .");
+    }
+    return out;
   }
 
   private refOrRange(table: string | null, first: string): AstNode {
@@ -412,6 +467,14 @@ function refText(table: string | null, col: number, row: number): string {
   return `${tablePrefix(table)}${colToName(col)}${row + 1}`;
 }
 
+const PLAIN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+function nameText(ref: NameRef): string {
+  // a step is bracketed when it has spaces, or (the first) would read as a cell; a list index stays bare
+  const step = (p: string, i: number) => (i > 0 && /^\d+$/.test(p) ? p : PLAIN.test(p) && !(i === 0 && CELL_RE.test(p.toUpperCase())) ? p : `[${p}]`);
+  if (ref.table === null) return [`[${ref.path[0]}]`, ...ref.path.slice(1).map((p, i) => step(p, i + 1))].join(".");
+  return tablePrefix(ref.table) + ref.path.map(step).join(".");
+}
+
 /** Regenerate formula source from an AST (used after structural edits). */
 export function serializeAst(node: AstNode, parentPrec = 0): string {
   switch (node.kind) {
@@ -419,6 +482,8 @@ export function serializeAst(node: AstNode, parentPrec = 0): string {
       return String(node.value);
     case "str":
       return `"${node.value}"`;
+    case "name":
+      return nameText(node.ref);
     case "ref":
       return refText(node.ref.table, node.ref.col, node.ref.row);
     case "range": {
@@ -446,8 +511,11 @@ export function serializeAst(node: AstNode, parentPrec = 0): string {
 
 // ---------- dependency extraction ----------
 
-export function collectRefs(node: AstNode, out: { refs: CellRef[]; ranges: RangeRef[] }) {
+export function collectRefs(node: AstNode, out: { refs: CellRef[]; ranges: RangeRef[]; names?: NameRef[] }) {
   switch (node.kind) {
+    case "name":
+      out.names?.push(node.ref);
+      break;
     case "ref":
       out.refs.push(node.ref);
       break;
@@ -469,176 +537,4 @@ export function collectRefs(node: AstNode, out: { refs: CellRef[]; ranges: Range
 
 // ---------- evaluator ----------
 
-export interface EvalContext {
-  /** resolve a single cell's computed value */
-  getCell(ref: CellRef): CellValue;
-  /** resolve every value in a range (row-major) */
-  getRange(range: RangeRef): CellValue[];
-}
-
-function toNum(v: CellValue): number {
-  if (v === null || v === "") return 0;
-  if (typeof v === "number") return v;
-  if (typeof v === "boolean") return v ? 1 : 0;
-  const n = parseFloat(v);
-  if (isNaN(n)) throw new FormulaError("#VALUE", `'${v}' is not a number`);
-  return n;
-}
-
-function toStr(v: CellValue): string {
-  if (v === null) return "";
-  return String(v);
-}
-
-function flattenNumeric(vals: CellValue[]): number[] {
-  const out: number[] = [];
-  for (const v of vals) {
-    if (v === null || v === "") continue;
-    if (typeof v === "number") out.push(v);
-    else if (typeof v === "string") {
-      const n = parseFloat(v);
-      if (!isNaN(n)) out.push(n);
-    }
-  }
-  return out;
-}
-
-export function evaluate(node: AstNode, ctx: EvalContext): CellValue {
-  switch (node.kind) {
-    case "num":
-      return node.value;
-    case "str":
-      return node.value;
-    case "ref":
-      return ctx.getCell(node.ref);
-    case "range":
-      throw new FormulaError("#VALUE", "range outside function");
-    case "unary": {
-      const v = toNum(evaluate(node.operand, ctx));
-      return node.op === "-" ? -v : v;
-    }
-    case "binary": {
-      const { op } = node;
-      if (op === "&") {
-        return toStr(evaluate(node.left, ctx)) + toStr(evaluate(node.right, ctx));
-      }
-      if (["=", "<>", "<", ">", "<=", ">="].includes(op)) {
-        const l = evaluate(node.left, ctx);
-        const r = evaluate(node.right, ctx);
-        let cmp: number;
-        if (typeof l === "string" || typeof r === "string") {
-          cmp = toStr(l).localeCompare(toStr(r));
-        } else {
-          cmp = toNum(l) - toNum(r);
-        }
-        switch (op) {
-          case "=":
-            return cmp === 0;
-          case "<>":
-            return cmp !== 0;
-          case "<":
-            return cmp < 0;
-          case ">":
-            return cmp > 0;
-          case "<=":
-            return cmp <= 0;
-          case ">=":
-            return cmp >= 0;
-        }
-      }
-      const l = toNum(evaluate(node.left, ctx));
-      const r = toNum(evaluate(node.right, ctx));
-      switch (op) {
-        case "+":
-          return l + r;
-        case "-":
-          return l - r;
-        case "*":
-          return l * r;
-        case "/":
-          if (r === 0) throw new FormulaError("#DIV/0");
-          return l / r;
-        case "%":
-          if (r === 0) throw new FormulaError("#DIV/0");
-          return l % r;
-        case "^":
-          return Math.pow(l, r);
-      }
-      throw new FormulaError("#ERR", `bad op ${op}`);
-    }
-    case "call":
-      return callFunction(node.name, node.args, ctx);
-  }
-}
-
-function argValues(args: AstNode[], ctx: EvalContext): CellValue[] {
-  const out: CellValue[] = [];
-  for (const a of args) {
-    if (a.kind === "range") {
-      out.push(...ctx.getRange(a.range));
-    } else {
-      out.push(evaluate(a, ctx));
-    }
-  }
-  return out;
-}
-
-function callFunction(name: string, args: AstNode[], ctx: EvalContext): CellValue {
-  switch (name) {
-    case "SUM": {
-      return flattenNumeric(argValues(args, ctx)).reduce((a, b) => a + b, 0);
-    }
-    case "AVG":
-    case "AVERAGE": {
-      const nums = flattenNumeric(argValues(args, ctx));
-      if (nums.length === 0) throw new FormulaError("#DIV/0");
-      return nums.reduce((a, b) => a + b, 0) / nums.length;
-    }
-    case "MIN": {
-      const nums = flattenNumeric(argValues(args, ctx));
-      return nums.length ? Math.min(...nums) : 0;
-    }
-    case "MAX": {
-      const nums = flattenNumeric(argValues(args, ctx));
-      return nums.length ? Math.max(...nums) : 0;
-    }
-    case "COUNT": {
-      return flattenNumeric(argValues(args, ctx)).length;
-    }
-    case "COUNTA": {
-      return argValues(args, ctx).filter((v) => v !== null && v !== "").length;
-    }
-    case "IF": {
-      if (args.length < 2 || args.length > 3) throw new FormulaError("#ERR", "IF(cond, then, else)");
-      const cond = evaluate(args[0], ctx);
-      const truthy = typeof cond === "boolean" ? cond : toNum(cond) !== 0;
-      if (truthy) return evaluate(args[1], ctx);
-      return args.length === 3 ? evaluate(args[2], ctx) : 0;
-    }
-    case "ROUND": {
-      if (args.length < 1) throw new FormulaError("#ERR", "ROUND(x, digits)");
-      const x = toNum(evaluate(args[0], ctx));
-      const d = args.length > 1 ? toNum(evaluate(args[1], ctx)) : 0;
-      const f = Math.pow(10, d);
-      return Math.round(x * f) / f;
-    }
-    case "ABS":
-      return Math.abs(toNum(evaluate(args[0], ctx)));
-    case "SQRT": {
-      const v = toNum(evaluate(args[0], ctx));
-      if (v < 0) throw new FormulaError("#NUM");
-      return Math.sqrt(v);
-    }
-    case "FLOOR":
-      return Math.floor(toNum(evaluate(args[0], ctx)));
-    case "CEIL":
-    case "CEILING":
-      return Math.ceil(toNum(evaluate(args[0], ctx)));
-    case "POW":
-      return Math.pow(toNum(evaluate(args[0], ctx)), toNum(evaluate(args[1], ctx)));
-    case "CONCAT":
-      return argValues(args, ctx).map(toStr).join("");
-    default:
-      throw new FormulaError("#NAME", `unknown function ${name}`);
-  }
-}
+export { evaluate, FUNCTIONS, type EvalContext, type NameValue } from "./evaluate";

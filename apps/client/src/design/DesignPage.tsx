@@ -47,6 +47,7 @@ import { SectionStartBody } from "../components/SectionStartPicker";
 import type { Section } from "../state/store";
 import { ExpandGlyph } from "../components/Fullscreen";
 import { TOOLS } from "../shell/Tools";
+import { ChannelSpecimen, SheetSpecimen } from "./SheetSpecimen";
 import { pipeCrossings, polyline, route, routeSides, sideToward, type Side } from "../shell/wireGeometry";
 import { tunnelGeometry } from "../shell/wireGeometry";
 import { AppChip, AppRow, FocusRow, GoalRow, HyperFormLine, ShibaRoom } from "../today/Today";
@@ -754,6 +755,11 @@ function DesignSections() {
 
       <Section title="What flows along a wire" note="A port's card opens on the page's top layer, beside its pill, never under the next card: its name, type, a peek and a sample of the value (rows as a small table, a picture as a thumbnail, fields, text), and where it's wired. A wire with something on it carries a chip at a constant screen size: a peek, or what the card it feeds is doing, from real state only (the server's word on a fed table, a character stage's progress, a card running or failed); a spinner in the agent violet while it works. Pressing a wire opens its bar with the sample and Disconnect (⌫ too; ⌘Z puts it back). A table wired into shows its lens: where its rows come from, what passed, Rows where and Columns.">
         <FlowSpecimens />
+      </Section>
+
+      <Section title="Sheet and channels" note="A table full size is a sheet over its grid (from the side menu's Tables, or its card's sheet button), with the path back. The bar names the cell and holds what was typed; while a formula is typed, the functions that begin with it are offered (Tab takes the first), then how the one being filled in is called, and a press on a cell or a drag over several writes the reference. What the active cell reads is outlined in the formula tone, dashed; a formula's cell wears a corner of that tone. Beside it: what the cell reads, what the table reads and feeds across the grid (a formula green, a map's rows blue, a wire in its tone), and the names a formula can use, each a press. The grid's tables are tabs along the foot, by section. Channels: every wire, map binding and formula reference is one road system that rests under the sections, at 45 %, seen through their paper and in the gaps between them; the pointer on an input or output (a port's pill, or the nub where a channel meets a table, a map or a note) lifts the layer over the cards, lights that side's channels with their flow, and steps the rest back to 10 %.">
+        <ChannelSpecimen />
+        <SheetSpecimen />
       </Section>
 
       <Section title="Neuron view" note="A stage. A grid, a section or a card is a column outlined down the middle: its council on top, the subject, its console at the foot. What feeds it floats in the field to its left, what it feeds or could feed in the field to its right, each a node with its tags and a look at what it carries. A thick road runs from each node to a port on the column's edge on the grid's own rules (square out, one long 45°, square in), tinted by the type of data; packets ride it only while its source holds a value, and a road that isn't wired yet is dots. Each road carries its label on its last straight run before the column. Pick a node up: it lifts, its road follows, and let go it glides on and settles inside its field. Under 1040 px the stage folds: the subject first, plain lists, no roads.">

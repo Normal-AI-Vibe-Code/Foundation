@@ -17,7 +17,8 @@ import { one } from "./db.ts";
 import { HttpError, json, parseCookies, readJson, Router, sse, type Req } from "./http.ts";
 import { AGENT_TOKEN_DAYS, chatSessionFor, clearSession, createSession, devSignInRefusal, GOOGLE_STATE_COOKIE, googleCallback, googleSignIn, googleStart, hashToken, isAllowed, requireUser, setSessionCookie, signIn, upsertUser, userFromRequest } from "./auth.ts";
 import { BUILT_IN_APPS, SPACE_KINDS, cleanTheme, isPageKind, boardEpoch, cleanFolder, cleanPageUrl, createBoardRow, editBoard, ensureBoardRow, getBoard, isBoardOpen, listBoards, presence, setBoardParent, updateBoardRow, type SpaceKind } from "./boards.ts";
-import { gridNotesFor, makeNotePage, renameNoteBody } from "./notes.ts";
+import { gridNotesFor, gridTablesFor, makeNotePage, renameNoteBody } from "./notes.ts";
+import { backfillTableIndex } from "./tableindex.ts";
 import { backfillNoteIndex } from "./noteindex.ts";
 import { archiveFile, listFiles, reindexFilesIfNeeded, requireFileVisible, serveFile, uploadFile } from "./files.ts";
 import { integrationStatus, searchAll } from "./search.ts";
@@ -335,6 +336,10 @@ r.get("/api/boards", (req) => {
  */
 r.get("/api/notes", (req) => {
   return { grids: gridNotesFor(requireUser(req)) };
+});
+/** Every grid's tables, for the side menu's Tables (tableindex.ts): the same grids, the same rule. Reads nothing else. */
+r.get("/api/tables", (req) => {
+  return { grids: gridTablesFor(requireUser(req)) };
 });
 r.get("/api/boards/:id/epoch", (req) => {
   requireBoard(requireUser(req), req.params.id);
@@ -1725,6 +1730,7 @@ server.on("upgrade", (req, socket, head) => {
 reindexFilesIfNeeded();
 // the side menu's Notes: boards not opened since the notes index began are read once, after the server is up
 setTimeout(() => backfillNoteIndex(isBoardOpen), 1500).unref?.();
+setTimeout(() => backfillTableIndex(isBoardOpen), 1700).unref?.();
 watchFactoryForm();
 watchFactoryTwin();
 // the Vision loop: bring back what hand-off threads export, and ask the reviewers once they have

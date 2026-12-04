@@ -1090,18 +1090,64 @@ body.is-connecting .sec-layout,
 
 /* ============ data-flow wires ============ */
 
+/* under the sections at rest, over them while one of its wires is lit or moved (shell.css, .port-layer) */
 .wire-layer {
   position: absolute;
   left: 0;
   top: 0;
   pointer-events: none;
-  z-index: 30;
+  z-index: -1;
+}
+.wire-layer.is-lifted {
+  z-index: 54;
 }
 
 /* sheet wires (table → map, formulas) are pipes — DESIGN.md §5.1; styles in shell.css.
-   They read stronger than app wires at rest: they're the spreadsheet's own data flow. */
-.wire-layer .pipe {
-  --pipe-opacity: 0.85;
+   One system with the app wires (2026-12-03): the same road, the same rest, the same lift. */
+
+/* ---------- a card's input and output nubs (ChannelNubs.tsx) ---------- */
+.nub {
+  position: absolute;
+  top: 26px;
+  width: 12px;
+  height: 12px;
+  translate: 0 -50%;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--wire-tone) 45%, var(--color-raise));
+  background: color-mix(in srgb, var(--wire-tone) 22%, var(--color-raise));
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-frost) 14%, transparent);
+  opacity: 0.75;
+  /* over a card's resize edges, as a port is */
+  z-index: 7;
+  cursor: default;
+  transition:
+    transform var(--dur-quick) var(--ease-spring),
+    opacity var(--dur-quick) var(--ease-out-soft);
+}
+/* a larger target than it looks */
+.nub::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.nub-in {
+  left: -6px;
+}
+.nub-out {
+  right: -6px;
+}
+.nub:hover,
+.nub:focus-visible {
+  opacity: 1;
+  transform: scale(1.3);
+  background: color-mix(in srgb, var(--wire-tone) 70%, var(--color-raise));
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nub {
+    transition: none;
+  }
 }
 .wire-layer .pipe.rebinding .pipe-wire {
   stroke-dasharray: 6 6;

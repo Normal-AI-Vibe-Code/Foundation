@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { AgentPill } from "../characters/AgentPill";
+import { ChannelNubs } from "./ChannelNubs";
 import {
   NoteMeta,
   moveNote,
@@ -130,6 +131,7 @@ export const NoteView = memo(function NoteView({ note, pos, isActive, getScale }
       barRise
     >
       <div style={{ ["--h" as string]: `${note.h}px` }} className="note-inner bar-reflow" data-size={note.size ?? "m"}>
+        <ChannelNubs id={note.id} />
         {note.createdBy && !source && (
           <AgentPill name={note.createdBy} tip={`Written by ${note.createdBy}, an agent`} />
         )}

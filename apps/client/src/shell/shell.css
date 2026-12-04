@@ -2025,12 +2025,25 @@ body.is-presenting .empty-cell {
 
 /* ---------- port wires (the meta layer) ---------- */
 
+/* The channels run under the sections (2026-12-03): the layer sits beneath the section cards, so a road shows
+   in the gaps between sections and, through a section's translucent paper, faintly inside it; cards cover it.
+   It comes over everything while one of its wires is lit, picked or being drawn (.is-lifted), and the wires
+   that aren't lit step back so the lit ones read alone. DESIGN §5.1.13 */
 .port-layer {
   position: absolute;
   left: 0;
   top: 0;
   pointer-events: none;
+  z-index: -1;
+}
+.port-layer.is-lifted,
+.port-layer.port-over {
   z-index: 55;
+}
+.port-layer.is-lifted:not(.is-dragging) .pipe:not(.is-hover):not(.is-selected),
+.wire-layer.is-lifted .pipe:not(.is-hover):not(.rebinding) {
+  --pipe-opacity: 0.1;
+  pointer-events: none;
 }
 
 /* Wires, after Vision's data pipes: a translucent road, an ink wire on it,
@@ -2038,7 +2051,7 @@ body.is-presenting .empty-cell {
    drawn round. A wire that passes under another is cut there, with portal
    marks either side and a faint trace through. */
 .pipe {
-  --pipe-opacity: 0.38;
+  --pipe-opacity: 0.45;
 }
 /* both ends stepped back for an expanded section: the wire steps back with them.
    An animation, not a transition: the router rewrites the group every frame,
@@ -2087,6 +2100,11 @@ body.is-presenting .empty-cell {
 .pipe.is-live .pipe-pulse {
   opacity: var(--pipe-opacity);
   animation: pipe-flow 4s linear infinite;
+}
+/* a sheet's channel under the pointer shows its flow: a table always holds its rows */
+.wire-layer .pipe.is-hover .pipe-pulse {
+  opacity: 1;
+  animation: pipe-flow 2.4s linear infinite;
 }
 /* the pulse is a repaint a frame: it rests while the board is drawn small (a few pixels there) and while the camera
    moves, so a Mac's WebKit isn't repainting every wire under its mask as you pan and zoom (GridViewport markCamera) */
@@ -2292,7 +2310,9 @@ body.is-presenting .empty-cell {
     0 1px 3px color-mix(in srgb, var(--color-frost) 14%, transparent);
   pointer-events: auto;
   opacity: 0.7;
-  z-index: 3;
+  /* over the card's resize edges (.frame-edge, 5 and 6): a port stands on the edge, and the band along it had
+     covered the pill's middle since 2026-11-26, so a port could be rolled over or pulled only by its outer sliver */
+  z-index: 7;
   transition:
     transform var(--dur-quick) var(--ease-spring),
     opacity var(--dur-quick) var(--ease-out-soft),

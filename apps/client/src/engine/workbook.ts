@@ -8,6 +8,8 @@ import {
   CellRef,
   CellValue,
   FormulaError,
+  NameRef,
+  NameValue,
   RangeRef,
   collectRefs,
   evaluate,
@@ -38,6 +40,31 @@ export interface TableData {
 
 type TableListener = (changedCells: Set<string>) => void;
 
+/**
+ * What a name that isn't a table stands for: a card or a section on the grid.
+ * The workbook knows tables; whoever holds the board says the rest (engine/gridRefs.ts).
+ */
+export interface NameResolver {
+  /** the object a name means, if there is one */
+  lookup(name: string): { id: string } | null;
+  /** a field of it (a note's text, what is on a port, a section's counts); undefined: it has no such field */
+  value(id: string, path: string[]): NameValue | undefined;
+}
+
+/** what one cell's formula reads, resolved (the sheet highlights these; the wires are drawn from them) */
+export type Precedent =
+  | { kind: "cells"; tableId: string; c0: number; r0: number; c1: number; r1: number }
+  | { kind: "object"; id: string; path: string[] };
+
+interface NameUse {
+  /** tables it reads a column of, by header */
+  tables: Set<string>;
+  /** cards and sections it reads */
+  objects: Set<string>;
+  /** it names something that isn't there (yet) */
+  unresolved: boolean;
+}
+
 export class Workbook {
   private tables = new Map<string, TableData>();
   private nameIndex = new Map<string, string>(); // normalized name -> tableId
@@ -49,12 +76,39 @@ export class Workbook {
 
   private listeners = new Map<string, Set<TableListener>>(); // tableId -> listeners
 
+  /** cells whose formulas read by name (a column's header, a card), and what those names resolved to */
+  private nameUses = new Map<CellKey, NameUse>();
+  private resolver: NameResolver | null = null;
+
+  /** who says what a name outside the tables means; formulas that read such names are worked out again */
+  setResolver(resolver: NameResolver | null) {
+    this.resolver = resolver;
+    this.externalChanged();
+  }
+
+  /** something outside the tables changed (a note's text, a port's value, a card's name): recompute what reads it */
+  externalChanged() {
+    const seed: CellKey[] = [];
+    for (const [key, use] of this.nameUses) if (use.objects.size || use.unresolved) seed.push(key);
+    this.reattach(seed);
+  }
+
+  /** whether any formula reads beyond the tables (so the board needn't be watched when none does) */
+  readsOutside(): boolean {
+    for (const use of this.nameUses.values()) if (use.objects.size || use.unresolved) return true;
+    return false;
+  }
+
   // ---------- tables ----------
 
   addTable(id: string, name: string, cols: number, rows: number): TableData {
     const table: TableData = { id, name, cols, rows, cells: new Map() };
     this.tables.set(id, table);
     this.nameIndex.set(normalizeName(name), id);
+    // a formula typed before this table existed (or loaded before it) finds it now
+    const waiting: CellKey[] = [];
+    for (const [key, use] of this.nameUses) if (use.unresolved) waiting.push(key);
+    this.reattach(waiting);
     return table;
   }
 
@@ -98,6 +152,8 @@ export class Workbook {
     table.cols = cols;
     table.rows = rows;
     this.notify(id, new Set());
+    // a column read by its header is as long as its table
+    this.reattach(this.columnReaders(id));
   }
 
   // ---------- cells ----------
@@ -137,19 +193,48 @@ export class Workbook {
     }
 
     const dirty = new Set<CellKey>([key]);
+    // a header changed: the columns read by name may be other columns now
+    if (row === 0) {
+      for (const k of this.columnReaders(tableId)) {
+        if (k === key) continue;
+        const c = this.cellByKey(k);
+        this.detachDeps(k);
+        if (c?.ast) this.attachDeps(k, splitKey(k)[0], c.ast);
+        dirty.add(k);
+      }
+    }
     this.recalc(dirty);
   }
 
   // ---------- dependency graph ----------
 
   private attachDeps(key: CellKey, homeTableId: string, ast: AstNode) {
-    const collected = { refs: [] as CellRef[], ranges: [] as RangeRef[] };
+    const collected = { refs: [] as CellRef[], ranges: [] as RangeRef[], names: [] as NameRef[] };
     collectRefs(ast, collected);
     const depKeys = new Set<CellKey>();
+    const use: NameUse = { tables: new Set(), objects: new Set(), unresolved: false };
     for (const r of collected.refs) {
       const tid = this.resolveTableId(r.table, homeTableId);
       if (tid) depKeys.add(cellKey(tid, r.col, r.row));
+      else use.unresolved = true;
     }
+    for (const n of collected.names) {
+      const tid = this.resolveTableId(n.table, homeTableId);
+      const t = tid ? this.tables.get(tid) : undefined;
+      if (tid && t) {
+        // a column by its header: it reads the header row (which column it is) and that column's rows
+        use.tables.add(tid);
+        for (let c = 0; c < t.cols; c++) depKeys.add(cellKey(tid, c, 0));
+        const col = this.columnOf(tid, n.path[0]);
+        if (col >= 0) for (let r = 1; r < t.rows; r++) depKeys.add(cellKey(tid, col, r));
+      } else {
+        const obj = n.table !== null ? this.resolver?.lookup(n.table) : null;
+        if (obj) use.objects.add(obj.id);
+        else use.unresolved = true;
+      }
+    }
+    for (const rg of collected.ranges) if (!this.resolveTableId(rg.table, homeTableId)) use.unresolved = true;
+    if (use.tables.size || use.objects.size || use.unresolved) this.nameUses.set(key, use);
     for (const rg of collected.ranges) {
       const tid = this.resolveTableId(rg.table, homeTableId);
       if (!tid) continue;
@@ -170,7 +255,89 @@ export class Workbook {
     }
   }
 
+  /** the column under a header (row 1 of the table), by its words; -1 if none */
+  columnOf(tableId: string, header: string): number {
+    const t = this.tables.get(tableId);
+    if (!t) return -1;
+    const want = normalizeName(header);
+    for (let c = 0; c < t.cols; c++) {
+      const cell = t.cells.get(`${c},0`);
+      if (cell && cell.value !== null && normalizeName(String(cell.value)) === want) return c;
+    }
+    return -1;
+  }
+
+  /** the cells that read a column of this table by its header */
+  private columnReaders(tableId: string): CellKey[] {
+    const out: CellKey[] = [];
+    for (const [key, use] of this.nameUses) if (use.tables.has(tableId)) out.push(key);
+    return out;
+  }
+
+  /** resolve these cells' references again, and recompute them */
+  private reattach(keys: CellKey[]) {
+    if (!keys.length) return;
+    for (const k of keys) {
+      const cell = this.cellByKey(k);
+      this.detachDeps(k);
+      if (cell?.ast) this.attachDeps(k, splitKey(k)[0], cell.ast);
+    }
+    this.recalc(new Set(keys));
+  }
+
+  private resolveName(ref: NameRef, homeTid: string): NameValue {
+    const tid = this.resolveTableId(ref.table, homeTid);
+    const t = tid ? this.tables.get(tid) : undefined;
+    if (tid && t) {
+      if (ref.path.length !== 1) throw new FormulaError("#REF", "a column has no fields");
+      const col = this.columnOf(tid, ref.path[0]);
+      if (col < 0) throw new FormulaError("#REF", `no column ${ref.path[0]}`);
+      const out: CellValue[] = [];
+      for (let r = 1; r < t.rows; r++) {
+        const c = t.cells.get(`${col},${r}`);
+        if (c?.error) throw new FormulaError(c.error);
+        out.push(c ? c.value : null);
+      }
+      return out;
+    }
+    const obj = ref.table !== null ? this.resolver?.lookup(ref.table) : null;
+    if (!obj) throw new FormulaError("#REF", `nothing called ${ref.table ?? ref.path[0]}`);
+    const v = this.resolver!.value(obj.id, ref.path);
+    if (v === undefined) throw new FormulaError("#REF", `${ref.table} has no ${ref.path.join(".")}`);
+    return v;
+  }
+
+  /** what one cell's formula reads, resolved to tables' cells and grid objects */
+  precedents(tableId: string, col: number, row: number): Precedent[] {
+    const ast = this.getCell(tableId, col, row)?.ast;
+    if (!ast) return [];
+    const got = { refs: [] as CellRef[], ranges: [] as RangeRef[], names: [] as NameRef[] };
+    collectRefs(ast, got);
+    const out: Precedent[] = [];
+    for (const r of got.refs) {
+      const tid = this.resolveTableId(r.table, tableId);
+      if (tid && r.col >= 0) out.push({ kind: "cells", tableId: tid, c0: r.col, r0: r.row, c1: r.col, r1: r.row });
+    }
+    for (const g of got.ranges) {
+      const tid = this.resolveTableId(g.table, tableId);
+      if (tid && g.c0 >= 0) out.push({ kind: "cells", tableId: tid, c0: g.c0, r0: g.r0, c1: g.c1, r1: g.r1 });
+    }
+    for (const n of got.names) {
+      const tid = this.resolveTableId(n.table, tableId);
+      const t = tid ? this.tables.get(tid) : undefined;
+      if (tid && t) {
+        const c = this.columnOf(tid, n.path[0]);
+        if (c >= 0) out.push({ kind: "cells", tableId: tid, c0: c, r0: 1, c1: c, r1: Math.max(1, t.rows - 1) });
+      } else {
+        const obj = n.table !== null ? this.resolver?.lookup(n.table) : null;
+        if (obj) out.push({ kind: "object", id: obj.id, path: n.path });
+      }
+    }
+    return out;
+  }
+
   private detachDeps(key: CellKey) {
+    this.nameUses.delete(key);
     const old = this.deps.get(key);
     if (old) {
       for (const d of old) this.dependents.get(d)?.delete(key);
@@ -274,6 +441,7 @@ export class Workbook {
     if (!cell.ast) return; // parse error already recorded
     const [homeTid] = splitKey(key);
     const ctx = {
+      getName: (ref: NameRef): NameValue => this.resolveName(ref, homeTid),
       getCell: (ref: CellRef): CellValue => {
         const tid = this.resolveTableId(ref.table, homeTid);
         if (!tid) throw new FormulaError("#REF", `unknown table ${ref.table}`);
@@ -305,7 +473,8 @@ export class Workbook {
     };
     try {
       const v = evaluate(cell.ast, ctx);
-      cell.value = typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : v;
+      // 15 significant digits, as spreadsheets keep: 0.1+0.2 is 0.3, not 0.30000000000000004
+      cell.value = typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : typeof v === "number" && isFinite(v) ? Number(v.toPrecision(15)) : v;
       cell.error = null;
     } catch (e) {
       cell.error = e instanceof FormulaError ? e.code : "#ERR";
@@ -365,7 +534,7 @@ export class Workbook {
     for (const [otherId, other] of this.tables) {
       for (const cell of other.cells.values()) {
         if (!cell.ast) continue;
-        const collected = { refs: [] as CellRef[], ranges: [] as RangeRef[] };
+        const collected = { refs: [] as CellRef[], ranges: [] as RangeRef[], names: [] as NameRef[] };
         collectRefs(cell.ast, collected);
         let touched = false;
         for (const ref of collected.refs) {
@@ -414,6 +583,7 @@ export class Workbook {
     // 3. rebuild the dependency graph from scratch and recalc everything
     this.deps.clear();
     this.dependents.clear();
+    this.nameUses.clear();
     this.recalcAllFormulas();
     this.notify(tableId, new Set(moved.keys()));
   }
@@ -449,6 +619,25 @@ export class Workbook {
       for (const dep of depSet) {
         const source = dep.slice(0, dep.indexOf("|"));
         if (source === dependent) continue;
+        const key = `${source}->${dependent}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ source, dependent });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Data-flow edges from cards and sections into tables: one {source, dependent}
+   * pair per object a formula in `dependent` reads (a note's text, a port, a section's counts).
+   */
+  objectDependencies(): Array<{ source: string; dependent: string }> {
+    const seen = new Set<string>();
+    const out: Array<{ source: string; dependent: string }> = [];
+    for (const [cell, use] of this.nameUses) {
+      const dependent = cell.slice(0, cell.indexOf("|"));
+      for (const source of use.objects) {
         const key = `${source}->${dependent}`;
         if (seen.has(key)) continue;
         seen.add(key);

@@ -1806,7 +1806,7 @@ export const TOOLS: BoardTool[] = [
   def({
     name: "add_table",
     description:
-      "Make a table (a spreadsheet card) in a section, filled with data: a header row of column names, then rows. Cells take numbers, text or formulas as typed (=SUM(B2:B9)). Use it to put data on the board people can read, sort and chart.",
+      "Make a table (a spreadsheet card) in a section, filled with data: a header row of column names, then rows. Cells take numbers, text or formulas as typed (=SUM(B2:B9)). A formula can read beyond its table, and each such reference is drawn on the grid as a data channel: another table's cells (Parts!B2, 'My table'!A1:B9) or a column by its header (Parts!Qty, Parts![Unit cost]; [Qty] in its own table), a note's words ('Meeting notes'!text), what is on a card's port (BomForm!out, and a path into it: BomForm!out.lines.qty, a list a function takes whole) and a section's counts (Apps!cards). Functions include SUM, AVERAGE, COUNTIF, SUMIF, SUMPRODUCT, VLOOKUP, XLOOKUP, INDEX, MATCH, IF, IFERROR, ROUND, JOIN, TEXT, TODAY and DAYS. The people's browsers compute formulas; read_card returns them as typed. Use it to put data on the board people can read, sort and chart.",
     schema: z.object({
       section: z.string().optional(),
       name: z.string(),

@@ -24,6 +24,7 @@ import { logout } from "../lib/api";
 import { KIND_NAME, childrenOf, isNoteKind, isPageKind, fileGrid, parentOf, wouldLoop, type BoardRow, type SpaceKind } from "../lib/grids";
 import { NOTE_PAGE_MIME } from "../notes/noteSync";
 import { GridNotesTree } from "../notes/GridNotesTree";
+import { GridTablesTree } from "../sheets/GridTablesTree";
 import { goSettings, type Place } from "../lib/place";
 import { initials } from "./Presence";
 import { FloorEdge } from "./FloorEdge";
@@ -216,9 +217,9 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
           {/* how the grids are listed, at the top of them; the rows start at the selector's own left edge */}
           <div className="pane-pick">
             <div className="pane-seg" role="tablist" aria-label="How grids are listed">
-              {(["recent", "all", "notes", "chats"] as const).map((v) => (
+              {(["recent", "all", "notes", "tables", "chats"] as const).map((v) => (
                 <button key={v} type="button" role="tab" aria-selected={ui.spacesView === v} className={`pane-seg-btn${ui.spacesView === v ? " is-on" : ""}${((v === "all" || v === "notes") && over === "top" && (v === "notes") === (poolOf(drag) === notes)) || (v === "chats" && held) ? " is-over" : ""}`} onClick={() => setUi({ spacesView: v })} data-pane-seg={v} {...(v === "all" || v === "notes" ? dropProps(null) : {})}>
-                  {v === "recent" ? "Recent" : v === "all" ? "All Grids" : v === "notes" ? "Notes" : "Chats"}
+                  {v === "recent" ? "Recent" : v === "all" ? "All Grids" : v === "notes" ? "Notes" : v === "tables" ? "Tables" : "Chats"}
                 </button>
               ))}
             </div>
@@ -233,6 +234,10 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew }: Prop
             {ui.spacesView === "chats" ? (
               <section className="pane-group">
                 <SideChats place={place} />
+              </section>
+            ) : ui.spacesView === "tables" ? (
+              <section className="pane-group is-notes is-tables" aria-label="Tables">
+                <GridTablesTree grids={listed} current={place.kind === "grid" ? current : ""} live={ui.pane && ui.spacesView === "tables"} />
               </section>
             ) : ui.spacesView === "notes" ? (
               <section className="pane-group is-notes" aria-label="Notes">
