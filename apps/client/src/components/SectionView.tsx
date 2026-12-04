@@ -705,7 +705,8 @@ export const SectionView = memo(function SectionView({
           })}
         </div>
 
-        {objects.length === 0 && !host && !pinned && !isGrid && !mini && (
+        {/* a read-only board (a viewer, or a flowform-server room) offers none of the ways to add work */}
+        {objects.length === 0 && !host && !pinned && !isGrid && !mini && !activeBoard()?.isReadOnly && (
           <SectionEmpty
             name={section.name}
             onUpload={() => fileRef.current?.click()}
