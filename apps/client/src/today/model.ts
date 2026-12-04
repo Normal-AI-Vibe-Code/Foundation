@@ -220,16 +220,6 @@ function sessionId() {
   }
 }
 
-/** start a fresh conversation (the old one stays in the server's history) */
-export function newConversation() {
-  try {
-    localStorage.removeItem(SESSION_KEY);
-  } catch {
-    /* private window */
-  }
-  set({ exchanges: [], pointed: [] });
-}
-
 /** the last few exchanges of this conversation, so a reload picks up where it was */
 export async function restoreConversation() {
   try {

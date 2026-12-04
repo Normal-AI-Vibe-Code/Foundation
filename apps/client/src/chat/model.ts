@@ -258,14 +258,6 @@ export async function signOutOfChat() {
   set({ ...EMPTY, status: "signin" });
 }
 
-/** for tests and sign-out: everything forgotten */
-export function stopChat() {
-  haltChat();
-  claimTried = false;
-  state = EMPTY;
-  subs.forEach((f) => f());
-}
-
 async function loadList(): Promise<boolean> {
   try {
     const r = await api<{ channels: ChatChannelView[]; people: ChatParty[]; agents: ChatAgentRef[]; online: string[] }>("/api/chat");

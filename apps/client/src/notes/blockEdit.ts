@@ -172,11 +172,6 @@ export function moveBlock(block: HTMLElement, target: HTMLElement, after: boolea
   else target.before(block);
 }
 
-/** the top-level blocks under a toggle's body and the surface, in order, for a drag's drop line */
-export function dropBlocks(root: HTMLElement): HTMLElement[] {
-  return [...root.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
-}
-
 const INLINE_ROOT = (n: Node) => n.nodeType === Node.TEXT_NODE || (n instanceof HTMLElement && /^(B|I|U|S|EM|STRONG|CODE|A|SPAN|BR|IMG)$/.test(n.tagName) && !n.classList.contains("md-embed"));
 
 /**

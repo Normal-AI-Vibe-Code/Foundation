@@ -8,9 +8,9 @@ import { LocalSectionChip } from "../panels/LocalView";
 import { openCouncil } from "../lib/councilOpen";
 import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import type { GridTracks } from "@foundation/protocol";
 import {
   CONTENT_PAD,
-  GridTracks,
   SECTION_HEADER,
   Section,
   addNote,
@@ -968,16 +968,6 @@ export function LayoutGlyph() {
     <svg {...glyph}>
       <rect x="2" y="3" width="12" height="10" rx="1.5" />
       <path d="M8 3v10" />
-    </svg>
-  );
-}
-
-/** a whole operating system: a screen on a stand */
-export function OsGlyph() {
-  return (
-    <svg {...glyph}>
-      <rect x="2" y="2.5" width="12" height="8.5" rx="1.5" />
-      <path d="M6 13.5h4M8 11v2.5" />
     </svg>
   );
 }

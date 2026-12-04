@@ -136,17 +136,6 @@ function cardPortPoint(panel: PanelMeta, portId: string, linkId?: string, links?
   return { x: layout.dir === "out" ? r.x + r.w : r.x, y: r.y + (layout.y + offset) * r.s };
 }
 
-export function describeValue(v: unknown): string {
-  if (v === undefined) return "no value yet";
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    if (typeof o.name === "string") return `${o.name}${typeof o.note === "string" ? ` · ${o.note}` : ""}`;
-    if (typeof o.decision === "string") return `${o.decision}`;
-  }
-  const s = typeof v === "string" ? v : JSON.stringify(v);
-  return s.length > 64 ? `${s.slice(0, 61)}…` : s;
-}
-
 /** every card's world rect this frame — what wires route around */
 export function cardRects(): Map<string, Rect> {
   const out = new Map<string, Rect>();

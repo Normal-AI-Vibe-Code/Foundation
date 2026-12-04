@@ -99,8 +99,8 @@ export function postedAgentsOf(doc: Y.Doc, place: string): PostedAgent[] {
 }
 
 export interface GridTracks {
-  cols: number[];
-  rows: number[];
+  cols: number[]; // track widths, world px
+  rows: number[]; // track heights
 }
 
 export interface SectionDoc {

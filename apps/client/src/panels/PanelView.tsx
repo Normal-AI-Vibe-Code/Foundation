@@ -22,7 +22,7 @@ import { CadPreview } from "../cad/CadPreview";
 import { CadFeedStrip } from "../cad/CadFeedStrip";
 import { MODEL_EXT } from "../cad/model";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { drawnScale, isHosted, MINI_HEADER, emitPort, getState, subscribe, inputValue, movePanel, removePanel, requestSnap, resizePanel, sectionBodyRect, updatePanel, usePanel, type PanelMeta } from "../state/store";
+import { drawnScale, isHosted, emitPort, getState, subscribe, inputValue, movePanel, removePanel, requestSnap, resizePanel, sectionBodyRect, updatePanel, usePanel, type PanelMeta } from "../state/store";
 import { drawnScaleOf } from "./scaledMouse";
 import { ObjectFrame } from "../components/ObjectFrame";
 import { beginConnect, beginDetach, beginGather, usePortLayout } from "../shell/AgentLayer";
@@ -1037,5 +1037,3 @@ function CubeGlyph() {
     </svg>
   );
 }
-
-export const PANEL_HEADER = MINI_HEADER;

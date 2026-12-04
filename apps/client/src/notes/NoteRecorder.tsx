@@ -230,18 +230,6 @@ function LivePreview({ stream }: { stream: MediaStream | null }) {
   return <video ref={ref} className="is-mirror" muted playsInline autoPlay data-note-live />;
 }
 
-/** the section toolbar's microphone (SectionView): not for a viewer, who can't leave a note */
-export function NoteTool({ sectionId }: { sectionId: string }) {
-  const viewer = useUi().role === "viewer";
-  if (viewer) return null;
-  const tip = "Leave a voice or video note";
-  return (
-    <button className="sec-tool" data-tip={tip} aria-label={tip} data-note-open onClick={() => openNoteRecorder(sectionId)}>
-      <MicGlyph size={14} />
-    </button>
-  );
-}
-
 /** the section's recorder, when it is open: SectionView draws one per section */
 export function NoteRecorderHost({ sectionId }: { sectionId: string }) {
   const ask = useNoteAsk(sectionId);

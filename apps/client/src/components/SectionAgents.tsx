@@ -228,13 +228,6 @@ export function SectionAgentsChipView({ working, on = false, sectionName, onPres
   );
 }
 
-export function SectionAgentsChip({ sectionId, sectionName }: { sectionId: string; sectionName: string }) {
-  const crew = useSectionCrew(sectionId);
-  const isOpen = useOpen()?.id === sectionId;
-  const working = crew.filter((p) => p.crew.status === "working").length;
-  return <SectionAgentsChipView working={working} on={isOpen} sectionName={sectionName} onPress={() => toggleSectionAgents(sectionId)} />;
-}
-
 // ---------- the panel, in the section's corner ----------
 
 const PANEL_W = 340;

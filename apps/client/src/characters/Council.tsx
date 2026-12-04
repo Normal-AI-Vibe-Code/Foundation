@@ -100,8 +100,6 @@ export interface CouncilSeat {
   session?: string;
 }
 
-/** how much of a figure shows above the edge it stands behind (px of the grid for a section's, of the screen for the grid's) */
-export const COUNCIL_H = 148;
 export { COUNCIL_PLACES } from "./places";
 /** the room a council takes above its edge: the figures and the marks over their heads */
 export const COUNCIL_ROOM = 170;

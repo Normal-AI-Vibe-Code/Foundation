@@ -28,10 +28,6 @@ export function closeNoteRecorder() {
   emit();
 }
 
-export function getNoteAsk(): NoteAsk | null {
-  return ask;
-}
-
 /** the open ask, when it is this section's */
 export function useNoteAsk(sectionId: string): NoteAsk | null {
   return useSyncExternalStore(

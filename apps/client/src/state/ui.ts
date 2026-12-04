@@ -284,12 +284,6 @@ export function toggleSession() {
   else newSession();
 }
 
-/** drop a session from this window (the server keeps it; the history lists it) */
-export function closeSession(id: string) {
-  if (!ui.sessions.some((t) => t.id === id)) return;
-  setUi({ sessions: ui.sessions.filter((t) => t.id !== id), session: ui.session === id ? null : ui.session });
-}
-
 export function renameSession(id: string, title: string) {
   if (!ui.sessions.some((t) => t.id === id && t.title !== title)) return;
   setUi({ sessions: ui.sessions.map((t) => (t.id === id ? { ...t, title } : t)) });

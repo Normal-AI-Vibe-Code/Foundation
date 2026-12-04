@@ -9,21 +9,10 @@
 import type { ChatParty, ChatService } from "@foundation/protocol";
 import { useFileSrc } from "../lib/fileSrc";
 import { initials } from "../shell/Presence";
-import { stillRole } from "../characters/Avatar";
-import { characterFilePath, readyCharacters, useRoster } from "../characters/roster";
 import { AgentFigure } from "./AgentFigure";
 
 export const SERVICE_NAME: Record<ChatService, string> = { slack: "Slack", gmail: "Mail", whatsapp: "WhatsApp", instagram: "Instagram", wechat: "WeChat" };
 const MONOGRAM: Record<ChatService, string> = { slack: "S", gmail: "M", whatsapp: "W", instagram: "Ig", wechat: "Wc" };
-
-/** an agent's picture: the character assigned to its name, else (one of the server's crew) Claude's */
-export function useAgentFace(name: string): string | undefined {
-  const roster = useRoster();
-  const id = roster.avatars[name] ?? roster.avatars[name.replace(/\s+\d+$/, "")] ?? roster.avatars.Claude;
-  const worn = id ? readyCharacters(roster).find((c) => c.id === id) : undefined;
-  const role = worn ? stillRole(worn, "bust") : null;
-  return useFileSrc(worn && role ? characterFilePath(worn.id, role) : null);
-}
 
 export function PartyAvatar({ party, size = 32, online }: { party: ChatParty; size?: number; online?: boolean }) {
   const dot = online !== undefined && <span className={`chat-presence${online ? " is-on" : ""}`} aria-label={online ? "online" : "away"} />;

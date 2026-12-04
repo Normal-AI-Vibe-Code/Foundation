@@ -229,8 +229,6 @@ function keepMesh(key: string, kept: KeptMesh) {
     gone.avatar.destroy();
   }
 }
-/** for the checks: how many wait */
-export const meshAvatarsKept = () => meshKept.size;
 
 function MeshAvatarView({ character, mood, bare = false, onState }: { character: RosterCharacter; mood: Mood } & LiveProps) {
   const host = useRef<HTMLDivElement>(null);

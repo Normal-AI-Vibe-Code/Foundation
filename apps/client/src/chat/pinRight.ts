@@ -40,10 +40,6 @@ function write(next: ChatPin) {
   for (const fn of subs) fn();
 }
 
-export function getChatPin(): ChatPin {
-  return pin;
-}
-
 export function useChatPin(): ChatPin {
   return useSyncExternalStore(
     (fn) => {
@@ -64,11 +60,6 @@ export function pinRight(channel: string, server: string) {
 /** take the pin off (the panel shows the picker) */
 export function unpinRight() {
   write({ channel: null, server: pin.server });
-}
-
-/** is `channel` the one pinned (on `server`)? */
-export function isPinnedRight(channel: string | undefined, server: string): boolean {
-  return Boolean(channel) && pin.channel === channel && pin.server === server;
 }
 
 /** open or close the right panel's ChatForm */

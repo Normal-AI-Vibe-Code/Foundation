@@ -11,7 +11,7 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { isHostable, type HuddleState, type LinkDoc, type MediaDoc, type NoteSize, type PanelDoc, type TableFeed } from "@foundation/protocol";
+import { isHostable, type GridTracks, type HuddleState, type LinkDoc, type MediaDoc, type NoteSize, type PanelDoc, type TableFeed } from "@foundation/protocol";
 import { workbook } from "../engine/workbook";
 import { sectionStartDefault, type SectionStart } from "../lib/sectionStart";
 
@@ -115,11 +115,6 @@ export interface Section {
    * It has the opened section's id; adding or splitting beside it makes it real.
    */
   virtual?: boolean;
-}
-
-export interface GridTracks {
-  cols: number[]; // track widths, world px
-  rows: number[]; // track heights
 }
 
 /** a side of the whole board — dropping a section there appends a track for it */
@@ -891,12 +886,6 @@ export function isGridSection(id: string): boolean {
 /** a section by id at any depth (the one in view first: an opened section's own cards show as it) */
 export function sectionById(id: string): Section | undefined {
   return state.sections[id] ?? state.allSections[id];
-}
-
-/** the tracks a section's spans count in */
-export function gridFor(s: Section): GridTracks {
-  if (s.virtual) return state.grid;
-  return state.grids[s.parent ?? ROOT] ?? DEFAULT_GRID;
 }
 
 /** where cards for this section really go: itself, or (a grid of sections) its first section, top-left first */

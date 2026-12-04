@@ -31,7 +31,6 @@ export const IMAGE_CACHE_NAME = "foundation-image-cache-v3";
 export const SCATTERED_CACHE_NAME = "foundation-image-cache-v2";
 export const LEGACY_LOD_CACHE_NAME = "foundation-image-lod-v1";
 
-export const PREVIEW_TIER = 64 as const;
 export const SERVER_TIERS = [64, 256, 512, 1024, 2048] as const;
 export const LOD_TIERS = [256, 512, 1024, 2048] as const;
 
@@ -149,11 +148,6 @@ export function snapLodTier(px: number): ImageTier {
   if (!Number.isFinite(px) || px <= 0) return 256;
   for (const t of LOD_TIERS) if (t >= px) return t;
   return "orig";
-}
-
-export function tierNumericWidth(tier: ImageTier, naturalWidth?: number | null): number {
-  if (tier === "orig") return naturalWidth && naturalWidth > 0 ? naturalWidth : Infinity;
-  return tier;
 }
 
 /**

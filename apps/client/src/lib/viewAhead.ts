@@ -137,10 +137,3 @@ export function watchAhead(el: HTMLElement, fn: (ahead: boolean) => void): () =>
     watches.delete(w);
   };
 }
-
-/** for tests: run the pass now */
-export function runAheadPass() {
-  clearTimeout(timer);
-  timer = 0;
-  pass();
-}

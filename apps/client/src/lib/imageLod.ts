@@ -431,14 +431,6 @@ export function levelsNow(src: string): Levels | null | undefined {
   return urls.size > 0 ? { natural, alpha, urls } : undefined;
 }
 
-/** Legacy helper: ensures at least tier 256 is loaded and returns a `Levels` snapshot. */
-export async function levelsOf(src: string, name = ""): Promise<Levels | null> {
-  if (isLodDisabled() || isSkippableImage(src, name)) return null;
-  const entry = await loadImageTier(src, 256, { name });
-  if (!entry) return null;
-  return levelsNow(src) ?? null;
-}
-
 /** Legacy helper: smallest cached level at least `px` wide, or `original` past the largest. */
 export function pick(levels: Levels | null, original: string, px: number): { url: string; w: number } {
   if (!levels) return { url: original, w: Infinity };

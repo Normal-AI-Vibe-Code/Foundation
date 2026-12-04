@@ -63,7 +63,6 @@ export { WHERE_LABEL, WHERE_NOTE, peopleNow, servesLine, serverOlder, upSince, w
 export const getServerInfo = () => api<ServerInfo>("/api/server");
 export const setNetwork = (on: boolean) => api<ServerInfo>("/api/server/network", { method: "POST", json: { on } });
 export const makeInvite = (email: string, name: string) => api<Invite>("/api/server/invites", { method: "POST", json: { email, name } });
-export const cancelInvite = (id: string) => api<{ ok: true }>(`/api/server/invites/${encodeURIComponent(id)}/cancel`, { method: "POST", json: {} });
 export const listSessions = () => api<{ sessions: NetworkSession[] }>("/api/server/sessions");
 export const signOutSession = (id: string) => api<{ ok: true }>(`/api/server/sessions/${encodeURIComponent(id)}/sign-out`, { method: "POST", json: {} });
 export const buildPage = () => api<{ build: unknown }>("/api/server/page/build", { method: "POST", json: {} });

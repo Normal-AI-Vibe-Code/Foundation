@@ -42,13 +42,6 @@ export const portHoverProps = (panel: string, port: string) => ({
   onPointerLeave: () => hover?.panel === panel && hover.port === port && setPortHover(null),
 });
 
-/** a value, said in full enough to judge: text as it is, anything else as JSON, cut at 240 characters */
-export function sayValue(v: unknown): string {
-  if (v === undefined) return "nothing on it yet";
-  const s = typeof v === "string" ? v : JSON.stringify(v, null, 1).replace(/\s*\n\s*/g, " ");
-  return s.length > 240 ? `${s.slice(0, 237)}…` : s;
-}
-
 const linksOf = () => getState().links;
 const panelsOf = () => getState().panels;
 

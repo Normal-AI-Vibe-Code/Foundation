@@ -68,9 +68,6 @@ export function setCrewPinned(sectionId: string, on: boolean) {
   } catch { /* private window */ }
   pinSubs.forEach((f) => f());
 }
-export function crewPinned(sectionId: string) {
-  return pins.has(sectionId);
-}
 function useCrewPinned(sectionId: string) {
   return useSyncExternalStore(
     (fn) => {

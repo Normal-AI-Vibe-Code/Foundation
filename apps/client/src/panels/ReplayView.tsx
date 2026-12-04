@@ -792,8 +792,6 @@ export function useRewind(sectionId: string): Rewind | null {
   );
   return rewinds.get(sectionId) ?? null;
 }
-/** the sections rewound in this window now (tests) */
-export const rewoundSections = () => [...rewinds.keys()];
 
 const whenWords = (at: number) => new Date(at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 const dayName = (at: number) => {

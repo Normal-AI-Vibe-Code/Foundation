@@ -45,7 +45,3 @@ export function tryInsertRef(targetTableId: string, targetTableName: string, ref
   session.insertRef(ref);
   return true;
 }
-
-export function hasEditingSession(): boolean {
-  return session !== null;
-}

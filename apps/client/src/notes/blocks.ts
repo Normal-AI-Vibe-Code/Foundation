@@ -160,9 +160,6 @@ export function bookmarkHtml(url: string): string {
   return `<div class="md-embed" data-url="${u}" contenteditable="false"><span class="md-embed-host">${hostOf(u)}</span><span class="md-embed-url">${u}</span></div>`;
 }
 
-/** a page line for a note page */
-export const pageLine = (title: string, id: string) => `[${title.replace(/[[\]\n]/g, "")}](note:${id})`;
-
 // ---------- the slash menu's blocks ----------
 
 export type BlockKind =

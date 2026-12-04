@@ -44,7 +44,6 @@ export function finishClose() {
   open = null;
   tell();
 }
-export const neuronOpen = () => (open && !open.leaving ? open.subject : null);
 export function useNeuronState(): NeuronOpen | null {
   return useSyncExternalStore(
     (fn) => {
@@ -53,8 +52,4 @@ export function useNeuronState(): NeuronOpen | null {
     },
     () => open,
   );
-}
-export function useNeuronOpen(): NeuronSubject | null {
-  const s = useNeuronState();
-  return s && !s.leaving ? s.subject : null;
 }

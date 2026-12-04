@@ -188,11 +188,6 @@ export function HuddleBody({ panel }: { panel: PanelMeta }) {
   );
 }
 
-/** the room's stage, for anything that draws a huddle (kept for older imports) */
-export function RoomStage(p: { view: RoomView; inThis: boolean; me: string; live: string[]; listen: boolean; onScreen: boolean }) {
-  return <CallStage {...p} />;
-}
-
 // ---------- notes (the live transcript) ----------
 
 function Notes({ lines, canType, onSay, speech }: { lines: HuddleLine[]; canType: boolean; onSay(text: string): void; speech: RoomView["speech"] | null }) {

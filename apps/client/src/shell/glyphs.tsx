@@ -190,18 +190,6 @@ export function ExpandGlyph({ size = 16 }: { size?: number }) {
   );
 }
 
-/** settings for something (the agents, on Ask's pill): three sliders */
-export function SlidersGlyph({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden {...S}>
-      <path d="M2.5 4.5h4.4M10.1 4.5h3.4M2.5 11.5h2M7.7 11.5h5.8M2.5 8h7.6M13.3 8h.2" />
-      <circle cx="8.5" cy="4.5" r="1.6" />
-      <circle cx="6.1" cy="11.5" r="1.6" />
-      <circle cx="11.7" cy="8" r="1.6" />
-    </svg>
-  );
-}
-
 // ---- a machine's tools and features (panels/MachineTools.tsx, the Start well, Add a desktop) ----
 
 /** a machine's graphical desktop: a screen on a stand */

@@ -84,12 +84,6 @@ let pointer: { x: number; y: number } | null = null;
 let keyDown = false;
 
 /**
- * Whether a person is really holding ⌘/Ctrl (seen on keydown, and on any pointer move, which carries the real
- * keys). A trackpad pinch reaches the page as a Ctrl-wheel with no key down.
- */
-export const modKeyDown = () => keyDown;
-
-/**
  * Once per page: the modifier hint, ⌘↵ / Ctrl+Enter, and keeping "in use" in
  * step with full screen. Returns nothing to undo: it lives as long as the page.
  */

@@ -5,7 +5,7 @@
  * and what was said around a moment.
  */
 
-import { TIMELINE_KINDS, TIMELINE_LANES, timelineLane, type TimelineEvent, type TimelineLane, type TimelineSlice } from "@foundation/protocol";
+import { TIMELINE_KINDS, TIMELINE_LANES, timelineLane, type TimelineEvent, type TimelineLane } from "@foundation/protocol";
 
 export const RANGES = ["hour", "day", "week", "all"] as const;
 export type Range = (typeof RANGES)[number];
@@ -262,9 +262,6 @@ export function sectionMoment(s: { gridOpen: boolean; gridT: number | null; sect
   return { t: null, source: null };
 }
 
-/** scrubbing a section's bar detaches it from the grid only while the grid's is open (alone, there's nothing to follow) */
-export const detachesOnScrub = (gridOpen: boolean) => gridOpen;
-
 // ---------- the moment ----------
 
 export interface Said {
@@ -319,9 +316,6 @@ export function sampleAt(c: Array<{ at: number }>, t: number): number {
   }
   return lo > 0 && t - c[lo - 1].at <= 2000 ? lo - 1 : -1;
 }
-
-/** the sections a slice names as gone: they were here, and aren't now */
-export const goneSections = (slice: Pick<TimelineSlice, "sections"> | null) => (slice?.sections ?? []).filter((s) => s.gone);
 
 /** a short "3 changes" */
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

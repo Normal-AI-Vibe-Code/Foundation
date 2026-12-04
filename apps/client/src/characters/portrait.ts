@@ -35,7 +35,6 @@ let letGo = 0;
 let drawing: Promise<unknown> = Promise.resolve();
 /** stills drawn this page (not read from the cache), for the checks */
 let drawn = 0;
-export const modelStillsDrawn = () => drawn;
 
 async function draw(bytes: ArrayBuffer, framing: Framing, size: number): Promise<Blob | null> {
   const [THREE, { Actor }] = await Promise.all([import("three"), import("./actor")]);

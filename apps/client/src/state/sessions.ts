@@ -140,8 +140,6 @@ export function sendOrWait(id: string, text: string, runtime?: string, as?: stri
   emit();
   return "waiting";
 }
-/** how many lines wait for a session's agent to finish */
-export const waitingFor = (id: string) => waiting.get(id)?.length ?? 0;
 
 /** said out loud (the talk button, V): into the agent session on screen if it's free, else a new one — sent at once */
 export function sayToAgent(text: string) {

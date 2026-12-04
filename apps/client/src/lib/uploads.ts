@@ -180,8 +180,3 @@ export function dismissUploads() {
   }
   emit({ items: state.items.filter((it) => it.state === "waiting" || it.state === "sending") });
 }
-
-/** design page and tests: show the tray in a given state without uploading anything */
-export function showUploadsForDesign(items: UploadItem[], folded = false) {
-  emit({ items, folded });
-}
