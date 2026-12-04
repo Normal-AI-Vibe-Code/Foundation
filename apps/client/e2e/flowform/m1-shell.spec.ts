@@ -1,7 +1,7 @@
 /**
  * M1: the signed-in shell against a real local flowform-server (see playwright.config.ts for how
  * the pieces fit). Sign in (dev sign-in, through the app's loopback callback) → the board list is
- * `GET /rooms` → a room opens as its placeholder → the session survives a reload → sign out
+ * `GET /rooms` → a room opens (since M2: as its read-only board) → the session survives a reload → sign out
  * (`POST /auth/logout`) → a viewer sees their own role → a server that wants a newer app shows the
  * update gate.
  */
@@ -12,7 +12,8 @@ const FLOWFORM = process.env.E2E_FLOWFORM!;
 const GATED = process.env.E2E_FLOWFORM_GATED!;
 const HARNESS = process.env.E2E_HARNESS!;
 const ROOM = "Dev: every primitive kind";
-const SHOTS = "../../docs/evidence/2026-12-03_m1-signed-in-shell";
+// M1's own evidence stays as it was taken; a run now writes beside M2's
+const SHOTS = "../../docs/evidence/2026-12-03_m2-read-only-boards/m1-shell";
 
 async function open(page: Page, server: string, log: Invocation[]) {
   await page.addInitScript((s) => {
@@ -67,11 +68,11 @@ test("sign in, list rooms, open one, restore the session, sign out", async ({ pa
   await page.getByRole("button", { name: "Open the board list" }).click();
   await page.locator('[data-pane-seg="all"]').click();
   await page.locator(".space-open", { hasText: ROOM }).first().click();
-  const room = page.locator('[data-tbi="room"]');
-  await expect(room).toContainText(ROOM);
-  await expect(room).toContainText("To be implemented");
+  // M2: the room opens as its board, read-only (m2-board.spec.ts checks what it draws)
+  const room = page.locator('[data-room-status="live"]');
+  await expect(room).toBeVisible({ timeout: 30_000 });
   await expect(room.locator("[data-room-role]")).toHaveText("Owner");
-  await page.screenshot({ path: `${SHOTS}/02-room-placeholder.png` });
+  await page.screenshot({ path: `${SHOTS}/02-room-board.png` });
 
   // the shell shows who's signed in (/auth/me)
   const sw = await openSwitch(page);
@@ -81,7 +82,7 @@ test("sign in, list rooms, open one, restore the session, sign out", async ({ pa
   // session restore: a reload asks the backend for the kept session, no sign-in
   const begins = called(log, "flowform_sign_in_begin").length;
   await page.reload();
-  await expect(page.locator('[data-tbi="room"]')).toContainText(ROOM, { timeout: 30_000 });
+  await expect(page.locator('[data-room-status="live"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Connect with Google")).toHaveCount(0);
   expect(called(log, "flowform_sign_in_begin").length).toBe(begins);
   expect(called(log, "flowform_session").at(-1)?.out.ok).toMatchObject({ email: "editor@flowform.test" });
@@ -113,7 +114,7 @@ test("a viewer signs in by email and sees their role", async ({ page }) => {
   await page.getByRole("button", { name: "Open the board list" }).click();
   await page.locator('[data-pane-seg="all"]').click();
   await page.locator(".space-open", { hasText: ROOM }).first().click();
-  await expect(page.locator('[data-tbi="room"] [data-room-role]')).toHaveText("Viewer");
+  await expect(page.locator('[data-room-status="live"] [data-room-role]')).toHaveText("Viewer", { timeout: 30_000 });
   await page.screenshot({ path: `${SHOTS}/06-viewer-room.png` });
   const sw = await openSwitch(page);
   await sw.locator("[data-ff-signout]").click();

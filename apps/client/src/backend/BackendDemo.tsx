@@ -7,6 +7,8 @@ import { FlowformSwitchView, type FlowformSwitchViewProps } from "./ServerSwitch
 import { GateScreenView } from "./GateScreen";
 import { GrayOut, ToBeImplemented, ToBeImplementedPane } from "./ToBeImplemented";
 import { PRODUCTION_SERVER, LOCAL_SERVER_DEFAULT } from "./targets";
+import { RoomStateView } from "./RoomState";
+import type { RoomState } from "../flowform/roomBridge";
 import type { Profile } from "./mapping";
 
 const PROFILE: Profile = { id: "u1", name: "Ed Itor", email: "editor@flowform.test", avatarUrl: null, role: "member", server: LOCAL_SERVER_DEFAULT };
@@ -15,8 +17,17 @@ const STATES: Array<{ label: string; props: Partial<FlowformSwitchViewProps> }> 
   { label: "Closed · signed out", props: { open: false } },
   { label: "Signed out, production", props: {} },
   { label: "Signed in on a local flowform-server", props: { current: LOCAL_SERVER_DEFAULT, profile: PROFILE } },
+  { label: "Server down: can't reach it", props: { current: LOCAL_SERVER_DEFAULT, profile: PROFILE, reachable: false } },
   { label: "Maintenance", props: { profile: PROFILE, gate: { kind: "maintenance" } } },
   { label: "Update required", props: { gate: { kind: "updateRequired", min: "2.2.0" } } },
+];
+
+const ROOM: RoomState = { status: "live", reason: null, retryInMs: null, detail: null, at: Date.now(), hadBoard: true };
+const ROOMS: Array<{ label: string; state: Partial<RoomState>; role?: "admin" | "member" | "viewer"; pill?: boolean }> = [
+  { label: "A room, live (read-only)", state: {}, role: "admin", pill: true },
+  { label: "A room, reconnecting", state: { status: "reconnecting", retryInMs: 4000 }, role: "viewer", pill: true },
+  { label: "A room, opening", state: { status: "syncing", hadBoard: false } },
+  { label: "A room not migrated yet (409)", state: { status: "ended", reason: "notMigrated", hadBoard: false }, role: "member" },
 ];
 
 export function BackendDemo() {
@@ -32,12 +43,12 @@ export function BackendDemo() {
         <div className="f-eyebrow update-demo-label">A place: To be implemented</div>
         <ToBeImplemented surface="chat" inline />
       </div>
-      <div style={{ width: 420, height: 320, position: "relative", overflow: "hidden" }}>
-        <div className="f-eyebrow update-demo-label">A room, until M2</div>
-        <ToBeImplemented surface="room" title="Dev: every primitive kind" inline>
-          <span className="server-switch-tag">Editor</span>
-        </ToBeImplemented>
-      </div>
+      {ROOMS.map((r) => (
+        <div key={r.label} style={{ width: 420, height: r.pill ? 110 : 300, position: "relative", overflow: "hidden", transform: "translateZ(0)", ["--h-bar" as string]: "28px" }}>
+          <div className="f-eyebrow update-demo-label">{r.label}</div>
+          <RoomStateView state={{ ...ROOM, ...r.state }} name="Dev: every primitive kind" role={r.role} />
+        </div>
+      ))}
       <div style={{ width: 360, height: 220, position: "relative", transform: "translateZ(0)" }}>
         <div className="f-eyebrow update-demo-label">A pane</div>
         <ToBeImplementedPane surface="search" open onClose={() => {}} />

@@ -15,9 +15,11 @@ use url::Url;
 
 use super::chat::{ChatAnswer, ChatCall};
 use super::chatlog;
-use super::http::{Me, RoomSummary};
+use super::http::{Me, PresignedUrl, RoomSummary};
 use super::keychain::{SessionKeychain, TokenStore};
-use super::service::{FlowformService, ShellError, SignInPoll, SignInStart, SignedOut};
+use super::service::{
+    FlowformService, Reachability, ShellError, SignInPoll, SignInStart, SignedOut,
+};
 
 pub struct FlowformState(pub Arc<FlowformService>);
 
@@ -82,24 +84,62 @@ pub async fn flowform_sign_out(
     state.0.sign_out(&server_url(&server)?).await
 }
 
-/// Opens a room read-only and streams its frames to `channel` as raw bytes.
+/// Opens a room as a read-only board and streams its frames to `channel` as raw bytes.
+/// `display_name` is what other people in the room see. Async so that it runs on Tauri's Tokio
+/// runtime: the room's session is a Tokio task, and a sync command runs on the main thread,
+/// outside any runtime (where `tokio::spawn` panics).
 #[tauri::command]
-pub fn flowform_open_room(
+pub async fn flowform_open_room(
     state: State<'_, FlowformState>,
     server: String,
     room: String,
+    display_name: Option<String>,
     channel: Channel<InvokeResponseBody>,
-) -> Result<(), ShellError> {
+) -> Result<u64, ShellError> {
     state
         .0
-        .open_room(&server_url(&server)?, &room, move |bytes| {
+        .open_room(&server_url(&server)?, &room, display_name, move |bytes| {
             channel.send(InvokeResponseBody::Raw(bytes)).is_ok()
         })
 }
 
+/// A board's `flowform-media:<key>` source as a presigned URL.
 #[tauri::command]
-pub fn flowform_close_room(state: State<'_, FlowformState>, room: String) {
-    state.0.close_room(&room);
+pub async fn flowform_media_url(
+    state: State<'_, FlowformState>,
+    server: String,
+    key: String,
+) -> Result<PresignedUrl, ShellError> {
+    state.0.media_url(&server_url(&server)?, &key).await
+}
+
+/// A file panel's file as a presigned URL (`role`: source, display, thumbnail or playback).
+#[tauri::command]
+pub async fn flowform_asset_url(
+    state: State<'_, FlowformState>,
+    server: String,
+    room: String,
+    file_id: String,
+    role: String,
+) -> Result<PresignedUrl, ShellError> {
+    state
+        .0
+        .asset_url(&server_url(&server)?, &room, &file_id, &role)
+        .await
+}
+
+/// Whether the server answers (the server panel's "can't reach" state).
+#[tauri::command]
+pub async fn flowform_ping(
+    state: State<'_, FlowformState>,
+    server: String,
+) -> Result<Reachability, ShellError> {
+    state.0.ping(&server_url(&server)?).await
+}
+
+#[tauri::command]
+pub fn flowform_close_room(state: State<'_, FlowformState>, stream: u64) {
+    state.0.close_room(stream);
 }
 
 /// The messages diagnostic log's folder (`~/Library/Logs/<bundle id>/` on macOS).

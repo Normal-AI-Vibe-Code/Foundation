@@ -56,6 +56,8 @@ export function isLodDisabled(): boolean {
 }
 
 export function isSkippableImage(src: string, name = ""): boolean {
+  // a flowform-server board's picture has no server tiers: its original, presigned (flowform/media.ts)
+  if (src.startsWith("flowform-media:") || src.startsWith("flowform-asset:")) return true;
   return SKIP.test(src) || SKIP.test(name);
 }
 

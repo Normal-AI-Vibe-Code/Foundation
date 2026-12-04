@@ -46,7 +46,10 @@ pub fn run() {
             flowform::commands::flowform_chat_log,
             flowform::commands::flowform_chat_open,
             flowform::commands::flowform_chat_send,
-            flowform::commands::flowform_chat_close
+            flowform::commands::flowform_chat_close,
+            flowform::commands::flowform_media_url,
+            flowform::commands::flowform_asset_url,
+            flowform::commands::flowform_ping
         ])
         .setup(|app| {
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

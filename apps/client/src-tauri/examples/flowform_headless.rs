@@ -1,33 +1,31 @@
-//! Headless check of the flowform-server transport (M0-D spike). No GUI.
+//! Headless check of the read-only board bridge (M2; the M0-D spike before it). No GUI.
 //!
-//!   FLOWFORM_SERVER=http://127.0.0.1:<port> cargo run --example flowform_headless -- [--dump <dir>]
+//!   FLOWFORM_SERVER=http://127.0.0.1:<port> cargo run --example flowform_headless -- [--dump <dir>] [--watch <secs>]
 //!
-//! Against a dev server (`FLOWFORM_DEV_SIGN_IN=1`, `seed-dev`):
-//! 1. signs in as the viewer and as the editor through the real loopback flow
-//!    (an HTTP client stands in for the browser and follows the redirects);
-//! 2. the viewer opens the room and applies `DocSyncResponse` to a yrs Doc and
-//!    prints the root keys with counts (never content);
-//! 3. the editor writes a throwaway key into a scratch root and the viewer
-//!    receives it as a live `DocUpdate`;
-//! 4. the viewer sends a `DocUpdate` of its own: the editor never receives it
-//!    and a fresh sync does not contain it (the server dropped it).
+//! Against a dev server (`FLOWFORM_DEV_SIGN_IN=1`, `seed-dev` of flowform-server
+//! `feat/m2-v6-rooms`, whose seed room is migrated to a Foundation board):
+//! 1. signs in as the viewer through the real loopback flow (an HTTP client stands in for the
+//!    browser and follows the redirects);
+//! 2. opens the room with `x-flowform-board-capability: foundation-v6`, applies the board and
+//!    prints its roots with counts (never content), and checks it is schema 7.
 //!
-//! `--watch <secs>` only follows the viewer's session (statuses, reconnects).
+//! The write probes of the spike are gone: this client has no write path. A second client that
+//! writes (and a viewer whose write the server refuses) is `examples/flowform_peer.rs`.
 //!
-//! `--dump <dir>` writes the sync update (`sync.v2.bin`) and the yrs summary
-//! (`summary.json`) for the yjs interop check (`apps/client/scripts/flowform-yjs-check.mjs`).
+//! `--watch <secs>` follows the session (statuses, reconnects, a new board after each).
+//! `--dump <dir>` writes the sync update (`sync.v2.bin`) and the yrs summary (`summary.json`)
+//! for the yjs interop check (`test/flowform-yjs.test.ts`).
 
 use std::time::Duration;
 
 use tauri_app_lib::flowform::auth::{self, SignInOptions};
 use tauri_app_lib::flowform::http::FlowformHttp;
-use tauri_app_lib::flowform::room::{self, Access, RoomConfig, RoomEvent, RoomHandle, RoomStatus};
+use tauri_app_lib::flowform::room::{self, RoomConfig, RoomEvent, RoomHandle, RoomStatus};
 use tauri_app_lib::flowform::{summary, SessionToken, CLIENT_VERSION};
 use tokio::sync::mpsc::UnboundedReceiver;
 use url::Url;
-use yrs::{Doc, Map, Transact, WriteTxn};
+use yrs::{Map, ReadTxn, Transact};
 
-const SCRATCH_ROOT: &str = "m0d_scratch";
 const WAIT: Duration = Duration::from_secs(15);
 
 type Events = UnboundedReceiver<RoomEvent>;
@@ -41,6 +39,7 @@ async fn main() {
 }
 
 async fn run() -> Result<(), String> {
+    tauri_app_lib::flowform::http::install_crypto_provider();
     let server = std::env::var("FLOWFORM_SERVER").map_err(|_| "set FLOWFORM_SERVER")?;
     let server = Url::parse(&server).map_err(|e| e.to_string())?;
     let room_id = std::env::var("FLOWFORM_ROOM").unwrap_or_else(|_| "dev-every-kind".into());
@@ -62,22 +61,12 @@ async fn run() -> Result<(), String> {
     }
 
     let viewer = sign_in(&server, "viewer@flowform.test").await?;
-    let editor = sign_in(&server, "editor@flowform.test").await?;
-    println!("signed in: viewer, editor (tokens not shown)");
+    println!("signed in: viewer (token not shown)");
 
-    let epoch = http
-        .layout_epoch(&room_id, &viewer)
-        .await
-        .map_err(|e| e.to_string())?;
-    println!(
-        "layout epoch {} (writes_held={})",
-        epoch.epoch, epoch.writes_held
-    );
-
-    // --- viewer: handshake and initial sync ---------------------------------
-    let (v, mut v_ev) = open(&http, &room_id, viewer, Access::ReadOnly);
+    let (v, mut v_ev) = open(&http, &room_id, viewer);
     let sync = wait_synced(&mut v_ev, "viewer").await?;
-    let roots = summary::roots(v.doc());
+    let doc = v.doc();
+    let roots = summary::roots(&doc);
     let (clients, widest) = summary::client_ids_v2(&sync).map_err(|e| e.to_string())?;
     println!(
         "viewer synced: {} bytes (v2), {} roots",
@@ -95,6 +84,16 @@ async fn run() -> Result<(), String> {
         64 - widest.leading_zeros(),
         widest <= u64::from(u32::MAX)
     );
+    let schema = {
+        let txn = doc.transact();
+        txn.get_map("meta")
+            .and_then(|m| m.get(&txn, "schema"))
+            .map(|v| v.to_string(&txn))
+    };
+    println!("  meta.schema = {schema:?}");
+    if schema.as_deref() != Some("7") {
+        return Err("not a schema-7 board".into());
+    }
     if let Some(dir) = &dump {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("sync.v2.bin"), &sync).map_err(|e| e.to_string())?;
@@ -102,64 +101,11 @@ async fn run() -> Result<(), String> {
         std::fs::write(dir.join("summary.json"), json).map_err(|e| e.to_string())?;
         println!("  dumped sync update and summary to {}", dir.display());
     }
-
-    // --- editor: a live update reaches the viewer ---------------------------
-    let (e, mut e_ev) = open(&http, &room_id, editor, Access::ReadWrite);
-    wait_synced(&mut e_ev, "editor").await?;
-    let probe = format!("probe-{}", uuid::Uuid::new_v4().simple());
-    e.edit(|txn| {
-        txn.get_or_insert_map(SCRATCH_ROOT)
-            .insert(txn, probe.as_str(), 1);
-    });
-    let update = wait_for(&mut v_ev, "viewer", |ev| match ev {
-        RoomEvent::Update { update } => Some(update.len()),
-        _ => None,
+    v.close();
+    wait_for(&mut v_ev, "viewer", |ev| {
+        matches!(ev, RoomEvent::Status(RoomStatus::Ended(_))).then_some(())
     })
     .await?;
-    let landed = summary::root_map_has(v.doc(), SCRATCH_ROOT, &probe);
-    println!("viewer received a live DocUpdate from the editor: {update} bytes; scratch key present: {landed}");
-    if !landed {
-        return Err("the editor's key did not reach the viewer".into());
-    }
-
-    // --- viewer: the server drops its DocUpdate -----------------------------
-    let forged = format!("viewer-{}", uuid::Uuid::new_v4().simple());
-    let viewer_update = {
-        let doc = Doc::new();
-        let mut txn = doc.transact_mut();
-        txn.get_or_insert_map(SCRATCH_ROOT)
-            .insert(&mut txn, forged.as_str(), 1);
-        txn.encode_update_v2()
-    };
-    v.send_raw_update(viewer_update);
-    let echoed = wait_for_quiet(&mut e_ev, Duration::from_secs(3)).await;
-    let viewer_still_open = still_open(&mut v_ev);
-    // a fresh connection's sync is the server's document
-    let (check, mut c_ev) = open(&http, &room_id, editor, Access::ReadOnly);
-    wait_synced(&mut c_ev, "fresh").await?;
-    let stored = summary::root_map_has(check.doc(), SCRATCH_ROOT, &forged);
-    let probe_stored = summary::root_map_has(check.doc(), SCRATCH_ROOT, &probe);
-    println!(
-        "viewer DocUpdate: editor received {echoed} update(s) in 3 s; in a fresh sync: {stored}; viewer socket still open: {viewer_still_open}"
-    );
-    println!("editor's probe in a fresh sync: {probe_stored}");
-    if echoed > 0 || stored || !probe_stored {
-        return Err("the server did not drop the viewer's update".into());
-    }
-
-    for h in [&v, &e, &check] {
-        h.close();
-    }
-    for (rx, who) in [
-        (&mut v_ev, "viewer"),
-        (&mut e_ev, "editor"),
-        (&mut c_ev, "fresh"),
-    ] {
-        wait_for(rx, who, |ev| {
-            matches!(ev, RoomEvent::Status(RoomStatus::Ended(_))).then_some(())
-        })
-        .await?;
-    }
     println!("OK");
     Ok(())
 }
@@ -173,7 +119,7 @@ async fn watch(
     secs: Duration,
 ) -> Result<(), String> {
     let viewer = sign_in(server, "viewer@flowform.test").await?;
-    let (v, mut rx) = open(http, room, viewer, Access::ReadOnly);
+    let (v, mut rx) = open(http, room, viewer);
     let start = tokio::time::Instant::now();
     while let Ok(Some(ev)) = tokio::time::timeout_at(start + secs, rx.recv()).await {
         let t = start.elapsed().as_secs_f32();
@@ -182,7 +128,7 @@ async fn watch(
             RoomEvent::Synced { update } => println!(
                 "{t:6.1}s synced {} bytes; {}",
                 update.len(),
-                summary::describe(&summary::roots(v.doc()))
+                summary::describe(&summary::roots(&v.doc()))
             ),
             RoomEvent::Update { update } => println!("{t:6.1}s update {} bytes", update.len()),
             other => println!(
@@ -217,25 +163,20 @@ async fn sign_in(server: &Url, email: &str) -> Result<SessionToken, String> {
     .map_err(|e| format!("sign in {email}: {e}"))
 }
 
-fn open(
-    http: &FlowformHttp,
-    room: &str,
-    token: SessionToken,
-    access: Access,
-) -> (RoomHandle, Events) {
+fn open(http: &FlowformHttp, room: &str, token: SessionToken) -> (RoomHandle, Events) {
     room::spawn(RoomConfig {
         http: http.clone(),
         room: room.into(),
         token,
-        access,
+        display_name: Some("headless check".into()),
     })
 }
 
 async fn wait_synced(rx: &mut Events, who: &str) -> Result<Vec<u8>, String> {
     let mut welcomed = false;
     wait_for(rx, who, |ev| match ev {
-        RoomEvent::Welcome { peers, lease, .. } => {
-            println!("{who}: Welcome ({peers} peers, lease {lease:?})");
+        RoomEvent::Welcome { peers, .. } => {
+            println!("{who}: Welcome ({} peers)", peers.len());
             welcomed = true;
             None
         }
@@ -264,26 +205,4 @@ async fn wait_for<T>(
             return Ok(t);
         }
     }
-}
-
-/// How many document updates arrive within `window`.
-async fn wait_for_quiet(rx: &mut Events, window: Duration) -> usize {
-    let deadline = tokio::time::Instant::now() + window;
-    let mut n = 0;
-    while let Ok(Some(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await {
-        if matches!(ev, RoomEvent::Update { .. }) {
-            n += 1;
-        }
-    }
-    n
-}
-
-/// No status change (reconnect or end) is waiting on the channel.
-fn still_open(rx: &mut Events) -> bool {
-    while let Ok(ev) = rx.try_recv() {
-        if matches!(ev, RoomEvent::Status(_)) {
-            return false;
-        }
-    }
-    true
 }

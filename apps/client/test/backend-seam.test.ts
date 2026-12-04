@@ -208,7 +208,8 @@ test("the grayed-out surfaces: every one is labelled, and Settings keeps General
   for (const [id, s] of Object.entries(SURFACES)) {
     assert.ok(s.name && s.detail, id);
   }
-  assert.equal(SURFACES.room.milestone, "M2");
+  // M2 opens rooms read-only; editing them is what's left
+  assert.equal(SURFACES.room.milestone, "M4");
   assert.equal(settingsSurface("general"), null);
   assert.equal(settingsSurface("releases"), null);
   for (const tab of ["agents", "avatars", "plan", "design", "services", "places", "renderer"]) assert.equal(settingsSurface(tab), `settings.${tab}`);
@@ -220,4 +221,24 @@ test("making a grid has no backend yet: its buttons stay, dimmed and labelled", 
   assert.equal(CREATE_LIVE, backend.implemented("/api/boards", "POST"));
   assert.deepEqual(tbiAction(false, "New grid"), { "aria-disabled": true, "data-tbi-off": true, "data-tip": `New grid · ${TO_BE_IMPLEMENTED}` });
   assert.deepEqual(tbiAction(true, "New grid"), { "data-tip": "New grid" });
+});
+
+test("the server panel knows when the server is down: flowform_ping, whatever the session says", async () => {
+  let up = true;
+  const asked: string[] = [];
+  setInvoke(async <T,>(cmd: string, args?: Record<string, unknown>) => {
+    asked.push(`${cmd} ${String(args?.server)}`);
+    return { reachable: up, maintenance: false } as T;
+  });
+  try {
+    assert.equal(getShellState().reachable, null);
+    assert.equal(await backend.ping(), true);
+    assert.equal(getShellState().reachable, true);
+    up = false;
+    assert.equal(await backend.ping(), false);
+    assert.equal(getShellState().reachable, false);
+    assert.deepEqual(asked, [`flowform_ping ${currentServer()}`, `flowform_ping ${currentServer()}`]);
+  } finally {
+    setInvoke(null);
+  }
 });
