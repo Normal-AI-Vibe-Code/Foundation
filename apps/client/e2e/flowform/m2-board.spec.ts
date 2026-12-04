@@ -170,7 +170,8 @@ test("a viewer reads the board; a change snaps back and the board is unchanged",
   const after = (await boardOf(page))!;
   expect(after.objects).toEqual(before.objects);
   // no command that could write exists: only reads went to the Rust side
-  const cmds = new Set(log.map((i) => i.cmd).filter((c) => c.startsWith("flowform_")));
+  // (ChatForm's own calls, `flowform_chat_*`, load beside the board since messages landed; they are checked in messages.spec.ts)
+  const cmds = new Set(log.map((i) => i.cmd).filter((c) => c.startsWith("flowform_") && !c.startsWith("flowform_chat_")));
   for (const c of cmds) expect(["flowform_session", "flowform_list_rooms", "flowform_sign_in_begin", "flowform_sign_in_poll", "flowform_sign_out", "flowform_open_room", "flowform_close_room", "flowform_media_url", "flowform_asset_url", "flowform_ping"]).toContain(c);
 });
 
