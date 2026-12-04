@@ -2,7 +2,18 @@
 
 Draft, 2026-12-03. Branch `feat/messages-chatform` (stacked on `feat/m1-signed-in-shell`, PR #11).
 Scope: what Josh's ChatForm UI expects, what flowform-server has, and how to join them without
-rewriting ChatForm. Nothing is built yet.
+rewriting ChatForm.
+
+**Status (end of 2026-12-03).** Phase A (read) and Phase B (write) are built on this branch;
+evidence in `docs/evidence/2026-12-03_messages-chatform/`. A build with `VITE_CHAT_READ_ONLY=1` is
+the read-only preview. On the server side, `feat/messages-server-gaps` has S1 (edit and soft delete),
+S3 (`after=` cursor) and S4 (new DMs announced), and advertises them at
+`GET /me/messaging/capabilities` (`{version, features, limits, reaction_names}`; 404 on older
+servers). The client reads that route (not a header, as first guessed below), edits with `PATCH`
+and uses `after=` for catch-up. S2 (typing) isn't built; typing stays grayed out. Attachments
+(Phase C) are still a note naming the file. Every server answer is read with flowform-desktop's
+own wire defaults (a missing `kind`, `members` or `joined` doesn't hide a conversation), and each
+messaging call leaves a content-free line in the app's `chat.log`.
 
 **Sources read.** Client: `apps/client/src/chat/*` (mostly `server.ts`, `model.ts`, `serverLogic.ts`,
 `chatFiles.tsx`), `packages/protocol/src/chat.ts`, `apps/client/src/backend/*`,
