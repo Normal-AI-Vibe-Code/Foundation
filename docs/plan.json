@@ -2888,7 +2888,7 @@
       "milestone": "ship",
       "area": "grid",
       "status": "review",
-      "body": "Josh, 2026-12-04: a general Text primitive, a single line sized like a PowerPoint text box, not listed in Notes; presentation-focused, with particle effects or animations that interact with other elements, emoji inside, transparent by default. A note card with line: true (components/TextView.tsx). Checked: apps/server/test/notepages.test.ts; e2e/text.spec.ts day and night; docs/evidence/2026-12-04_text/. Not yet: a #/design demo; an agent tool to make one."
+      "body": "Josh, 2026-12-04: a general Text primitive, a single line sized like a PowerPoint text box, not listed in Notes; presentation-focused, with particle effects or animations that interact with other elements, emoji inside, transparent by default. A note card with line: true (components/TextView.tsx). Checked: apps/server/test/notepages.test.ts; e2e/text.spec.ts day and night; docs/evidence/2026-12-04_text/. #/design (Text) shows every state and effect, day and night (03-04 in the evidence). Not yet: an agent tool to make one."
     }
   ]
 }

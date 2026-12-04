@@ -112,6 +112,11 @@
   color: transparent;
   animation: text-shimmer 3s linear infinite;
 }
+/* an emoji keeps its own colours: it paints over the clipped gradient rather than through it */
+.fx-shimmer .text-emoji {
+  color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+}
 @keyframes text-shimmer {
   from { background-position: 100% 0; }
   to { background-position: 0 0; }

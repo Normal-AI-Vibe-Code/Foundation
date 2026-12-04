@@ -36,6 +36,20 @@ function graphemes(s: string): string[] {
   return [...new Seg(undefined, { granularity: "grapheme" }).segment(s)].map((g) => g.segment);
 }
 
+/** an emoji letter: painted in its own colours even where the words' ink is a clipped gradient (shimmer) */
+const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+
+/** the words as runs, each emoji its own span, so shimmer's clipped gradient doesn't turn it into a silhouette */
+function Runs({ letters }: { letters: string[] }) {
+  const out: (string | { e: string })[] = [];
+  for (const g of letters) {
+    if (EMOJI.test(g)) out.push({ e: g });
+    else if (typeof out[out.length - 1] === "string") out[out.length - 1] += g;
+    else out.push(g);
+  }
+  return <>{out.map((r, i) => (typeof r === "string" ? r : <span key={i} className="text-emoji">{r.e}</span>))}</>;
+}
+
 const reducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
@@ -225,7 +239,7 @@ export const TextView = memo(function TextView({ note, pos, isActive, getScale }
                 </span>
               ))
             ) : (
-              note.text
+              <Runs letters={letters} />
             )}
           </span>
         )}
@@ -282,14 +296,23 @@ function FxMenu({ anchor, current, onPick, onClose }: { anchor: HTMLElement; cur
       window.removeEventListener("keydown", key, true);
     };
   }, [anchor, onClose]);
+  return (
+    <div ref={box} className="text-fx-menu" role="menu" aria-label="Effect" style={at ? { left: at.left, top: at.top } : { visibility: "hidden" }} onPointerDown={(e) => e.stopPropagation()}>
+      <FxRows current={current} onPick={onPick} />
+    </div>
+  );
+}
+
+/** the effect menu's rows: None, then the letters' and the particles' (the menu, and #/design's still copy of it) */
+export function FxRows({ current, onPick }: { current?: TextFx; onPick?(fx: TextFx | null): void }) {
   const row = (fx: TextFx | null, label: string, hint: string) => (
-    <button key={fx ?? "none"} type="button" role="menuitemradio" aria-checked={(current ?? null) === fx} className={"text-fx-row" + ((current ?? null) === fx ? " is-on" : "")} onClick={() => onPick(fx)}>
+    <button key={fx ?? "none"} type="button" role="menuitemradio" aria-checked={(current ?? null) === fx} className={"text-fx-row" + ((current ?? null) === fx ? " is-on" : "")} onClick={() => onPick?.(fx)}>
       <span className="text-fx-name">{label}</span>
       <span className="text-fx-hint">{hint}</span>
     </button>
   );
   return (
-    <div ref={box} className="text-fx-menu" role="menu" aria-label="Effect" style={at ? { left: at.left, top: at.top } : { visibility: "hidden" }} onPointerDown={(e) => e.stopPropagation()}>
+    <>
       {row(null, "None", "still")}
       <div className="text-fx-eyebrow">Letters</div>
       {row("wave", FX_LABEL.wave, "a swell runs along them")}
@@ -300,6 +323,52 @@ function FxMenu({ anchor, current, onPick, onClose }: { anchor: HTMLElement; cur
       {row("sparkle", FX_LABEL.sparkle, "glints around it")}
       {row("embers", FX_LABEL.embers, "rise from it")}
       {row("confetti", FX_LABEL.confetti, "falls over it")}
+    </>
+  );
+}
+
+/**
+ * A Text held still, for #/design: the grid's own markup (ObjectFrame's, chrome "icons") and the same letters and
+ * particles, with nothing that writes. `state` is the frame's demo state (is-hover shows the hairline and the corner).
+ */
+export function TextSpecimen({ text, px = TEXT_PX, fx, paper, state, editing }: { text: string; px?: number; fx?: TextFx; paper?: boolean; state?: string; editing?: boolean }) {
+  const letters = useMemo(() => graphemes(text), [text]);
+  const letterFx = fx && !PARTICLE_FX.has(fx) ? fx : null;
+  const particles = fx && PARTICLE_FX.has(fx) ? (fx as keyof typeof KINDS) : null;
+  return (
+    <div className={`frame-anchor chrome-icons chrome-demo oncall-static${state ? ` ${state}` : ""}`}>
+      <div className={"frame-card text-card" + (paper ? " has-paper" : "") + (editing ? " is-editing" : "")}>
+        <div className="frame-body text-body">
+          <div className="text-inner" style={{ ["--text-px" as string]: `${px}px` }}>
+            {editing ? (
+              <input className="text-field" readOnly value={text} aria-label="A Text's words" size={Math.max(1, letters.length)} />
+            ) : (
+              <span className={"text-words" + (letterFx ? ` fx-${letterFx}` : "")} aria-label={text}>
+                {letterFx && letterFx !== "shimmer"
+                  ? letters.map((g, i) => (
+                      <span key={i} className="text-letter" style={{ ["--i" as string]: i, ["--n" as string]: letters.length }} aria-hidden>
+                        {g}
+                      </span>
+                    ))
+                  : <Runs letters={letters} />}
+              </span>
+            )}
+            {particles && <Particles kind={particles} id="design" px={px} />}
+          </div>
+        </div>
+        <div className="frame-corner">
+          <button type="button" className="icon-btn round text-emoji-btn" aria-label="Add an emoji" data-tip="Add an emoji">
+            ☺
+          </button>
+          <button type="button" className={"icon-btn round text-fx-btn" + (fx ? " is-on" : "")} aria-label="Effect" data-tip={fx ? `Effect: ${FX_LABEL[fx]}` : "Add an effect"}>
+            ✦
+          </button>
+          <button type="button" className={"icon-btn round text-paper-btn" + (paper ? " is-on" : "")} aria-label="Background" data-tip={paper ? "Take the background away" : "Give it a background"}>
+            ▭
+          </button>
+        </div>
+        <div className="map-resize" data-tip="Resize" />
+      </div>
     </div>
   );
 }
@@ -427,7 +496,7 @@ function Particles({ kind, id, px }: { kind: keyof typeof KINDS; id: string; px:
     const readOthers = () => {
       const r = cv.getBoundingClientRect();
       const k = r.width / Math.max(1, W);
-      const scope = cv.closest(".section-content") ?? document;
+      const scope = cv.closest(".section-content, [data-text-stage]") ?? document;
       others = [];
       scope.querySelectorAll<HTMLElement>(".frame-anchor").forEach((a) => {
         if (a.dataset.text === id || a.contains(cv)) return;
