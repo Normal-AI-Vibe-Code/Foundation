@@ -156,6 +156,36 @@
   font-size: var(--text-14);
   text-wrap: balance;
 }
+/* the company's servers (2026-12-04): a row each, its dot, name and address, Use or In use */
+.server-switch-company {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+.server-switch-company + .server-switch-company {
+  border-top: 1px solid var(--color-line);
+  padding-top: var(--space-3);
+}
+.server-switch-company-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--text-12);
+  color: var(--color-mist);
+  overflow-wrap: anywhere;
+}
+.server-switch-company-name b {
+  font-weight: 650;
+  font-size: var(--text-13);
+  color: var(--color-frost);
+}
+.server-switch-company-about {
+  color: var(--color-dim);
+  font-size: var(--text-11);
+}
 .server-switch-tag {
   height: 18px;
   display: inline-flex;

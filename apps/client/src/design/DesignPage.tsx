@@ -29,7 +29,7 @@ import { JobWhat } from "../panels/JobWhat";
 import { Mark } from "../brand/Mark";
 import { UpdateCard } from "../update/UpdateCard";
 import { ServerSwitchView, type ServerSwitchViewProps } from "../server/ServerSwitch";
-import { FOLDER_DEFAULT } from "../server/model";
+import { COMPANY_SERVERS_DEFAULT, FOLDER_DEFAULT } from "../server/model";
 import { ServerNoteView, type NetworkSectionProps } from "../server/ServerAbout";
 import type { NetworkSession, ServerInfo } from "../server/info";
 import type { UpdatePhase } from "../update/updater";
@@ -3269,9 +3269,12 @@ const SWITCH_BASE: ServerSwitchViewProps = {
   runningFolder: FOLDER_DEFAULT,
   folder: FOLDER_DEFAULT,
   remote: "https://server.formresearch.ai",
+  companies: COMPANY_SERVERS_DEFAULT,
+  companyReach: { office: "up", cloud: "down" },
 };
 const SWITCH_STATES: Array<{ label: string; props: Partial<ServerSwitchViewProps> }> = [
   { label: "Closed · connected", props: { open: false } },
+  { label: "On the Office server (the company's servers: one press each; Cloud not reached)", props: { current: "https://foundation-office.tailb45fad.ts.net", local: "stopped", localListening: false, localOurs: false, companyReach: { office: "up", cloud: "down" } } },
   { label: "Closed · not running", props: { open: false, reach: "down", local: "stopped", localListening: false, localOurs: false } },
   { label: "This computer, started from a checkout", props: {} },
   { label: "This computer, the built-in server", props: { kind: "builtIn", runningKind: "builtIn", runningFolder: "C:\\Users\\you\\AppData\\Roaming\\co.normallab.foundation" } },
