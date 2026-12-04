@@ -256,6 +256,41 @@ test("a Text (one line, NoteDoc.line) isn't a note: Notes leaves it out, and rea
   assert.equal(read.markdown, "Launch day 🚀");
 });
 
+test("an agent makes a Text with add_text: one line, sized and animated within bounds, not a note; a viewer can't", async () => {
+  const { indexNotes } = await import("../src/noteindex.ts");
+  const { gridNotesFor } = await import("../src/notes.ts");
+  const doc = grid("g-add-text");
+  const out = (await runTool(as(ada, "g-add-text"), "add_text", { section: "Slides", text: "Launch\nday 🚀", size_px: 9000, effect: "confetti", background: true, request_id: "t1" })) as { id: string };
+  const again = (await runTool(as(ada, "g-add-text"), "add_text", { section: "Slides", text: "Launch day 🚀", request_id: "t1" })) as { id: string };
+  assert.equal(again.id, out.id, "the same request_id answers with the first Text");
+  const o = boardMaps(doc).objects.get(out.id) as { kind: string; line?: boolean; px?: number; fx?: string; paper?: boolean; w: number; h: number; sectionId: string };
+  assert.equal(o.kind, "note");
+  assert.equal(o.line, true);
+  assert.equal(o.px, 480, "held to the largest size");
+  assert.equal(o.fx, "confetti");
+  assert.equal(o.paper, true);
+  assert.equal(noteTextOf(doc, { id: out.id }), "Launch day 🚀", "a line break is a space");
+  assert.equal(boardMaps(doc).sections.get(o.sectionId)?.name, "Slides");
+  assert.ok(o.w > o.h && o.h >= 480, "its box is about its words'");
+  // update_card: its size and effect; its words stay one line
+  await runTool(as(ada, "g-add-text"), "update_card", { id: out.id, size_px: 64, effect: "none", markdown: "Q1\r\nreview" });
+  const u = boardMaps(doc).objects.get(out.id) as { px?: number; fx?: string; h: number };
+  assert.equal(u.px, 64);
+  assert.equal(u.fx, undefined);
+  assert.equal(u.h, Math.round(64 * 1.2));
+  assert.equal(noteTextOf(doc, { id: out.id }), "Q1 review");
+  // a note's size isn't a px: size_px and effect are a Text's
+  const note = (await runTool(as(ada, "g-add-text"), "add_note", { title: "Plain", markdown: "x" })) as { id: string };
+  await assert.rejects(() => runTool(as(ada, "g-add-text"), "update_card", { id: note.id, effect: "wave" }), /a Text's/);
+  // not listed in Notes; read as text
+  indexNotes("g-add-text", doc);
+  assert.deepEqual(gridNotesFor(ada)["g-add-text"].map((n) => n.name), ["Plain"]);
+  assert.equal(((await runTool(as(ada, "g-add-text"), "read_card", { id: out.id })) as { kind: string }).kind, "text");
+  // a viewer can't make one
+  setBoardRole(boss, "g-add-text", kai.id, "viewer");
+  await assert.rejects(() => runTool(as(kai, "g-add-text"), "add_text", { text: "mine" }), /View only/);
+});
+
 test("a board not open since the index began is read once from its stored updates", async () => {
   const { backfillNoteIndex } = await import("../src/noteindex.ts");
   const { gridNotesFor } = await import("../src/notes.ts");

@@ -482,6 +482,8 @@ export function describeStep(name: string, input: Record<string, unknown>, board
       return `renaming to “${q("name")}”`;
     case "add_note":
       return `writing “${q("title")}”`;
+    case "add_text":
+      return `setting “${q("text")}”`;
     case "add_table":
       return `making table “${q("name")}”`;
     case "add_panel":
