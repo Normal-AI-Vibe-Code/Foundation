@@ -24,6 +24,7 @@ import { integrationStatus, searchAll } from "./search.ts";
 import { listApps, probeApp, saveApp } from "./apps.ts";
 import { checkRepo, repoCommits, repoInfo, repoReadme } from "./github.ts";
 import { localProjects, LOCAL_GRID_ID, readSource, SourceRefused } from "./gitsource.ts";
+import { isFocus } from "./focus.ts";
 import { companySnapshot, connectorEvents, followTwinNow, readConnector, watchFactoryForm, watchFactoryTwin } from "./connectors.ts";
 import { forgetTwin, startFactoryForm, TWIN_CONNECTOR } from "./factorytwin.ts";
 import { createAsk, listAsks, resolveAsk, startHermes } from "./hermes.ts";
@@ -1508,7 +1509,7 @@ r.get("/api/t3host/presets", (req) => {
 // in-process (agent.ts startRun), not through this route. Still in READ_POSTS: a viewer who is a person may ask
 r.post("/api/agent", async (req, res) => {
   const user = requirePerson(req, "Asking the agent");
-  const body = await readJson<{ board?: string; prompt?: string; session?: string; persona?: string; as?: string; seat?: string; section?: string }>(req);
+  const body = await readJson<{ board?: string; prompt?: string; session?: string; persona?: string; as?: string; seat?: string; section?: string; focus?: string }>(req);
   if (!body.prompt?.trim()) throw new HttpError(400, "say something");
   requireBoard(user, body.board || "company");
   // the section it was asked in (the timeline places the run there): one of this grid's, or none
@@ -1516,6 +1517,12 @@ r.post("/api/agent", async (req, res) => {
   if (body.section !== undefined && body.section !== null && body.section !== "") {
     if (typeof body.section !== "string" || !boardMaps(getBoard(body.board || "company").doc).sections.has(body.section)) throw new HttpError(400, "No such section on this grid");
     section = body.section;
+  }
+  // the node it was asked from (a node's terminal): a card or section on this grid; the server says what it is (focus.ts)
+  let focus: string | null = null;
+  if (body.focus !== undefined && body.focus !== null && body.focus !== "") {
+    if (typeof body.focus !== "string" || !isFocus(body.board || "company", body.focus)) throw new HttpError(400, "No such card or section on this grid");
+    focus = body.focus;
   }
   // which seat it's for (its id, or the name it goes by): how it runs is that seat's kind as this server knows it,
   // never a runtime the request names (a `runtime` in the body is not read). No seat: the server's own default
@@ -1527,7 +1534,7 @@ r.post("/api/agent", async (req, res) => {
   const send = sse(res);
   const session = body.session && /^ses_[a-z0-9]{6,24}$/.test(body.session) ? body.session : undefined;
   // the run lives on the server: closing this stream detaches, it doesn't stop it
-  const r = startRun({ boardId: body.board || "company", user, prompt: body.prompt, kind, model: seat?.model, session, persona: body.persona === "shiba" ? "shiba" : undefined, as: body.as, section });
+  const r = startRun({ boardId: body.board || "company", user, prompt: body.prompt, kind, model: seat?.model, session, persona: body.persona === "shiba" ? "shiba" : undefined, as: body.as, section, focus });
   await new Promise<void>((done) => {
     const detach = followRun(r.id, user.id, send, done);
     res.on("close", () => (detach?.(), done()));

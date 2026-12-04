@@ -25,6 +25,7 @@ import {
   describeBoard,
   desktopLeaveOf,
   findSection,
+  sectionBy,
   isHostable,
   leafSectionOf,
   logActivity,
@@ -890,10 +891,14 @@ export const TOOLS: BoardTool[] = [
     name: "lay_factoryform_twin",
     description:
       "Lay a \"FactoryForm\" section with FactoryForm's digital twin: the floor twin page and one station twin page (chamber-03 unless you name another: testing, brazing, electronics) as live frames, a table of the stations as the twin has them (provenance shown) wired from the twin, the simulated run as it moves, and the CAD downloads (floor glTF and DXF, each station cell as glTF). Reads only; FactoryForm runs on this computer (FACTORYFORM_URL). Laid once per board.",
-    schema: z.object({ station: z.string().optional().describe("the station twin to show: chamber-03, testing, brazing or electronics"), request_id: z.string().optional() }),
+    schema: z.object({
+      station: z.string().optional().describe("the station twin to show: chamber-03, testing, brazing or electronics"),
+      below: z.string().optional().describe("a section's id or name: the FactoryForm section goes right under it (else at the grid's right end)"),
+      request_id: z.string().optional(),
+    }),
     write: true,
-    run: (ctx, { station }) => {
-      const out = layFactoryTwin(ctx.boardId, ctx.actor, { station });
+    run: (ctx, { station, below }) => {
+      const out = layFactoryTwin(ctx.boardId, ctx.actor, { station, below });
       if (!out.already) touch(ctx, undefined, `laid the FactoryForm twin (${plural(out.cards.length, "card")}, ${plural(out.links.length, "wire")})`);
       // its pages run in their frames only as a saved app (frameSandbox.ts): a person's lay saves FACTORYFORM_URL's
       // origin, in their name; an agent's never does, and says so
@@ -1160,12 +1165,19 @@ export const TOOLS: BoardTool[] = [
       card: z.string(),
       outlet: z.string().describe("the outlet's id, from card_outlets"),
       section: z.string().optional().describe("a section's id or name for the table (made if it isn't there)"),
+      beside: z.string().optional().describe("instead of `section`: a section's id or name; the table goes in a new section right beside it"),
       request_id: z.string().optional(),
     }),
     write: true,
     sends: COMPANY_SYSTEMS,
-    run: async (ctx, { card, outlet, section }) => {
-      const out = await pullOutlet(ctx.boardId, card, outlet, { userId: ctx.userId, person: Boolean(ctx.person) }, { origin: "agent", createdBy: madeBy(ctx) }, section ? (doc) => cardSection(doc, section) : undefined);
+    run: async (ctx, { card, outlet, section, beside }) => {
+      const near = (doc: Y.Doc) => {
+        const s = findSection(doc, beside!);
+        if (!s) throw new Error(`There's no section “${beside}” on this grid.`);
+        const from = boardMaps(doc).objects.get(card);
+        return sectionBy(doc, s, `${from?.name ?? "Pulled"} · data`, "right");
+      };
+      const out = await pullOutlet(ctx.boardId, card, outlet, { userId: ctx.userId, person: Boolean(ctx.person) }, { origin: "agent", createdBy: madeBy(ctx) }, beside ? near : section ? (doc) => cardSection(doc, section) : undefined);
       if (!out.already) touch(ctx, out.table, `pulled “${outlet}” out of a card into a table (${plural(out.rows, "row")})`);
       return out;
     },

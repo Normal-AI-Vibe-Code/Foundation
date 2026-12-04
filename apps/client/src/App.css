@@ -2976,6 +2976,25 @@ body.is-viewer .chrome-icons .frame-card {
   flex-shrink: 0;
 }
 
+/* a file cell: its kind (STEP, PDF …) in a small plate, then its name (2026-12-03) */
+.file-chip .file-chip-ext {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: var(--radius-paper);
+  background: color-mix(in srgb, var(--select) 14%, transparent);
+  color: var(--select);
+  font-family: var(--font-code);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.cell-img.is-loading {
+  display: block;
+  aspect-ratio: 1;
+  background: var(--line);
+}
+
 .link-chip.drive .link-ico {
   color: #34a853;
 }

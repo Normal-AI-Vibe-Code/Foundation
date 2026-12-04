@@ -106,36 +106,37 @@ async function follow(id: string, open: (ctrl: AbortController, on: (e: AgentEve
 }
 const stopped = new Set<string>();
 
-/** `as`: a council seat's own name, which its cursor wears while it works; `section`: the section it was asked in */
-export async function sendToSession(id: string, prompt: string, runtime?: string, as?: string, section?: string) {
+/** `as`: a council seat's own name, which its cursor wears while it works; `section`: the section it was asked in;
+ * `focus`: the node it was asked from (a node's terminal in the neuron view: the server tells the agent about it) */
+export async function sendToSession(id: string, prompt: string, runtime?: string, as?: string, section?: string, focus?: string) {
   const text = prompt.trim();
   const r = runs.get(id) ?? EMPTY;
   if (!text || r.busy) return;
   if (r.turns.length === 0) renameSession(id, titleOf(text));
   patch(id, (x) => ({ ...x, loaded: true, turns: [...x.turns, { prompt: text, events: [], status: "running", at: Date.now() }] }));
-  await follow(id, (ctrl, on) => streamAgent({ board: activeBoard()?.boardId ?? "company", prompt: text, runtime, session: id, as, ...(section ? { section } : {}) }, on, ctrl.signal));
+  await follow(id, (ctrl, on) => streamAgent({ board: activeBoard()?.boardId ?? "company", prompt: text, runtime, session: id, as, ...(section ? { section } : {}), ...(focus ? { focus } : {}) }, on, ctrl.signal));
   // a line said to it while it worked goes on in the same conversation, now that it's free (sendOrWait)
   const next = waiting.get(id)?.shift();
   if (!waiting.get(id)?.length) waiting.delete(id);
-  if (next && !stopped.has(id)) void sendToSession(id, next.text, next.runtime, next.as, next.section);
+  if (next && !stopped.has(id)) void sendToSession(id, next.text, next.runtime, next.as, next.section, next.focus);
   else if (stopped.has(id)) waiting.delete(id);
   if (next) emit();
 }
 
 /** lines said to a session's agent while it was at work, in order: each goes into the same session as the run before it ends */
-const waiting = new Map<string, Array<{ text: string; runtime?: string; as?: string; section?: string }>>();
+const waiting = new Map<string, Array<{ text: string; runtime?: string; as?: string; section?: string; focus?: string }>>();
 
 /**
  * Say something to an agent's session: at once if it's free; if it's at work, after its run, in the same session, so
  * the agent takes it up as the next turn of the same conversation instead of a stranger's new ask (plan
  * council-conversation). Claude Code can't hear words in the middle of a turn, so this is as close as it goes.
  */
-export function sendOrWait(id: string, text: string, runtime?: string, as?: string, section?: string): "sent" | "waiting" {
+export function sendOrWait(id: string, text: string, runtime?: string, as?: string, section?: string, focus?: string): "sent" | "waiting" {
   if (!runs.get(id)?.busy) {
-    void sendToSession(id, text, runtime, as, section);
+    void sendToSession(id, text, runtime, as, section, focus);
     return "sent";
   }
-  waiting.set(id, [...(waiting.get(id) ?? []), { text: text.trim(), runtime, as, section }]);
+  waiting.set(id, [...(waiting.get(id) ?? []), { text: text.trim(), runtime, as, section, focus }]);
   emit();
   return "waiting";
 }
@@ -206,10 +207,10 @@ async function followHelper(session: string, runId: string, name: string) {
  * in a session of its own that runs without opening a tab, so the board
  * stays in view while you watch it work. Several can run at once.
  */
-export function askCrew(text: string, as?: string, section?: string): string {
+export function askCrew(text: string, as?: string, section?: string, focus?: string): string {
   const id = newSessionId();
   const pref = localStorage.getItem("foundation-runtime");
-  void sendToSession(id, text, pref && pref !== "auto" ? pref : undefined, as, section).then(() => {
+  void sendToSession(id, text, pref && pref !== "auto" ? pref : undefined, as, section, focus).then(() => {
     // no tab shows this run, so a failure says so here, in the agent's name and its own words
     const t = runs.get(id)?.turns.at(-1);
     if (t?.status !== "error") return;

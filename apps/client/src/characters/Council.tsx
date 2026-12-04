@@ -977,7 +977,7 @@ function askedFrom(crewId: string): string | undefined {
 }
 
 /** send one line to a seat's agent, in a section: the server's own agent through a session, one of this computer's through its host. The session, when it's the server's */
-export async function tellSeat(seat: (Pick<CouncilSeat, "agentKey" | "name" | "alias"> & Partial<Pick<CouncilSeat, "status" | "mine" | "session" | "crewId">>) | null, text: string, section: { id: string; name: string } | null, from?: CouncilScope): Promise<string | undefined> {
+export async function tellSeat(seat: (Pick<CouncilSeat, "agentKey" | "name" | "alias"> & Partial<Pick<CouncilSeat, "status" | "mine" | "session" | "crewId">>) | null, text: string, section: { id: string; name: string } | null, from?: CouncilScope, focus?: string): Promise<string | undefined> {
   const key = seat?.agentKey ?? "claude";
   if (!key.startsWith("t3:")) {
     const said = section ? `In the “${section.name}” section: ${text}` : text;
@@ -985,11 +985,11 @@ export async function tellSeat(seat: (Pick<CouncilSeat, "agentKey" | "name" | "a
     const busy = seat?.status === "working" && seat.mine ? (seat.session ?? (seat.crewId ? crewAsk(seat.crewId)?.session : undefined)) : undefined;
     if (busy) {
       const pref = localStorage.getItem("foundation-runtime");
-      if (sendOrWait(busy, said, pref && pref !== "auto" ? pref : undefined, seat?.alias, section?.id) === "waiting") toast(`${seat?.name ?? "It"} is at work: it takes this up next, in the same conversation`, "agent");
+      if (sendOrWait(busy, said, pref && pref !== "auto" ? pref : undefined, seat?.alias, section?.id, focus) === "waiting") toast(`${seat?.name ?? "It"} is at work: it takes this up next, in the same conversation`, "agent");
       if (from) launched.set(busy, scopeKey(from));
       return busy;
     }
-    const session = askCrew(said, seat?.alias, section?.id);
+    const session = askCrew(said, seat?.alias, section?.id, focus);
     if (from) launched.set(session, scopeKey(from));
     return session;
   }
@@ -1001,12 +1001,12 @@ export async function tellSeat(seat: (Pick<CouncilSeat, "agentKey" | "name" | "a
 }
 
 /** say one line to some of a council (none: the server's own agent takes it), and keep it for the panel's Council tab */
-export function sayToCouncil(scope: CouncilScope, text: string, to: CouncilSeat[], all: boolean, sec: { id: string; name: string } | null) {
+export function sayToCouncil(scope: CouncilScope, text: string, to: CouncilSeat[], all: boolean, sec: { id: string; name: string } | null, focus?: string): Array<Promise<{ name: string; session?: string }>> {
   const list: Array<CouncilSeat | null> = to.length ? to : [null];
   const asks = list.map((s) => {
     // its card shows the run starting at once, before the agent has joined (a seat already at work shows its work)
     if (s && !s.crewId && !s.offline) markPending(s.id);
-    return tellSeat(s, text, sec, scope).then(
+    return tellSeat(s, text, sec, scope, focus).then(
       (session) => {
         if (s && session) pendingSession(s.id, session);
         return { name: s?.name ?? "Claude", ...(session ? { session } : {}) };
@@ -1023,7 +1023,9 @@ export function sayToCouncil(scope: CouncilScope, text: string, to: CouncilSeat[
   const board = activeBoard()?.boardId;
   const requestId = `cl_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   if (board) void Promise.all(asks).then((sent) => keepLine(board, scope, text, sent, all, requestId)).catch((e: Error) => toast(`The council's conversation didn't keep that line: ${e.message}`, "bad"));
-  toast(to.length > 1 ? `Sent to ${to.length} agents` : `Sent to ${to[0]?.name ?? "Claude"}`, "agent");
+  // a node's terminal shows the answer itself: no toast there
+  if (!focus) toast(to.length > 1 ? `Sent to ${to.length} agents` : `Sent to ${to[0]?.name ?? "Claude"}`, "agent");
+  return asks;
 }
 
 /** a seat waiting for its agent: it stops waiting when the ask ends without one, or after a while */
