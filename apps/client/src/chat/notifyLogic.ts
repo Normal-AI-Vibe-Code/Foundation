@@ -146,6 +146,15 @@ export function tells(why: NoticeWhy | null, o: { on: boolean; permission: TellP
 }
 
 /**
+ * Does ChatForm ask, once, whether to turn desktop notifications on (the nudge in its corner on a first run): not
+ * yet answered on this device (Turn on, Not now, or the Settings switch), off, and the browser could still say yes.
+ * Blocked or unsupported: never asked (Settings → General says where to allow them).
+ */
+export function asksToTell(o: { on: boolean; permission: TellPermission; asked: boolean }): boolean {
+  return !o.asked && !o.on && (o.permission === "default" || o.permission === "granted");
+}
+
+/**
  * Does this device sound the ping (chat/pingSound.ts): a mention of me or a direct message, while I'm not looking
  * at it. @channel and @here stay quiet (they're for everyone), and a muted conversation never gets here.
  */
