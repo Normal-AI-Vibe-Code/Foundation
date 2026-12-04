@@ -1,0 +1,91 @@
+# Foundation Beta: smoke-launch the builds a "Desktop release" run made (run by hand, with that run's id).
+#
+#   - windows: installs the NSIS installer silently (per user), launches Foundation Beta, checks it is still
+#              running after 20 s, screenshots the runner's screen (a fresh CI desktop: nothing private), quits.
+#   - macos:   unzips the .app (or, with a signed zip, that one), launches it, checks it is still running
+#              after 20 s, quits.
+# Nothing is signed in: the app opens on its sign-in screen. Nothing publishes.
+
+name: Desktop smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of the Desktop release run whose artifacts to launch"
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: foundation-beta-windows
+          path: in
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Install silently and launch
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem in -Filter *-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "no NSIS installer in the artifact" }
+          Write-Host "installer: $($setup.Name)"
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA", "$env:ProgramFiles" -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -like '*Foundation Beta*' -and $_.Name -notlike 'uninstall*' } | Select-Object -First 1
+          if (-not $exe) { throw "Foundation Beta.exe not found after install" }
+          Write-Host "installed: $($exe.FullName)"
+          $app = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 20
+          $app.Refresh()
+          if ($app.HasExited) { throw "Foundation Beta exited early with code $($app.ExitCode)" }
+          $title = (Get-Process -Id $app.Id).MainWindowTitle
+          Write-Host "running after 20 s, pid $($app.Id), window '$title'"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $bmp.Save("shots/windows-launch.png")
+          Stop-Process -Id $app.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-windows
+          path: shots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: foundation-beta-macos
+          path: in
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Unzip and launch
+        run: |
+          ZIP="$(find in -name '*.zip' | head -1)"
+          mkdir -p app && ditto -x -k "$ZIP" app
+          APP="app/Foundation Beta.app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist"
+          xattr -dr com.apple.quarantine "$APP" || true
+          "$APP/Contents/MacOS/tauri-app" > launch.log 2>&1 &
+          PID=$!
+          sleep 20
+          if ! kill -0 "$PID" 2>/dev/null; then cat launch.log; echo "::error::Foundation Beta exited early"; exit 1; fi
+          echo "running after 20 s, pid $PID"
+          kill "$PID"
