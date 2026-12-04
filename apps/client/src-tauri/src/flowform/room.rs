@@ -199,7 +199,7 @@ struct Session {
 
 /// Why a connect attempt or a connection ended.
 #[derive(Debug)]
-pub(crate) enum Stop {
+enum Stop {
     Retry(String),
     Maintenance,
     Gate(Gate),
@@ -468,7 +468,7 @@ pub(crate) fn tls_connector() -> Result<tokio_tungstenite::Connector, String> {
     )))
 }
 
-pub(crate) fn closed(close: Option<tungstenite::protocol::CloseFrame>) -> Stop {
+fn closed(close: Option<tungstenite::protocol::CloseFrame>) -> Stop {
     let Some(frame) = close else {
         return Stop::Retry("closed".into());
     };

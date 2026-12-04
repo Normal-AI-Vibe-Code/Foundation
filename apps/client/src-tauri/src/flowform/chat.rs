@@ -28,13 +28,35 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+use flowform_protocol::maintenance::MAINTENANCE_CLOSE_CODE;
+
 use super::backoff::ReconnectBackoff;
 use super::http::{classify, http_headers, FlowformHttp, Gate};
-use super::room::{
-    closed as closed_frame, tls_connector, Stop as RoomStop, ACTIVITY_TIMEOUT, PING_INTERVAL,
-};
+use super::room::{tls_connector, ACTIVITY_TIMEOUT, PING_INTERVAL};
 use super::service::ShellError;
 use super::{SessionToken, CLIENT_VERSION};
+
+/// Why a connect attempt or a connection ended (the room socket's reasons, kept apart from it).
+#[derive(Debug)]
+enum Stop {
+    Retry(String),
+    Maintenance,
+    Gate(Gate),
+    Closed,
+}
+
+/// The server's close frame: maintenance and the minimum-version gate are said, anything else retries.
+fn closed_frame(close: Option<tungstenite::protocol::CloseFrame>) -> Stop {
+    use tungstenite::protocol::frame::coding::CloseCode;
+    let Some(frame) = close else {
+        return Stop::Retry("closed".into());
+    };
+    match frame.code {
+        CloseCode::Library(c) if c == MAINTENANCE_CLOSE_CODE => Stop::Maintenance,
+        CloseCode::Policy => Stop::Gate(Gate::UpdateRequired { min: None }),
+        other => Stop::Retry(format!("closed {other}: {}", frame.reason)),
+    }
+}
 
 const MAINTENANCE_POLL: Duration = Duration::from_secs(30);
 /// A request body the webview may send (a message is at most 4000 characters on the server).
@@ -297,11 +319,11 @@ impl Session {
                 Err(stop) => stop,
             };
             match stop {
-                RoomStop::Retry(e) => {
+                Stop::Retry(e) => {
                     last_error = e;
                     reconnect = true;
                 }
-                RoomStop::Maintenance => {
+                Stop::Maintenance => {
                     self.status("maintenance", None, Some(ShellError::Maintenance));
                     if self.park().await.is_err() {
                         return self.status("closed", None, None);
@@ -309,10 +331,8 @@ impl Session {
                     self.backoff.reset();
                     reconnect = true;
                 }
-                RoomStop::Gate(g) => {
-                    return self.status("ended", Some(g.to_string()), Some(g.into()))
-                }
-                RoomStop::Closed => return self.status("closed", None, None),
+                Stop::Gate(g) => return self.status("ended", Some(g.to_string()), Some(g.into())),
+                Stop::Closed => return self.status("closed", None, None),
             }
         }
     }
@@ -343,12 +363,12 @@ impl Session {
         }
     }
 
-    async fn connect(&self) -> Result<Socket, RoomStop> {
+    async fn connect(&self) -> Result<Socket, Stop> {
         let url = socket_url(&self.http);
         let mut request = url
             .as_str()
             .into_client_request()
-            .map_err(|e| RoomStop::Retry(e.to_string()))?;
+            .map_err(|e| Stop::Retry(e.to_string()))?;
         let headers = request.headers_mut();
         let bearer = HeaderValue::from_str(&self.token.bearer()).expect("ascii bearer");
         headers.insert("authorization", bearer);
@@ -356,7 +376,7 @@ impl Session {
             CLIENT_VERSION_HEADER,
             HeaderValue::from_static(CLIENT_VERSION),
         );
-        let connector = tls_connector().map_err(RoomStop::Retry)?;
+        let connector = tls_connector().map_err(Stop::Retry)?;
         match tokio_tungstenite::connect_async_tls_with_config(
             request,
             None,
@@ -373,17 +393,17 @@ impl Session {
                         (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned())
                     }));
                 Err(match classify(status, &headers) {
-                    Some(Gate::Maintenance) => RoomStop::Maintenance,
+                    Some(Gate::Maintenance) => Stop::Maintenance,
                     // 403: a viewer can't open the messages socket; that doesn't change by retrying
-                    Some(g) => RoomStop::Gate(g),
-                    None => RoomStop::Retry(format!("upgrade refused: HTTP {status}")),
+                    Some(g) => Stop::Gate(g),
+                    None => Stop::Retry(format!("upgrade refused: HTTP {status}")),
                 })
             }
-            Err(e) => Err(RoomStop::Retry(e.to_string())),
+            Err(e) => Err(Stop::Retry(e.to_string())),
         }
     }
 
-    async fn drive(&mut self, mut ws: Socket) -> RoomStop {
+    async fn drive(&mut self, mut ws: Socket) -> Stop {
         let mut last_inbound = Instant::now();
         let mut ping =
             tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
@@ -391,8 +411,8 @@ impl Session {
             tokio::select! {
                 frame = ws.next() => {
                     let frame = match frame {
-                        None => return RoomStop::Retry("socket ended".into()),
-                        Some(Err(e)) => return RoomStop::Retry(e.to_string()),
+                        None => return Stop::Retry("socket ended".into()),
+                        Some(Err(e)) => return Stop::Retry(e.to_string()),
                         Some(Ok(f)) => f,
                     };
                     last_inbound = Instant::now();
@@ -404,7 +424,7 @@ impl Session {
                                 .is_some_and(|v| v.get("type").and_then(Value::as_str).is_some());
                             if ok && !self.emit(text.as_str().to_owned()) {
                                 let _ = ws.close(None).await;
-                                return RoomStop::Closed;
+                                return Stop::Closed;
                             }
                         }
                         Message::Close(close) => return closed_frame(close),
@@ -413,21 +433,21 @@ impl Session {
                 }
                 _ = ping.tick() => {
                     if last_inbound.elapsed() >= ACTIVITY_TIMEOUT {
-                        return RoomStop::Retry("no traffic for 60 s".into());
+                        return Stop::Retry("no traffic for 60 s".into());
                     }
                     if let Err(e) = ws.send(Message::Ping(Vec::new().into())).await {
-                        return RoomStop::Retry(e.to_string());
+                        return Stop::Retry(e.to_string());
                     }
                 }
                 cmd = self.cmd.recv() => match cmd {
                     Some(Command::Send(text)) => {
                         if let Err(e) = ws.send(Message::Text(text.into())).await {
-                            return RoomStop::Retry(e.to_string());
+                            return Stop::Retry(e.to_string());
                         }
                     }
                     Some(Command::Close) | None => {
                         let _ = ws.close(None).await;
-                        return RoomStop::Closed;
+                        return Stop::Closed;
                     }
                 },
             }
