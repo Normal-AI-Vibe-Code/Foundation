@@ -1765,6 +1765,8 @@ const server = createServer(async (rawReq, res: ServerResponse) => {
     else res.end();
   }
 });
+// a phone's video (gigabytes) over Wi-Fi takes longer than Node's 5 minutes to arrive; headers still have their 60 s
+server.requestTimeout = 60 * 60 * 1000;
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
 // every socket (sync, huddles, a machine's terminal) and how it proves who opens it: sockets.ts

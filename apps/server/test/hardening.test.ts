@@ -414,6 +414,30 @@ test("SVG, XHTML, XML, JavaScript, CSS and unknown types are downloads too", asy
   }
 });
 
+test("a phone's QuickTime video (.mov) is shown in place, and one past 64 MB is kept from the wire whole, once", async () => {
+  // WebKit (the desktop app) won't play a video served as opaque bytes: a .mov dropped on the grid stayed black (2026-12-04)
+  const mov = await upload("IMG_9958.MOV", "video/quicktime", Buffer.from("....ftypqt  ...."));
+  assert.equal(mov.status, 200, mov.text);
+  assert.equal(mov.json.file.mime, "video/quicktime");
+  const got = await call("GET", `/files/${mov.json.file.id}`, { cookie: ada });
+  assert.equal(got.headers.get("content-type"), "video/quicktime");
+  assert.match(got.headers.get("content-disposition") ?? "", /^inline;/);
+  assert.equal(got.headers.get("content-security-policy"), SANDBOX);
+
+  // past the in-memory size it streams to the archive (hashed as it goes): the same bytes come back, by range too
+  const big = Buffer.alloc(65 * 1024 * 1024 + 17);
+  for (let i = 0; i < big.length; i += 4096) big[i] = i % 251;
+  big.write("the end", big.length - 7);
+  const up = await upload("long take.mov", "video/quicktime", big);
+  assert.equal(up.status, 200, up.text);
+  assert.equal(up.json.file.size, big.length);
+  const tail = await call("GET", `/files/${up.json.file.id}`, { cookie: ada, headers: { range: "bytes=-7" } });
+  assert.equal(tail.status, 206);
+  assert.equal(tail.text, "the end");
+  const again = await upload("long take again.mov", "video/quicktime", big);
+  assert.equal(again.json.file.id, up.json.file.id, "the same bytes on the same board are one file");
+});
+
 test("a PNG stays a picture shown in place (with nosniff and the sandbox), and ranges still work", async () => {
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 7)]);
   const up = await upload("pic.png", "image/png", png);

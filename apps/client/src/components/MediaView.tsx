@@ -11,6 +11,7 @@ import {
 } from "../state/store";
 import { ObjectFrame } from "./ObjectFrame";
 import { useFileSrc } from "../lib/fileSrc";
+import { useCardUpload, type CardUpload } from "../lib/uploads";
 import { fetchFile } from "../lib/api";
 import { camera, FAR_ZOOM, onCamera } from "../state/camera";
 import { useCalmAdmit } from "../lib/calm";
@@ -70,6 +71,8 @@ const PictureView = memo(function PictureView({ item, pos, isActive, getScale }:
   // a video only while it's near the screen: off screen it gives back its decoder and its frames
   // a video mounts once the camera is calm near it (lib/calm.ts), and lets go 5 s after it leaves
   const nearVideo = useCalmAdmit(useNear(hostRef, !image, 0, 5000));
+  // still going up to the server from this screen (lib/ingest.ts): the card says so
+  const uploading = useCardUpload(item.id);
   // shared media lives on the server (/files/…): fallback for ?nolod / SVG / GIF / external non-CORS / videos
   const original = useFileSrc(item.src, image ? prog.fallbackOriginal : nearVideo);
   const desiredUrl = image ? (prog.fallbackOriginal ? original : prog.url) : nearVideo ? original : undefined;
@@ -227,10 +230,24 @@ const PictureView = memo(function PictureView({ item, pos, isActive, getScale }:
             playsInline
           />
         ) : null}
+        {uploading && <UploadBadge up={uploading} />}
       </div>
     </ObjectFrame>
   );
 });
+
+/** a card's file on its way up: a bar along its foot and how far it's got (or that it stopped, and Retry is in the tray) */
+function UploadBadge({ up }: { up: CardUpload }) {
+  const pct = Math.floor(up.fraction * 100);
+  return (
+    <div className={"media-upload" + (up.error ? " is-bad" : "")} role="progressbar" aria-label="Uploading" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+      <span className="media-upload-label">{up.error ? "Upload stopped · Retry in the tray" : pct >= 100 ? "Saving…" : `Uploading ${pct}%`}</span>
+      <span className="media-upload-bar" aria-hidden>
+        <i style={{ transform: `scaleX(${up.error ? 1 : up.fraction})` }} />
+      </span>
+    </div>
+  );
+}
 
 /**
  * Within a screen of the viewport (images start their levels, videos mount).

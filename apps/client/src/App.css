@@ -2577,6 +2577,43 @@ body.is-viewer .chrome-icons .frame-card {
   position: relative;
   display: block;
 }
+/* a picture or video still going up from this screen (lib/ingest.ts): a bar along its foot, and how far */
+.media-upload {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  pointer-events: none;
+}
+.media-upload-label {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+  color: var(--color-frost);
+  font: 600 var(--text-12) / 1.3 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.media-upload-bar {
+  align-self: stretch;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-line);
+  overflow: hidden;
+}
+.media-upload-bar i {
+  display: block;
+  height: 100%;
+  background: var(--color-pulse);
+  transform-origin: left center;
+  transition: transform var(--dur-quick) var(--ease-out-soft);
+}
+.media-upload.is-bad .media-upload-bar i {
+  background: var(--color-bad);
+}
+
 /* the well, until a picture's first level lands (or a video comes near the screen) */
 .media-host:empty {
   background: var(--color-panel);
