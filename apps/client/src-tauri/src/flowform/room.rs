@@ -327,7 +327,15 @@ impl Session {
         for (name, value) in lease.headers() {
             headers.insert(name, HeaderValue::from_str(&value).expect("ascii header"));
         }
-        match tokio_tungstenite::connect_async(request).await {
+        let connector = tls_connector().map_err(Stop::Retry)?;
+        match tokio_tungstenite::connect_async_tls_with_config(
+            request,
+            None,
+            false,
+            Some(connector),
+        )
+        .await
+        {
             Ok((socket, _response)) => Ok((socket, lease)),
             Err(tungstenite::Error::Http(response)) => {
                 let status = response.status().as_u16();
@@ -449,6 +457,17 @@ impl Session {
     }
 }
 
+/// `wss://` through rustls (ring, installed once like reqwest's) with the OS's certificate
+/// verifier, the same trust as the app's HTTP requests. `ws://` (a local dev server) is plain.
+fn tls_connector() -> Result<tokio_tungstenite::Connector, String> {
+    use rustls_platform_verifier::ConfigVerifierExt;
+    super::http::install_crypto_provider();
+    let config = rustls::ClientConfig::with_platform_verifier().map_err(|e| e.to_string())?;
+    Ok(tokio_tungstenite::Connector::Rustls(std::sync::Arc::new(
+        config,
+    )))
+}
+
 fn closed(close: Option<tungstenite::protocol::CloseFrame>) -> Stop {
     let Some(frame) = close else {
         return Stop::Retry("closed".into());
@@ -533,6 +552,14 @@ mod tests {
         apply_v2(&b, &update).unwrap();
         assert_eq!(b.transact().state_vector(), a.transact().state_vector());
         assert!(apply_v2(&b, &[0xff, 0x00, 0x13]).is_err());
+    }
+
+    #[test]
+    fn wss_has_a_tls_connector() {
+        assert!(matches!(
+            tls_connector(),
+            Ok(tokio_tungstenite::Connector::Rustls(_))
+        ));
     }
 
     /// The client id width the server relies on (`small-client`).

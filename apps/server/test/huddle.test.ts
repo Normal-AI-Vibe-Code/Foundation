@@ -294,7 +294,8 @@ test("schema 6: an older board's huddle state moves off its card into `huddles`,
   assert.equal(migrateBoard(id), true);
   const doc = getBoard(id).doc;
   const m = boardMaps(doc);
-  assert.equal(BOARD_SCHEMA, 6);
+  // schema 7 (protocol schema7.ts) stamps on top of 6 and rewrites nothing
+  assert.ok(BOARD_SCHEMA >= 6);
   assert.equal(m.meta.get("schema"), BOARD_SCHEMA);
   assert.deepEqual(huddleStateOf(doc, "pnl_live"), { people: ["Noa", "Kai"], liveSince: 5, recording: { by: "Noa", since: 6 } });
   assert.deepEqual(huddleStateOf(doc, "pnl_both"), { people: [], lastEndedAt: 9 });

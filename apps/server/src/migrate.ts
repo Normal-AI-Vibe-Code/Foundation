@@ -11,10 +11,12 @@
  *  3 → 5  Each table's cells become a Y.Map in `cells`, made with the table.
  *  5 → 6  A huddle's live state moves off its card into `huddles`, which
  *         only the server writes, so moving the card can't overwrite it.
+ *  6 → 7  Stamps only (protocol schema7.ts): schema 7 adds optional fields
+ *         and the `arrows` and `legacy` roots, so no data is rewritten.
  */
 
 import * as Y from "yjs";
-import { BOARD_SCHEMA, boardMaps, isHostable, readTracks, setHuddleState, setNoteText, tableCellMap, uid, type GridTracks, type ObjectDoc, type PanelDoc, type SectionDoc } from "@foundation/protocol";
+import { BOARD_SCHEMA, boardMaps, isHostable, migrate6to7, readTracks, setHuddleState, setNoteText, tableCellMap, uid, type GridTracks, type ObjectDoc, type PanelDoc, type SectionDoc } from "@foundation/protocol";
 import { editBoard, getBoard, listBoards } from "./boards.ts";
 import { nameOldSeats } from "./posted.ts";
 import { roster, setAvatar } from "./characters.ts";
@@ -42,6 +44,7 @@ export function migrateBoard(id: string) {
     if (schema < 3) noteTextToYText(doc);
     if (schema < 5) cellsToYMaps(doc); // 4: maps for tables with cells; 5: every table, cells or not
     if (schema < 6) huddleStateToMap(doc);
+    if (schema < 7) migrate6to7(doc);
     boardMaps(doc).meta.set("schema", BOARD_SCHEMA);
   });
   return true;

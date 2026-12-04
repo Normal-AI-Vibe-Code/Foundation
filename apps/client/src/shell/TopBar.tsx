@@ -17,6 +17,7 @@
  * (shell/WindowControls.tsx), all on the one line.
  */
 
+import { CREATE_LIVE, tbiAction } from "../backend/surfaces";
 import { SunGlyph, TimeGlyph } from "./glyphs";
 import { GRID, toggleGridTimeline, useTimeline } from "../timeline/model";
 import { ToolButtons } from "./Tools";
@@ -330,18 +331,18 @@ export function TopBar({ boards, current, place, onSwitch, onNew, onClose, onRen
       )}
       {!viewer && (
         <div className="tab-new-wrap" ref={menuRef}>
-          <button type="button" className="top-btn tab-new" onClick={() => onNew("grid")} aria-label="Create new grid" data-tip="New grid">
+          <button type="button" className="top-btn tab-new" onClick={CREATE_LIVE ? () => onNew("grid") : undefined} aria-label="Create new grid" {...tbiAction(CREATE_LIVE, "New grid")}>
             ＋
           </button>
           <button
             ref={menuTriggerRef}
             type="button"
             className={`top-btn tab-new-more${menu ? " is-on" : ""}`}
-            onClick={() => setMenu((m) => !m)}
+            onClick={CREATE_LIVE ? () => setMenu((m) => !m) : undefined}
             aria-label="Choose new grid type"
             aria-expanded={menu}
             aria-haspopup="menu"
-            data-tip="A presentation or a web page"
+            {...tbiAction(CREATE_LIVE, "A presentation or a web page")}
           >
             <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
               <path d="M1 2.5l3 3 3-3" />

@@ -32,6 +32,7 @@ apps/server/.env
 
 # Playwright run output (traces, failure contexts); the evidence folders keep the curated shots
 docs/evidence/e2e-results/
+docs/evidence/e2e-results-flowform/
 
 # Rust / Tauri build output (anywhere, including a stray src-tauri/ from building at the root)
 target/

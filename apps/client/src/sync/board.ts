@@ -35,9 +35,11 @@ import * as awarenessProtocol from "y-protocols/awareness";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import { IndexeddbPersistence } from "y-indexeddb";
-import { BOARD_SCHEMA, LOCAL_GRID_ID, boardMaps, workersOf, huddleStateOf, noteTextOf, setNoteText, setTableCells, tableCellMap, tableCellsOf, type HuddleState, type ObjectDoc, type SectionDoc, type UserInfo } from "@foundation/protocol";
+import { BOARD_SCHEMA, LOCAL_GRID_ID, boardMaps, workersOf, huddleStateOf, noteTextOf, setNoteText, setTableCells, tableCellMap, tableCellsOf, type HuddleState, type ObjectDoc, type UserInfo } from "@foundation/protocol";
 import { ROOT, applyRemote, getState, setSyncHook, type AnyObject, type AppState, type GridTracks, type PanelMeta, type Section } from "../state/store";
 import { workbook } from "../engine/workbook";
+// schema 7: a section's fields this client doesn't draw (legacy, frame, …) survive its rewrites
+import { toSectionDoc } from "./records";
 import { api, openSocket } from "../lib/api";
 import { toast } from "../state/ui";
 
@@ -824,14 +826,6 @@ function sameRecord(a: Record<string, string>, b: Record<string, string>) {
   if (ka.length !== Object.keys(b).length) return false;
   for (const k of ka) if (a[k] !== b[k]) return false;
   return true;
-}
-
-function toSectionDoc(s: Section, grid?: GridTracks): SectionDoc {
-  const doc: SectionDoc = { id: s.id, name: s.name, c0: s.c0, r0: s.r0, c1: s.c1, r1: s.r1 };
-  if (s.host) doc.host = s.host;
-  if (s.parent) doc.parent = s.parent;
-  if (grid) doc.grid = grid;
-  return doc;
 }
 
 /** a note's card, ignoring its text (which lives in its Y.Text) */

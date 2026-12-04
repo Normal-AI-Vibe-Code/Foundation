@@ -9,7 +9,9 @@ import { DesignPage } from "./design/DesignPage";
 import { Privacy } from "./privacy/Privacy";
 import { Tip } from "./shell/Tip";
 import { WindowControls } from "./shell/WindowControls";
-import { ServerSwitch } from "./server/ServerSwitch";
+import { ServerSwitch } from "./backend/ServerSwitch";
+import { GateScreen } from "./backend/GateScreen";
+import { SIGNED_OUT_EVENT } from "./backend/gates";
 import { rememberMe, whoAmI } from "./lib/api";
 import { UpdateShelf } from "./update/UpdateCard";
 import { startUpdates } from "./update/updater";
@@ -60,6 +62,15 @@ function App() {
     void whoAmI().then((r) => setUser(r.user));
     if (arrive) window.history.replaceState(null, "", window.location.pathname + window.location.hash);
   }, [arrive]);
+  // flowform-server no longer knows the session (it expired, or was signed out elsewhere): the sign-in page
+  useEffect(() => {
+    const out = () => {
+      rememberMe(null);
+      setUser(null);
+    };
+    window.addEventListener(SIGNED_OUT_EVENT, out);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, out);
+  }, []);
 
   const preview = route.startsWith("#/design/sign-in");
   const isDesign = route.startsWith("#/design") && !preview;
@@ -119,7 +130,13 @@ function App() {
     </>
   );
 
-  return <MotionConfig reducedMotion="user">{content}</MotionConfig>;
+  return (
+    <MotionConfig reducedMotion="user">
+      {content}
+      {/* update required (426) and maintenance (503) stop everything (backend/GateScreen.tsx) */}
+      {!isDesign && !isPrivacy && <GateScreen />}
+    </MotionConfig>
+  );
 }
 
 export default App;
