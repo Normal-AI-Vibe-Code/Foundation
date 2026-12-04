@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-flowform-asset-url"
+description = "Enables the flowform_asset_url command without any pre-configured scope."
+commands.allow = ["flowform_asset_url"]
+
+[[permission]]
+identifier = "deny-flowform-asset-url"
+description = "Denies the flowform_asset_url command without any pre-configured scope."
+commands.deny = ["flowform_asset_url"]

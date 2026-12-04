@@ -9,20 +9,40 @@ pub const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(1);
 pub const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
 pub const STABLE_WINDOW: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone)]
 pub struct ReconnectBackoff {
     next_delay: Duration,
     connected_at: Option<Instant>,
+    initial: Duration,
+    max: Duration,
+    stable: Duration,
+}
+
+impl Default for ReconnectBackoff {
+    fn default() -> Self {
+        Self::scaled(INITIAL_RETRY_DELAY, MAX_RETRY_DELAY, STABLE_WINDOW)
+    }
 }
 
 impl ReconnectBackoff {
+    /// The same pacing on another scale (tests use milliseconds).
+    pub fn scaled(initial: Duration, max: Duration, stable: Duration) -> Self {
+        Self {
+            next_delay: Duration::ZERO,
+            connected_at: None,
+            initial,
+            max,
+            stable,
+        }
+    }
+
     /// The delay before this attempt (consumed).
     pub fn next_attempt(&mut self) -> Duration {
         let delay = self.next_delay;
         self.next_delay = if delay.is_zero() {
-            INITIAL_RETRY_DELAY
+            self.initial
         } else {
-            (delay * 2).min(MAX_RETRY_DELAY)
+            (delay * 2).min(self.max)
         };
         delay
     }
@@ -35,7 +55,7 @@ impl ReconnectBackoff {
     pub fn connection_lost(&mut self, now: Instant) {
         if self
             .connected_at
-            .is_some_and(|at| now.duration_since(at) >= STABLE_WINDOW)
+            .is_some_and(|at| now.duration_since(at) >= self.stable)
         {
             self.next_delay = Duration::ZERO;
         }
@@ -43,7 +63,8 @@ impl ReconnectBackoff {
     }
 
     pub fn reset(&mut self) {
-        *self = Self::default();
+        self.next_delay = Duration::ZERO;
+        self.connected_at = None;
     }
 }
 

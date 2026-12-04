@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-flowform-media-url"
+description = "Enables the flowform_media_url command without any pre-configured scope."
+commands.allow = ["flowform_media_url"]
+
+[[permission]]
+identifier = "deny-flowform-media-url"
+description = "Denies the flowform_media_url command without any pre-configured scope."
+commands.deny = ["flowform_media_url"]

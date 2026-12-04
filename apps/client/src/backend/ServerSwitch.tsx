@@ -6,12 +6,13 @@
  * server. Same places and classes as Josh's switch (server.css): the corner before sign-in, the
  * side menu's foot after. `FlowformSwitchView` is presentational, for #/design.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { springs } from "@foundation/ui";
 import { useUi } from "../state/ui";
 import { logout } from "../lib/api";
+import { watchReachability } from ".";
 import { useShellState, type Gate } from "./gates";
 import type { Profile } from "./mapping";
 import { chooseServer, currentServer, originOf, targetOf, targets } from "./targets";
@@ -27,9 +28,11 @@ const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
 
-export function pillWord(profile: Profile | null, gate: Gate | null): { tone: "ok" | "warn" | "bad"; word: string } {
+export function pillWord(profile: Profile | null, gate: Gate | null, reachable: boolean | null = null): { tone: "ok" | "warn" | "bad"; word: string } {
   if (gate?.kind === "updateRequired") return { tone: "bad", word: "Update required" };
   if (gate?.kind === "maintenance") return { tone: "warn", word: "Maintenance" };
+  // signed in is the session; whether the server is up is the last ping
+  if (reachable === false) return { tone: "bad", word: profile ? "Signed in · can't reach the server" : "Can't reach the server" };
   return profile ? { tone: "ok", word: "Signed in" } : { tone: "warn", word: "Signed out" };
 }
 
@@ -38,6 +41,8 @@ export interface FlowformSwitchViewProps {
   current: string;
   profile: Profile | null;
   gate: Gate | null;
+  /** the server answered its last ping (false: down or unreachable) */
+  reachable?: boolean | null;
   /** drawn into the side menu (inline) instead of rising from the corner */
   host?: HTMLElement | null;
   still?: boolean;
@@ -51,7 +56,7 @@ export interface FlowformSwitchViewProps {
 }
 
 export function FlowformSwitchView(p: FlowformSwitchViewProps) {
-  const pill = pillWord(p.profile, p.gate);
+  const pill = pillWord(p.profile, p.gate, p.reachable ?? null);
   const now = targetOf(p.current);
   const list = targets();
   const inline = p.host !== undefined;
@@ -62,9 +67,14 @@ export function FlowformSwitchView(p: FlowformSwitchViewProps) {
         <span className="server-switch-now">
           <i className="server-switch-dot" data-tone={pill.tone} />
           <code>{short(p.current)}</code>
-          <span>{pill.word}</span>
+          <span data-ff-state>{pill.word}</span>
         </span>
       </header>
+      {p.reachable === false && (
+        <p className="server-switch-lede" role="alert" data-ff-unreachable>
+          {short(p.current)} isn't answering. Boards stay as they were and reconnect when it's back.
+        </p>
+      )}
 
       {p.profile && (
         <div className="ff-switch-profile" data-ff-profile>
@@ -155,7 +165,8 @@ export function FlowformSwitchView(p: FlowformSwitchViewProps) {
 /** the switch itself: same props as Josh's ServerSwitch, so its call sites only change their import */
 export function ServerSwitch({ day = false, where = "corner", host }: { day?: boolean; where?: "corner" | "bar" | "pane"; host?: HTMLElement | null }) {
   const ui = useUi();
-  const { profile, gate } = useShellState();
+  const { profile, gate, reachable } = useShellState();
+  useEffect(() => watchReachability(), []);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -168,6 +179,7 @@ export function ServerSwitch({ day = false, where = "corner", host }: { day?: bo
         current={current}
         profile={profile}
         gate={gate}
+        reachable={reachable}
         host={host}
         draft={draft}
         error={error}

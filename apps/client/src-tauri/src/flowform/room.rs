@@ -1,26 +1,43 @@
-//! One room socket on flowform-server, ported from flowform-desktop
-//! `src/main/room/{room-session,socket,lease}.ts`.
+//! One room on flowform-server, read as a **Foundation board** (schema 7, "v6"): the M2
+//! read-only bridge (monorepo #473; the server side is flowform-server `room::board_v6`).
 //!
-//! Per connection: fetch the layout epoch → declare a lease in the upgrade
-//! headers → `GET /ws/:room` with the bearer and client version → send
-//! `Hello` (the server wants a first frame within 10 s) and
-//! `DocSyncRequest{state_vector}` → `Welcome` → `DocSyncResponse` (applied to
-//! the local [`Doc`]) → live `DocUpdate`s and peer events.
+//! Per connection:
 //!
-//! Liveness: a WebSocket ping every 20 s; no inbound traffic for 60 s drops
-//! the connection. A lost connection reconnects with [`ReconnectBackoff`];
-//! the local document is never discarded, the reconnect's state-vector sync
-//! fetches exactly what is missing, and a writer replays its whole state so
-//! offline edits reach the server. Maintenance (503 or close 4503) parks and
-//! polls `GET /maintenance`; 426 / close 1008, 401 and 403/404 end the session.
+//! 1. `GET /ws/:room` with the bearer, `x-flowform-client-version` and
+//!    `x-flowform-board-capability: foundation-v6`. Nothing else: no `plane-v1`, no room epoch
+//!    (those are a Flowform writer's layout lease, and this client never writes).
+//! 2. The `101` must echo `x-flowform-board-capability: foundation-v6`. Without the echo the
+//!    server would be serving the Flowform document, which is not a board: the session ends
+//!    ([`EndReason::NotABoard`]) instead of drawing it.
+//! 3. `Hello { display_name: None }` at once (the server wants a first frame within 10 s) →
+//!    `Welcome` → `DocSyncRequest` with the state vector of a **new, empty** doc →
+//!    `DocSyncResponse` → live `DocUpdate`s and peer events.
 //!
+//! **Every connection starts from an empty doc.** A board migrated again has a different Yjs
+//! history, so the replica of an earlier connection is thrown away, never merged: each
+//! [`RoomEvent::Synced`] is a whole board, and the webview replaces its doc with it.
+//!
+//! **No write path.** There is no command that sends a `DocUpdate`; the server drops one from a
+//! v6 socket anyway. Presence (`PresenceUpdate`) is the only thing this client sends after the
+//! sync request, and it says who is here, never what the board holds.
+//!
+//! Refusals at upgrade: `409` the room has no board yet ([`EndReason::NotMigrated`]), `403` not
+//! a member, `404` no such room, `401` the session is over, `426` this client is too old, `503`
+//! with `x-flowform-maintenance: 1` maintenance (parks and polls `GET /maintenance`). Anything
+//! else, and a dropped connection, reconnects with [`ReconnectBackoff`].
+//!
+//! Liveness: a WebSocket ping every 20 s; no inbound traffic for 60 s drops the connection.
 //! Every Yjs payload on this wire is update encoding **v2**.
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use flowform_protocol::maintenance::MAINTENANCE_CLOSE_CODE;
-use flowform_protocol::{decode, encode, ClientId, ClientMsg, ServerMsg, CLIENT_VERSION_HEADER};
+use flowform_protocol::{
+    decode, encode, ClientId, ClientMsg, Presence, ServerMsg, CLIENT_VERSION_HEADER,
+};
 use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -30,58 +47,30 @@ use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
-use yrs::{Doc, ReadTxn, StateVector, Transact, TransactionMut, Update};
+use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
 
 use super::backoff::ReconnectBackoff;
-use super::http::{classify, http_headers, FlowformHttp, Gate, HttpError};
+use super::http::{http_headers, FlowformHttp, Gate};
 use super::{SessionToken, CLIENT_VERSION};
 
 pub const PING_INTERVAL: Duration = Duration::from_secs(20);
 pub const ACTIVITY_TIMEOUT: Duration = Duration::from_secs(60);
 const MAINTENANCE_POLL: Duration = Duration::from_secs(30);
 
+/// The upgrade header naming the board format a socket reads (echoed on the `101`).
 pub const BOARD_CAPABILITY_HEADER: &str = "x-flowform-board-capability";
-pub const ROOM_EPOCH_HEADER: &str = "x-flowform-room-epoch";
-pub const PLANE_CAPABILITY: &str = "plane-v1";
-pub const FRAME_CAPABILITY_HEADER: &str = "x-flowform-frame-capability";
-pub const FRAME_LATTICE_CAPABILITY: &str = "frame-lattice-v1";
+/// The Foundation board format, schema 7.
+pub const FOUNDATION_V6: &str = "foundation-v6";
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Access {
-    ReadOnly,
-    ReadWrite,
-}
 
 #[derive(Clone)]
 pub struct RoomConfig {
     pub http: FlowformHttp,
     pub room: String,
     pub token: SessionToken,
-    pub access: Access,
-}
-
-/// The layout lease one connection declares (`room/epoch.rs` on the server).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lease {
-    /// Epoch 0: an unmigrated room; no capability headers.
-    Legacy,
-    /// The socket declares `plane-v1`, the epoch and `frame-lattice-v1`.
-    Plane { epoch: i64, read_only: bool },
-}
-
-impl Lease {
-    pub fn headers(self) -> Vec<(&'static str, String)> {
-        match self {
-            Lease::Legacy => vec![],
-            Lease::Plane { epoch, .. } => vec![
-                (BOARD_CAPABILITY_HEADER, PLANE_CAPABILITY.into()),
-                (ROOM_EPOCH_HEADER, epoch.to_string()),
-                (FRAME_CAPABILITY_HEADER, FRAME_LATTICE_CAPABILITY.into()),
-            ],
-        }
-    }
+    /// The name peers see (sent in `PresenceUpdate`); the server stamps the user id.
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,10 +83,49 @@ pub enum RoomStatus {
     Ended(EndReason),
 }
 
+/// Why a room session ended for good (reconnecting would get the same answer).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EndReason {
+    /// 401 (session over), 426 (client too old) or close 1008.
     Gate(Gate),
+    /// 409: the room has no Foundation board yet (not migrated on this server).
+    NotMigrated,
+    /// 403: this account is not a member of the room.
+    NotMember,
+    /// 404: no such room.
+    UnknownRoom,
+    /// The `101` did not echo `foundation-v6`: the server would serve a Flowform document.
+    NotABoard,
+    /// The app closed the room.
     Closed,
+}
+
+/// Someone else in the room, as their presence says. Never board content.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Peer {
+    pub client_id: String,
+    pub display_name: Option<String>,
+    /// Stamped by the server from the peer's session.
+    pub user_id: Option<String>,
+    /// The Flowform board the peer is looking at (Electron peers).
+    pub viewed_board_id: Option<String>,
+    /// In the peer's own coordinates (a Flowform canvas for Electron peers).
+    pub cursor: Option<[f64; 2]>,
+    pub selected: usize,
+}
+
+impl Peer {
+    fn new(client_id: ClientId, p: &Presence) -> Self {
+        Self {
+            client_id: client_id.to_string(),
+            display_name: p.display_name.clone(),
+            user_id: p.user_id.clone(),
+            viewed_board_id: p.viewed_board_id.clone(),
+            cursor: p.cursor.map(|c| [c.x, c.y]),
+            selected: p.selection.len(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -105,63 +133,43 @@ pub enum RoomEvent {
     Status(RoomStatus),
     Welcome {
         client_id: ClientId,
-        peers: usize,
-        lease: Lease,
+        peers: Vec<Peer>,
     },
-    /// The `DocSyncResponse` payload (v2), already applied to the local doc.
+    /// A whole board (v2) from a **new** doc: the replica of any earlier connection is gone.
     Synced {
         update: Vec<u8>,
     },
-    /// A live `DocUpdate` payload (v2), already applied to the local doc.
+    /// A live `DocUpdate` payload (v2), already applied to the replica.
     Update {
         update: Vec<u8>,
     },
-    PeerJoined {
-        client_id: ClientId,
-    },
-    PeerPresence {
-        client_id: ClientId,
-    },
+    PeerJoined(Peer),
+    PeerPresence(Peer),
     PeerLeft {
         client_id: ClientId,
     },
 }
 
 enum Command {
-    /// A local edit (v2), sent when the connection is a synced writer.
-    Local(Vec<u8>),
-    /// Sends a `DocUpdate` as-is, whatever the access (for checks only).
-    Raw(Vec<u8>),
+    Presence(Presence),
     Close,
 }
 
 /// The app's side of a running room session.
 pub struct RoomHandle {
-    doc: Doc,
+    doc: Arc<Mutex<Doc>>,
     cmd: mpsc::UnboundedSender<Command>,
 }
 
 impl RoomHandle {
-    /// The replica. Remote updates are applied to it before their event is sent.
-    pub fn doc(&self) -> &Doc {
-        &self.doc
+    /// The replica of the current connection (a new doc after every reconnect).
+    pub fn doc(&self) -> Doc {
+        self.doc.lock().unwrap().clone()
     }
 
-    /// Edits the replica and sends the edit to the server (when writable).
-    pub fn edit<R>(&self, f: impl FnOnce(&mut TransactionMut) -> R) -> R {
-        let (out, update) = {
-            let mut txn = self.doc.transact_mut();
-            let out = f(&mut txn);
-            (out, txn.encode_update_v2())
-        };
-        let _ = self.cmd.send(Command::Local(update));
-        out
-    }
-
-    /// Sends a `DocUpdate` without applying it or checking access. Used to
-    /// confirm the server drops a viewer's writes.
-    pub fn send_raw_update(&self, update_v2: Vec<u8>) {
-        let _ = self.cmd.send(Command::Raw(update_v2));
+    /// What peers see of this client. Kept, and sent again after a reconnect.
+    pub fn set_presence(&self, presence: Presence) {
+        let _ = self.cmd.send(Command::Presence(presence));
     }
 
     /// Sends `Bye`, closes the socket and ends the session.
@@ -172,16 +180,31 @@ impl RoomHandle {
 
 /// Starts a session on the current tokio runtime.
 pub fn spawn(cfg: RoomConfig) -> (RoomHandle, mpsc::UnboundedReceiver<RoomEvent>) {
-    let doc = Doc::new();
+    spawn_with(cfg, ReconnectBackoff::default())
+}
+
+/// [`spawn`] with its own reconnect pacing (tests use a fast one).
+pub fn spawn_with(
+    cfg: RoomConfig,
+    backoff: ReconnectBackoff,
+) -> (RoomHandle, mpsc::UnboundedReceiver<RoomEvent>) {
+    let doc = Arc::new(Mutex::new(Doc::new()));
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let (ev_tx, ev_rx) = mpsc::unbounded_channel();
+    let presence = Presence {
+        cursor: None,
+        selection: Vec::new(),
+        display_name: cfg.display_name.clone(),
+        viewed_board_id: None,
+        user_id: None,
+    };
     let session = Session {
         cfg,
         doc: doc.clone(),
         cmd: cmd_rx,
         events: ev_tx,
-        backoff: ReconnectBackoff::default(),
-        dirty: false,
+        backoff,
+        presence,
     };
     tokio::spawn(session.run());
     (RoomHandle { doc, cmd: cmd_tx }, ev_rx)
@@ -189,31 +212,19 @@ pub fn spawn(cfg: RoomConfig) -> (RoomHandle, mpsc::UnboundedReceiver<RoomEvent>
 
 struct Session {
     cfg: RoomConfig,
-    doc: Doc,
+    doc: Arc<Mutex<Doc>>,
     cmd: mpsc::UnboundedReceiver<Command>,
     events: mpsc::UnboundedSender<RoomEvent>,
     backoff: ReconnectBackoff,
-    /// Local edits made while no writer connection was synced.
-    dirty: bool,
+    presence: Presence,
 }
 
 /// Why a connect attempt or a connection ended.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 enum Stop {
     Retry(String),
     Maintenance,
-    Gate(Gate),
-    Closed,
-}
-
-impl From<HttpError> for Stop {
-    fn from(e: HttpError) -> Self {
-        match e {
-            HttpError::Gate(Gate::Maintenance) => Stop::Maintenance,
-            HttpError::Gate(g) => Stop::Gate(g),
-            other => Stop::Retry(other.to_string()),
-        }
-    }
+    End(EndReason),
 }
 
 impl Session {
@@ -241,9 +252,9 @@ impl Session {
             }
             self.status(RoomStatus::Connecting);
             let stop = match self.connect().await {
-                Ok((socket, lease)) => {
+                Ok(socket) => {
                     self.backoff.connection_installed(Instant::now());
-                    let stop = self.drive(socket, lease, reconnect).await;
+                    let stop = self.drive(socket).await;
                     self.backoff.connection_lost(Instant::now());
                     stop
                 }
@@ -262,8 +273,7 @@ impl Session {
                     self.backoff.reset();
                     reconnect = true;
                 }
-                Stop::Gate(g) => return self.status(RoomStatus::Ended(EndReason::Gate(g))),
-                Stop::Closed => return self.status(RoomStatus::Ended(EndReason::Closed)),
+                Stop::End(reason) => return self.status(RoomStatus::Ended(reason)),
             }
         }
     }
@@ -276,8 +286,7 @@ impl Session {
             tokio::select! {
                 () = &mut sleep => return Ok(()),
                 cmd = self.cmd.recv() => match cmd {
-                    Some(Command::Local(_)) => self.dirty = true,
-                    Some(Command::Raw(_)) => {}
+                    Some(Command::Presence(p)) => self.presence = p,
                     Some(Command::Close) | None => return Err(()),
                 },
             }
@@ -295,37 +304,17 @@ impl Session {
         }
     }
 
-    async fn connect(&self) -> Result<(Socket, Lease), Stop> {
+    async fn connect(&self) -> Result<Socket, Stop> {
         let cfg = &self.cfg;
-        let lease = match cfg.http.layout_epoch(&cfg.room, &cfg.token).await {
-            Ok(e) if e.epoch == 0 && e.writes_held => {
-                return Err(Stop::Retry("the room layout migration holds writes".into()))
-            }
-            Ok(e) if e.epoch == 0 => Lease::Legacy,
-            Ok(e) => Lease::Plane {
-                epoch: e.epoch,
-                read_only: cfg.access == Access::ReadOnly || e.writes_held,
-            },
-            // Like the desktop: a failed epoch fetch connects legacy (a plane
-            // room then refuses our writes), unless it is a gate.
-            Err(HttpError::Gate(g)) => return Err(HttpError::Gate(g).into()),
-            Err(_) => Lease::Legacy,
-        };
-
         let url = cfg.http.room_socket_url(&cfg.room);
         let mut request = url
             .as_str()
             .into_client_request()
             .map_err(|e| Stop::Retry(e.to_string()))?;
-        let headers = request.headers_mut();
-        let bearer = HeaderValue::from_str(&cfg.token.bearer()).expect("ascii bearer");
-        headers.insert("authorization", bearer);
-        headers.insert(
-            CLIENT_VERSION_HEADER,
-            HeaderValue::from_static(CLIENT_VERSION),
-        );
-        for (name, value) in lease.headers() {
-            headers.insert(name, HeaderValue::from_str(&value).expect("ascii header"));
+        for (name, value) in upgrade_headers(&cfg.token) {
+            request
+                .headers_mut()
+                .insert(name, HeaderValue::from_str(&value).expect("ascii header"));
         }
         let connector = tls_connector().map_err(Stop::Retry)?;
         match tokio_tungstenite::connect_async_tls_with_config(
@@ -336,43 +325,41 @@ impl Session {
         )
         .await
         {
-            Ok((socket, _response)) => Ok((socket, lease)),
+            Ok((socket, response)) => {
+                let echoed = response
+                    .headers()
+                    .get_all(BOARD_CAPABILITY_HEADER)
+                    .iter()
+                    .filter_map(|v| v.to_str().ok())
+                    .any(declares_v6);
+                if echoed {
+                    Ok(socket)
+                } else {
+                    let mut socket = socket;
+                    let _ = socket.close(None).await;
+                    Err(Stop::End(EndReason::NotABoard))
+                }
+            }
             Err(tungstenite::Error::Http(response)) => {
-                let status = response.status().as_u16();
                 let headers =
                     http_headers::Map::new(response.headers().iter().map(|(k, v)| {
                         (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned())
                     }));
-                Err(match classify(status, &headers) {
-                    Some(Gate::Maintenance) => Stop::Maintenance,
-                    Some(g) => Stop::Gate(g),
-                    None => Stop::Retry(format!("upgrade refused: HTTP {status}")),
-                })
+                Err(refused(response.status().as_u16(), &headers))
             }
             Err(e) => Err(Stop::Retry(e.to_string())),
         }
     }
 
-    async fn drive(&mut self, mut ws: Socket, lease: Lease, reconnect: bool) -> Stop {
-        let writable = self.cfg.access == Access::ReadWrite
-            && !matches!(
-                lease,
-                Lease::Plane {
-                    read_only: true,
-                    ..
-                }
-            );
-        let state_vector = self.doc.transact().state_vector().encode_v2();
-        for msg in [
-            ClientMsg::Hello { display_name: None },
-            ClientMsg::DocSyncRequest { state_vector },
-        ] {
-            if let Err(e) = send(&mut ws, &msg).await {
-                return Stop::Retry(e);
-            }
+    async fn drive(&mut self, mut ws: Socket) -> Stop {
+        // A new replica for this connection: the server's board may have a new history.
+        let doc = Doc::new();
+        if let Err(e) = send(&mut ws, &ClientMsg::Hello { display_name: None }).await {
+            return Stop::Retry(e);
         }
         self.status(RoomStatus::Syncing);
 
+        let mut welcomed = false;
         let mut synced = false;
         let mut last_inbound = Instant::now();
         let mut ping =
@@ -397,34 +384,40 @@ impl Session {
                         Err(_) => continue,
                     };
                     match msg {
-                        ServerMsg::Welcome { client_id, peers, .. } => {
-                            self.emit(RoomEvent::Welcome { client_id, peers: peers.len(), lease });
+                        ServerMsg::Welcome { client_id, peers, .. } if !welcomed => {
+                            welcomed = true;
+                            let peers = peers.iter().map(|(id, p)| Peer::new(*id, p)).collect();
+                            self.emit(RoomEvent::Welcome { client_id, peers });
+                            let state_vector = doc.transact().state_vector().encode_v2();
+                            let presence = ClientMsg::PresenceUpdate(self.presence.clone());
+                            for msg in [ClientMsg::DocSyncRequest { state_vector }, presence] {
+                                if let Err(e) = send(&mut ws, &msg).await {
+                                    return Stop::Retry(e);
+                                }
+                            }
                         }
-                        ServerMsg::DocSyncResponse { update } => {
-                            if let Err(e) = apply_v2(&self.doc, &update) {
+                        ServerMsg::DocSyncResponse { update } if !synced => {
+                            if let Err(e) = apply_v2(&doc, &update) {
                                 return Stop::Retry(format!("initial sync failed: {e}"));
                             }
                             synced = true;
+                            // the whole replica: the response plus anything that arrived before it
+                            let whole = doc.transact().encode_state_as_update_v2(&StateVector::default());
+                            *self.doc.lock().unwrap() = doc.clone();
                             self.status(RoomStatus::Live);
-                            self.emit(RoomEvent::Synced { update });
-                            // Offline edits reach the server only through this
-                            // replay: the server never asks for our diff.
-                            if writable && (reconnect || self.dirty) {
-                                let full = self.doc.transact().encode_state_as_update_v2(&StateVector::default());
-                                if let Err(e) = send(&mut ws, &ClientMsg::DocUpdate { update: full }).await {
-                                    return Stop::Retry(e);
-                                }
-                                self.dirty = false;
-                            }
+                            self.emit(RoomEvent::Synced { update: whole });
                         }
                         ServerMsg::DocUpdate { update } => {
-                            if let Err(e) = apply_v2(&self.doc, &update) {
+                            if let Err(e) = apply_v2(&doc, &update) {
                                 return Stop::Retry(format!("remote update failed: {e}"));
                             }
-                            self.emit(RoomEvent::Update { update });
+                            // before the sync, the update is part of the whole board Synced carries
+                            if synced {
+                                self.emit(RoomEvent::Update { update });
+                            }
                         }
-                        ServerMsg::PeerJoined { client_id, .. } => self.emit(RoomEvent::PeerJoined { client_id }),
-                        ServerMsg::PeerPresence { client_id, .. } => self.emit(RoomEvent::PeerPresence { client_id }),
+                        ServerMsg::PeerJoined { client_id, presence } => self.emit(RoomEvent::PeerJoined(Peer::new(client_id, &presence))),
+                        ServerMsg::PeerPresence { client_id, presence } => self.emit(RoomEvent::PeerPresence(Peer::new(client_id, &presence))),
                         ServerMsg::PeerLeft { client_id } => self.emit(RoomEvent::PeerLeft { client_id }),
                         _ => {}
                     }
@@ -437,23 +430,56 @@ impl Session {
                         return Stop::Retry(e.to_string());
                     }
                 }
-                cmd = self.cmd.recv() => {
-                    let update = match cmd {
-                        Some(Command::Local(update)) if synced && writable => update,
-                        Some(Command::Local(_)) => { self.dirty = true; continue }
-                        Some(Command::Raw(update)) => update,
-                        Some(Command::Close) | None => {
-                            let _ = send(&mut ws, &ClientMsg::Bye).await;
-                            let _ = ws.close(None).await;
-                            return Stop::Closed;
+                cmd = self.cmd.recv() => match cmd {
+                    Some(Command::Presence(p)) => {
+                        self.presence = p;
+                        if welcomed {
+                            if let Err(e) = send(&mut ws, &ClientMsg::PresenceUpdate(self.presence.clone())).await {
+                                return Stop::Retry(e);
+                            }
                         }
-                    };
-                    if let Err(e) = send(&mut ws, &ClientMsg::DocUpdate { update }).await {
-                        return Stop::Retry(e);
                     }
-                }
+                    Some(Command::Close) | None => {
+                        let _ = send(&mut ws, &ClientMsg::Bye).await;
+                        let _ = ws.close(None).await;
+                        return Stop::End(EndReason::Closed);
+                    }
+                },
             }
         }
+    }
+}
+
+/// The upgrade's headers: the bearer, the client version and the board capability. No layout
+/// lease (`plane-v1`, room epoch): those belong to a Flowform writer.
+pub fn upgrade_headers(token: &SessionToken) -> Vec<(&'static str, String)> {
+    vec![
+        ("authorization", token.bearer()),
+        (CLIENT_VERSION_HEADER, CLIENT_VERSION.to_owned()),
+        (BOARD_CAPABILITY_HEADER, FOUNDATION_V6.to_owned()),
+    ]
+}
+
+fn declares_v6(value: &str) -> bool {
+    value
+        .split(',')
+        .any(|t| t.trim().eq_ignore_ascii_case(FOUNDATION_V6))
+}
+
+/// A refused upgrade: what it means for this session.
+fn refused(status: u16, headers: &http_headers::Map) -> Stop {
+    match status {
+        409 => Stop::End(EndReason::NotMigrated),
+        403 => Stop::End(EndReason::NotMember),
+        404 => Stop::End(EndReason::UnknownRoom),
+        _ => match super::http::classify(status, headers) {
+            Some(Gate::Maintenance) => Stop::Maintenance,
+            Some(g @ (Gate::UpdateRequired { .. } | Gate::SessionRejected)) => {
+                Stop::End(EndReason::Gate(g))
+            }
+            // 503 without the maintenance header, 5xx, …: try again
+            _ => Stop::Retry(format!("upgrade refused: HTTP {status}")),
+        },
     }
 }
 
@@ -475,7 +501,7 @@ fn closed(close: Option<tungstenite::protocol::CloseFrame>) -> Stop {
     match frame.code {
         CloseCode::Library(c) if c == MAINTENANCE_CLOSE_CODE => Stop::Maintenance,
         // the server's minimum-client-version gate (`client_version::close_frame`)
-        CloseCode::Policy => Stop::Gate(Gate::UpdateRequired { min: None }),
+        CloseCode::Policy => Stop::End(EndReason::Gate(Gate::UpdateRequired { min: None })),
         other => Stop::Retry(format!("closed {other}: {}", frame.reason)),
     }
 }
@@ -498,75 +524,5 @@ pub fn apply_v2(doc: &Doc, update: &[u8]) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use yrs::{Map, WriteTxn};
-
-    #[test]
-    fn lease_headers() {
-        assert!(Lease::Legacy.headers().is_empty());
-        let h = Lease::Plane {
-            epoch: 3,
-            read_only: false,
-        }
-        .headers();
-        assert_eq!(
-            h,
-            vec![
-                (BOARD_CAPABILITY_HEADER, "plane-v1".to_string()),
-                (ROOM_EPOCH_HEADER, "3".to_string()),
-                (FRAME_CAPABILITY_HEADER, "frame-lattice-v1".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn close_codes() {
-        use tungstenite::protocol::CloseFrame;
-        let frame = |code: u16| {
-            Some(CloseFrame {
-                code: code.into(),
-                reason: "x".into(),
-            })
-        };
-        assert!(matches!(closed(frame(4503)), Stop::Maintenance));
-        assert!(matches!(
-            closed(frame(1008)),
-            Stop::Gate(Gate::UpdateRequired { .. })
-        ));
-        assert!(matches!(closed(frame(1012)), Stop::Retry(_)));
-        assert!(matches!(closed(None), Stop::Retry(_)));
-    }
-
-    #[test]
-    fn v2_round_trip_and_bad_bytes() {
-        let a = Doc::new();
-        {
-            let mut txn = a.transact_mut();
-            txn.get_or_insert_map("m").insert(&mut txn, "k", 1);
-        }
-        let update = a
-            .transact()
-            .encode_state_as_update_v2(&StateVector::default());
-        let b = Doc::new();
-        apply_v2(&b, &update).unwrap();
-        assert_eq!(b.transact().state_vector(), a.transact().state_vector());
-        assert!(apply_v2(&b, &[0xff, 0x00, 0x13]).is_err());
-    }
-
-    #[test]
-    fn wss_has_a_tls_connector() {
-        assert!(matches!(
-            tls_connector(),
-            Ok(tokio_tungstenite::Connector::Rustls(_))
-        ));
-    }
-
-    /// The client id width the server relies on (`small-client`).
-    #[test]
-    fn client_ids_are_32_bit() {
-        for _ in 0..64 {
-            assert!(Doc::new().client_id().get() <= u64::from(u32::MAX));
-        }
-    }
-}
+#[path = "room_tests.rs"]
+mod tests;

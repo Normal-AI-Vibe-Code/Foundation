@@ -8,9 +8,6 @@
   "permissions": [
     "core:default",
     "opener:default",
-    "updater:allow-check",
-    "updater:allow-download-and-install",
-    "process:allow-restart",
     "core:window:allow-set-focus",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
@@ -25,6 +22,9 @@
     "allow-flowform-list-rooms",
     "allow-flowform-sign-out",
     "allow-flowform-open-room",
-    "allow-flowform-close-room"
+    "allow-flowform-close-room",
+    "allow-flowform-media-url",
+    "allow-flowform-asset-url",
+    "allow-flowform-ping"
   ]
 }

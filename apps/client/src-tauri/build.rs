@@ -11,6 +11,9 @@ fn main() {
             "flowform_sign_out",
             "flowform_open_room",
             "flowform_close_room",
+            "flowform_media_url",
+            "flowform_asset_url",
+            "flowform_ping",
         ]),
     ))
     .expect("failed to run tauri-build");

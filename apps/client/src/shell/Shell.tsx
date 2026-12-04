@@ -62,7 +62,8 @@ import { activeBoard, joinBoard, onBoardChange } from "../sync/board";
 import { PingHost } from "../chat/PingPicker";
 // M1: surfaces with no flowform-server backend are grayed out, "To be implemented" (src/backend)
 import { ToBeImplemented, ToBeImplementedPane } from "../backend/ToBeImplemented";
-import { RoomPlaceholder } from "../backend/RoomPlaceholder";
+// M2: a room is drawn from its Foundation board (read-only); RoomState says what the grid can't
+import { RoomState } from "../backend/RoomState";
 
 /** M1: these places and panes have no flowform-server backend yet; they come back as theirs land */
 const TODAY_LIVE = false;
@@ -336,7 +337,7 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
         {onGrid && space?.kind === "note" && !ui.presenting && <NotePage space={space} onRename={(name) => void updateSpace(space.id, { name })} />}
         {onGrid && space && !isPageKind(space.kind) && ui.noteOpen?.board === space.id && !ui.presenting && <GridNoteFull board={space.id} noteId={ui.noteOpen.note} gridName={space.name} />}
         {onGrid && space?.kind === "app" && !ui.presenting && <AppCanvas space={space} />}
-        {onGrid && (!space || space.kind === "grid" || space.kind === "deck" || !space.kind) && !ui.presenting && <RoomPlaceholder space={space} rooms={boards.length} />}
+        {onGrid && (!space || space.kind === "grid" || space.kind === "deck" || !space.kind) && !ui.presenting && <RoomState space={space} rooms={boards.length} />}
         {place.kind === "today" && !ui.presenting && (TODAY_LIVE ? <Today user={user} /> : (
           <ToBeImplemented surface="today">
             <button type="button" className="f-pill" onClick={() => setUi({ pane: true, paneView: "spaces" })}>

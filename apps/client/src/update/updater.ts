@@ -73,6 +73,17 @@ export function useUpdate(): UpdateState {
   );
 }
 
+/**
+ * TODO(updates, after the flowform-server migration): updates are OFF. The feed this app used
+ * (joshleong/Foundation's `latest.json`) is the Node-sidecar line (0.3.77): "Update and restart"
+ * would have replaced this app with it. Updates come back pointed at our own repo
+ * (Normal-AI-Vibe-Code/Foundation, M10 release plumbing). Turning them on again: set this, and see
+ * the TODO in src-tauri/src/lib.rs (the updater and process plugins, tauri.conf.json's feed, the
+ * window's permissions).
+ */
+export const UPDATES_ON = false;
+const UPDATES_OFF_MESSAGE = "Updates are off while Foundation moves to flowform-server. New builds come from the team for now.";
+
 /** inside the Tauri window (dev or packaged) */
 export const inDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 /** `tauri dev`: the window shows Vite; installing from it would overwrite the installed app */
@@ -122,6 +133,14 @@ export function startUpdates() {
     setInterval(() => navigator.onLine && void learnMinimum(), RECHECK_MS);
     return;
   }
+  if (!UPDATES_ON) {
+    // no feed is asked and no card goes up; Settings says why (checkForUpdate)
+    void (async () => {
+      const { getVersion } = await import("@tauri-apps/api/app");
+      set({ current: await getVersion().catch(() => null), phase: "off", message: UPDATES_OFF_MESSAGE, shown: false });
+    })();
+    return;
+  }
   void (async () => {
     const { getVersion } = await import("@tauri-apps/api/app");
     const current = await getVersion().catch(() => null);
@@ -149,6 +168,10 @@ export function startUpdates() {
 
 /** Ask the feed. `manual` comes from Settings: it shows every outcome and ignores Later and Skip. */
 export async function checkForUpdate(manual: boolean) {
+  if (inDesktop && !UPDATES_ON) {
+    if (manual) set({ phase: "off", message: UPDATES_OFF_MESSAGE });
+    return;
+  }
   if (!inDesktop) {
     if (manual) set({ phase: "off", message: "The web app updates with its server. The desktop app checks the feed itself." });
     return;
@@ -198,6 +221,7 @@ export async function checkForUpdate(manual: boolean) {
  * another press rather than installing something unseen.
  */
 export async function installUpdate() {
+  if (!UPDATES_ON) return;
   if (!offered || state.phase === "downloading" || state.phase === "installing") return;
   const wanted = state.version;
   set({ phase: "downloading", shown: true, received: 0, total: null, message: null });

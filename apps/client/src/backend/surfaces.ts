@@ -11,7 +11,7 @@ export interface Surface {
 }
 
 export const SURFACES = {
-  room: { name: "Opening a room", detail: "The board list is flowform-server's rooms. Drawing a room and editing it together arrive with room sync.", milestone: "M2" },
+  room: { name: "Editing a room", detail: "Rooms open read-only from flowform-server (M2). Moving, writing and adding cards together arrive with the server's write path.", milestone: "M4" },
   today: { name: "Today", detail: "The Shiba, todos and the company's apps were Josh's server's." },
   chat: { name: "ChatForm", detail: "Channels, direct messages, threads and huddles were Josh's servers'." },
   search: { name: "Search", detail: "Search across grids and connectors was Josh's server's." },

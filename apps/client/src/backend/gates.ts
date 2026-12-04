@@ -14,9 +14,11 @@ export interface ShellState {
   gate: Gate | null;
   /** who's signed in on the current server (null: no one, or not known yet) */
   profile: Profile | null;
+  /** whether the server answered its last ping (null: not asked yet); "Signed in" doesn't mean it's up */
+  reachable: boolean | null;
 }
 
-let state: ShellState = { gate: null, profile: null };
+let state: ShellState = { gate: null, profile: null, reachable: null };
 const subs = new Set<() => void>();
 const set = (next: Partial<ShellState>) => {
   state = { ...state, ...next };
@@ -59,7 +61,11 @@ export function setProfile(profile: Profile | null) {
   set({ profile });
 }
 
+export function setReachable(reachable: boolean) {
+  if (state.reachable !== reachable) set({ reachable });
+}
+
 /** tests */
 export function resetShellState() {
-  state = { gate: null, profile: null };
+  state = { gate: null, profile: null, reachable: null };
 }
