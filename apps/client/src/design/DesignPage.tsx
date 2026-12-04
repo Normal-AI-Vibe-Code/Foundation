@@ -54,6 +54,7 @@ import type { HyperFormState } from "../today/hyperformLogic";
 import type { CompanyApp, CompanyGoal, FocusItem, Goal, Mood } from "../today/model";
 import { IS_NOTICE } from "../today/Today";
 import { NoticeList, todayNotices } from "../today/TodayNotices";
+import { TodayPanel, type TodayActions, type TodayPanelData } from "../today/TodayPanel";
 import { BellButton } from "../chat/Bell";
 import type { Notice, Seen } from "../chat/notifyLogic";
 
@@ -104,6 +105,42 @@ const SAMPLE_HYPERFORM_APPS: CompanyApp[] = [
 ];
 const SAMPLE_HYPERFORM: HyperFormState = { connected: true, server: "dock.apps.normallab.co", readAt: Date.now() - 3 * 60_000, projects: 9, error: null };
 
+const SAMPLE_TODOS: Goal[] = [
+  { id: "t1", title: "Send the Part 33 test plan to the DER", detail: "", status: "active", progress: 0, dueAt: NOW + 2 * 864e5, board: null, objectId: null, source: "foundation", kind: "todo", assignedBy: "Josh Leong" },
+  { id: "t2", title: "Book the wind tunnel for January", detail: "", status: "active", progress: 0, dueAt: null, board: null, objectId: null, source: "foundation", kind: "todo" },
+];
+const SAMPLE_MY_GOALS: Goal[] = [
+  { ...SAMPLE_GOALS[0], board: "rim-drive", objectId: "note_m", link: { title: "Bearing loads", boardName: "Rim drive" } },
+  SAMPLE_GOALS[1],
+];
+const SAMPLE_PANEL: TodayPanelData = {
+  today: {
+    person: { name: "Ada Lovelace", email: "ada@formindustries.com", first: "Ada" },
+    profile: { title: "Propulsion engineer", team: "Rim drive", focus: "" },
+    company: { goals: SAMPLE_COMPANY, canSet: true },
+    goals: SAMPLE_MY_GOALS,
+    todos: SAMPLE_TODOS,
+    superAdmin: true,
+    focus: SAMPLE_FOCUS,
+    apps: [...SAMPLE_APPS, ...SAMPLE_HYPERFORM_APPS],
+    sources: { dataroom: { connected: false, note: "" } },
+    at: NOW,
+  },
+  wants: SAMPLE_FOCUS.filter((f) => !IS_NOTICE(f)).slice(0, 3),
+  notices: { rows: todayNotices({ notices: SAMPLE_NOTICES, seen: SAMPLE_SEEN, focus: SAMPLE_FOCUS }), unseen: 2, now: NOW, onOpen: () => {}, onAll: () => {} },
+  appStatus: {},
+  pointed: new Set(),
+};
+const DEMO_ACTIONS: TodayActions = {
+  saveGoal: async () => {},
+  saveCompanyGoal: async () => {},
+  findNotes: async (q) => [{ board: "rim-drive", boardName: "Rim drive", objectId: "note_m", title: "Bearing loads" }, { board: "motors", boardName: "Motors", objectId: "note_t", title: "Winding thermal model" }].filter((n) => n.title.toLowerCase().includes(q.toLowerCase())),
+  loadSuperAdmins: async () => [{ email: "josh@formindustries.co", fixed: true, addedBy: null }, { email: "mei@formindustries.com", fixed: false, addedBy: "Josh Leong" }],
+  setSuperAdmin: async () => [{ email: "josh@formindustries.co", fixed: true, addedBy: null }],
+  loadAssign: async () => ({ people: [{ id: "u_ada", name: "Ada Lovelace", email: "" }, { id: "u_kai", name: "Kai Moreno", email: "" }], assigned: [{ ...SAMPLE_TODOS[0], to: "Ada Lovelace" }] }),
+  assignTodo: async () => [],
+};
+
 function TodayDemo() {
   const [mood, setMood] = useState<Mood>("idle");
   return (
@@ -126,6 +163,12 @@ function TodayDemo() {
         ))}
       </div>
       <div className="design-today-state today-state">
+        {/* the panel's tabs (2026-12-03): Overview, then Company (a super admin sets the goals and keeps the list of
+            super admins), Todos (yours, and the ones given you; a super admin assigns), My goals (each may link a note),
+            Notifications, Apps. Press a tab: the actions here change nothing */}
+        <div data-design-today-panel>
+          <TodayPanel data={SAMPLE_PANEL} actions={DEMO_ACTIONS} initialTab="today" />
+        </div>
         <section className="today-group">
           <h2 className="f-eyebrow">
             Company goals <span className="today-count">2</span>

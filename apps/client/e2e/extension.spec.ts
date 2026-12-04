@@ -36,7 +36,7 @@ test("Foundation for Chrome: a new tab is Today, and the popup reads it with the
   for (const prompt of ["Upload the latest stator STEP for the PTHP build", "Sign off the bearing loads before Friday's review"]) {
     expect((await kai.post(`${CLIENT}/api/asks`, { data: { board: "company", assignee: "ada@normal.dev", prompt, kind: "cad_upload" } })).ok()).toBeTruthy();
   }
-  // and the company's goals, which every new tab opens on (Kai can change the company board, so he sets them)
+  // and the company's goals, which every new tab opens on (Kai is a super admin here, so he sets them)
   for (const [i, g] of [
     { title: "Fly the PTHP demonstrator", detail: "First tethered hover", owner: "Ada", progress: 0.45, dueAt: Date.now() + 40 * 864e5 },
     { title: "Every station on FactoryForm work orders", progress: 0.7 },
@@ -76,7 +76,9 @@ test("Foundation for Chrome: a new tab is Today, and the popup reads it with the
     await expect(page.locator(".today-row", { hasText: "Upload the latest stator STEP" })).toBeVisible();
     // the company's goals open the page, and the one Ada carries is in her focus
     await expect(page.getByRole("region", { name: "Company goals" }).locator(".today-goal", { hasText: "Fly the PTHP demonstrator" })).toBeVisible();
+    await page.locator('[data-today-tab-btn="todos"]').click();
     await expect(page.locator(".today-row[data-kind=goal]", { hasText: "Fly the PTHP demonstrator" })).toBeVisible();
+    await page.locator('[data-today-tab-btn="today"]').click();
     const id = seen.map((u) => /^chrome-extension:\/\/([a-p]{32})\/newtab\.html/.exec(u)?.[1]).find(Boolean);
     expect(id, `the new tab went through the extension (saw ${seen.join(" → ")})`).toBeTruthy();
     await page.waitForTimeout(1500); // the Shiba's room fades in

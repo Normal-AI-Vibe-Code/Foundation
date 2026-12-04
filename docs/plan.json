@@ -1,7 +1,7 @@
 {
   "about": "Foundation's plan as a kanban. GitHub issues are where the team moves cards; this file is the local copy the app shows in Settings → Plan. `npm run plan:push` writes it to GitHub, `npm run plan:pull` reads the issues back. Columns: needs-you (waits on a person: a key, an install, a decision), backlog, next, doing, review (built, waiting to merge or to be checked by a person), done.",
   "repo": "joshleong/Foundation",
-  "syncedAt": "2026-12-03T01:24:18.467Z",
+  "syncedAt": "2026-12-03T03:16:32.404Z",
   "columns": [
     {
       "id": "needs-you",
@@ -2809,7 +2809,17 @@
       "milestone": "polish",
       "area": "agents",
       "status": "review",
-      "body": "Josh, 2026-12-02: \"The agent council can bring the pill of information closer to the top left of the agent, and should have more padding in it for the agent icon and data and text. It should animate into the text box when clicking on the agent. Also we should have T3 as a separate agent harness, and also add back Gemini, ChatGPT, Kimi, and [Amazon's] open-weight model … which I believe currently only can be operated by API.\" Built (SPEC §0.32): SeatBar on the figure's top-left, 34 px, the pill clip-opening into the line on the spring; vendors.ts + runVendor (OpenAI, Gemini, Moonshot, Bedrock on their OpenAI-compatible APIs, sealed keys, admin in person); the add flow's six kinds; Settings → Agents. Checked: vendors.test.ts 4, council.spec.ts 10. Not verified: a real vendor key; Amazon's endpoint."
+      "body": "Josh, 2026-12-02: \"The agent council can bring the pill of information closer to the top left of the agent, and should have more padding in it for the agent icon and data and text. It should animate into the text box when clicking on the agent. Also we should have T3 as a separate agent harness, and also add back Gemini, ChatGPT, Kimi, and [Amazon's] open-weight model … which I believe currently only can be operated by API.\" Built (SPEC §0.32): SeatBar on the figure's top-left, 34 px, the pill clip-opening into the line on the spring; vendors.ts + runVendor (OpenAI, Gemini, Moonshot, Bedrock on their OpenAI-compatible APIs, sealed keys, admin in person); the add flow's six kinds; Settings → Agents. Checked: vendors.test.ts 4, council.spec.ts 10. Not verified: a real vendor key; Amazon's endpoint.",
+      "issue": 276
+    },
+    {
+      "id": "today-tabs",
+      "title": "Today in tabs: a dashboard, company goals by super admins, assigned todos, a person's own goals linked to notes",
+      "kind": "plan",
+      "milestone": "today",
+      "area": "today",
+      "status": "review",
+      "body": "Josh, 2026-12-03: \"The Foundation Today panel needs a little clean up. and some sub-tabs. The first tab should show the top company goals which are set by a super admin … Todos should be self set by the account holder, and should be assigned by a super admin. There should be a personal page for everyone that has their goals which can be linked to a note but is set here.\" Plus fields outlined only on roll-over, an app's status on its mark, ⤢ inside its card. Built (SPEC §0.33): TodayPanel.tsx (Overview · Company · Todos · My goals · Notifications · Apps); super_admins (FOUNDATION_SUPER_ADMIN_EMAILS, default josh@formindustries.co, more added on the Company tab); goals.kind todo/goal with assigned_by; /api/today/assign, /super-admins, /notes. Checked: today.test.ts 7, e2e today-tabs.spec.ts, today/pages/extension specs updated. Not verified: a real Shiba turn; the desktop app until main ships."
     }
   ]
 }

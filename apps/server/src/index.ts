@@ -51,7 +51,7 @@ import { huddleArchive, huddleForInvite, huddleRoutes, transcriptText, type NewH
 import { boardLink, channelHistory, channelInfo, inviteText, listChannels, postMessage, shareText, SlackError, slackStatus } from "./slack.ts";
 import { appendSection, boardMaps, huddleStateOf } from "@foundation/protocol";
 import { migrateAllBoards } from "./migrate.ts";
-import { companyApps, saveCompanyGoal, saveGoal, setProfile, todayFor, type CompanyGoalInput, type GoalInput } from "./today.ts";
+import { assignTodo, companyApps, isSuperAdmin, notesToLink, peopleToAssign, saveCompanyGoal, saveGoal, setProfile, setSuperAdmin, superAdmins, todayFor, todosAssignedBy, type CompanyGoalInput, type GoalInput } from "./today.ts";
 import { hyperformState, link as hyperformLink, readHyperForm, unlinkHyperForm } from "./hyperform.ts";
 import * as flowform from "./flowform.ts";
 import { approvePlace, bringFromPlace, listPlace, listPlaces, removePlace } from "./places.ts";
@@ -1320,6 +1320,8 @@ r.get("/api/today", (req) => todayFor(requireUser(req)));
 r.post("/api/today/goals", async (req) => {
   const u = requireUser(req);
   const g = await readJson<GoalInput>(req);
+  // a goal linked to a note: a note on a grid this person can see
+  requireBoard(u, g.board);
   try {
     return { goal: saveGoal(u.id, g) };
   } catch (e) {
@@ -1338,6 +1340,40 @@ r.post("/api/today/company-goals", async (req) => {
   if (key) {
     companyGoalRequests.set(key, out);
     if (companyGoalRequests.size > 500) companyGoalRequests.delete(companyGoalRequests.keys().next().value!);
+  }
+  return out;
+});
+// notes a goal can be linked to: ones on grids this person can see
+r.get("/api/today/notes", (req) => {
+  const u = requireUser(req);
+  return { notes: notesToLink(u, req.query.get("q") ?? "") };
+});
+// super admins: who they are (anyone signed in may read the list), and a super admin adds or takes one off, in person
+r.get("/api/today/super-admins", (req) => {
+  const u = requireUser(req);
+  return { superAdmins: superAdmins(), me: isSuperAdmin(u) };
+});
+r.post("/api/today/super-admins", async (req) => {
+  const u = requirePerson(req, "Changing who is a super admin");
+  const b = await readJson<{ email?: string; remove?: boolean }>(req);
+  return { superAdmins: setSuperAdmin(u, b.email ?? "", b.remove === true) };
+});
+// todos a super admin gives: to whom (everyone signed in), what they gave, and a new one
+r.get("/api/today/assign", (req) => {
+  const u = requirePerson(req, "Assigning todos");
+  if (!isSuperAdmin(u)) throw new HttpError(403, "Only a super admin assigns todos.");
+  return { people: peopleToAssign(), assigned: todosAssignedBy(u.id) };
+});
+const assignRequests = new Map<string, unknown>();
+r.post("/api/today/assign", async (req) => {
+  const u = requirePerson(req, "Assigning a todo");
+  const b = await readJson<{ to?: string; title?: string; detail?: string; dueAt?: number | null; request_id?: string }>(req);
+  const key = b.request_id ? `${u.id}:${b.request_id}` : null;
+  if (key && assignRequests.has(key)) return assignRequests.get(key);
+  const out = { todo: assignTodo(u, String(b.to ?? ""), b), assigned: todosAssignedBy(u.id) };
+  if (key) {
+    assignRequests.set(key, out);
+    if (assignRequests.size > 500) assignRequests.delete(assignRequests.keys().next().value!);
   }
   return out;
 });

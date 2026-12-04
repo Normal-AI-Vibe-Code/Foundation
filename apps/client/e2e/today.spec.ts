@@ -34,7 +34,7 @@ test("Today is home, inside Foundation: the side menu, the Shiba, todos and apps
   // what's waiting (the ask above) is counted right beside the word
   await expect(page.locator(".top-bar [data-top-today] [data-today-badge]")).toBeVisible();
   // (Chats joined the side menu with ChatForm's second round, 4fc3e46)
-  await expect(page.locator(".side-pane .pane-seg-btn")).toHaveText(["Recent", "All Grids", "Chats"]);
+  await expect(page.locator(".side-pane .pane-seg-btn")).toHaveText(["Recent", "All Grids", "Notes", "Chats"]);
   await expect(page.locator(".today-line")).toContainText("Tess");
   await expect(page.locator(".shiba-room")).toBeVisible();
   // the room is the whole window, behind every panel; the side menu and the top bar are clear over it, in white
@@ -63,6 +63,12 @@ test("Today is home, inside Foundation: the side menu, the Shiba, todos and apps
   await expect(row).toBeVisible();
   expect(await row.getAttribute("href")).toMatch(/^\/\?board=company&focus=/);
 
+  // the panel opens on its overview: each part, a few rows, its name the press into its tab
+  await expect(panel.locator('[data-today-tab-btn="today"]')).toHaveAttribute("aria-selected", "true");
+  for (const part of ["company", "todos", "notices", "goals", "apps"]) await expect(panel.locator(`[data-today-card="${part}"]`)).toBeVisible();
+  await panel.locator('[data-today-card="apps"] .today-card-head').click();
+  await expect(panel.locator('[data-today-tab-btn="apps"]')).toHaveAttribute("aria-selected", "true");
+
   // the company's apps, in the panel: the four on HyperForm are linked where they are hosted, FleetForm isn't linked yet
   for (const name of ["HyperForm", "PartForm", "DeployForm", "FactoryForm", "Vision"]) await expect(panel.locator(".today-app", { hasText: name })).toBeVisible();
   expect(await panel.locator("a.today-app", { hasText: "HyperForm" }).getAttribute("href")).toBe("https://dock.apps.normallab.co/");
@@ -70,7 +76,8 @@ test("Today is home, inside Foundation: the side menu, the Shiba, todos and apps
   expect(await panel.locator("a.today-app", { hasText: "FactoryForm" }).getAttribute("href")).toBe("https://factory-form-factoryform.apps.normallab.co/");
   await expect(panel.locator(".today-app[data-unlinked]", { hasText: "FleetForm" })).toBeVisible();
 
-  // a todo added here is kept
+  // a todo added here is kept (on the Todos tab, which the panel remembers)
+  await panel.locator('[data-today-tab-btn="todos"]').click();
   await page.getByLabel("Add a todo").fill("Ship Today to the team");
   await page.getByLabel("Add a todo").press("Enter");
   await expect(page.locator(".today-goal", { hasText: "Ship Today to the team" })).toBeVisible();
@@ -103,18 +110,21 @@ test("Today is home, inside Foundation: the side menu, the Shiba, todos and apps
   await context.close();
 });
 
-test("the company's goals open Today: set on the page by a member, in focus for who carries them, refused for a viewer", async ({ browser }) => {
+test("the company's goals open Today: set on the page by a super admin, in focus for who carries them, refused for a viewer", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
   expect((await context.request.post(`${CLIENT}/auth/dev`, { data: { name: "Gale Goals", email: "gale@normal.dev" } })).ok()).toBeTruthy();
   await context.addInitScript(() => localStorage.setItem("foundation-floor", JSON.stringify({ pane: false, tabs: [], tab: null, search: false })));
   const page = await context.newPage();
   await page.goto("/?rafshim#/today");
+  // the overview's first part; its name opens the Company tab (Gale is a super admin here: playwright.config.ts)
+  await expect(page.locator(".today-state .today-card").first()).toHaveAttribute("aria-label", "Company goals");
+  await page.locator('[data-today-card="company"] .today-card-head').click();
   const company = page.getByRole("region", { name: "Company goals" });
   await expect(company).toBeVisible();
 
-  // a member sets one on the page; it's the first group, above what wants them
-  await page.getByLabel("Set a company goal").fill("Certify the rim drive for flight");
-  await page.getByLabel("Set a company goal").press("Enter");
+  // a super admin sets one on the page
+  await page.getByLabel("A company goal").fill("Certify the rim drive for flight");
+  await page.getByLabel("A company goal").press("Enter");
   const row = company.locator(".today-goal", { hasText: "Certify the rim drive for flight" });
   await expect(row).toBeVisible();
   expect(await page.locator(".today-state .today-group").first().getAttribute("aria-label")).toBe("Company goals");
@@ -125,8 +135,10 @@ test("the company's goals open Today: set on the page by a member, in focus for 
   expect((await context.request.post(`${CLIENT}/api/today/company-goals`, { data: { id, owner: "Gale", progress: 0.3, request_id: "e2e-own" } })).ok()).toBeTruthy();
   await page.reload();
   await expect(row).toContainText("Carried by Gale");
+  await page.locator('[data-today-tab-btn="todos"]').click();
   await expect(page.locator(".today-row[data-kind=goal]", { hasText: "Certify the rim drive for flight" })).toBeVisible();
   await settle(page);
+  await page.locator('[data-today-tab-btn="company"]').click();
   await page.screenshot({ path: "../../docs/evidence/2026-11-14_company-goals/01_today-company-goals_day.png" });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.reload();
@@ -149,7 +161,7 @@ test("the company's goals open Today: set on the page by a member, in focus for 
   const veePage = await vee.newPage();
   await veePage.goto("/?rafshim#/today");
   await expect(veePage.getByRole("region", { name: "Company goals" }).locator(".today-goal", { hasText: "Certify the rim drive for flight" })).toBeVisible();
-  await expect(veePage.getByLabel("Set a company goal")).toHaveCount(0);
+  await expect(veePage.getByLabel("A company goal")).toHaveCount(0);
   await expect(veePage.getByRole("button", { name: "Mark “Certify the rim drive for flight” done" })).toBeDisabled();
   for (const c of [vee, admin, context]) await c.close();
 });
@@ -189,6 +201,7 @@ test("Today lists what was said to you, beside the bell: a DM opens at the messa
   await expect(page.locator(".today")).toBeVisible();
   // the bell sits right against Today, in the corner
   await expect(page.locator(".top-bar [data-top-today-pair] [data-top-bell]")).toBeVisible({ timeout: 30_000 });
+  await page.locator('[data-today-tab-btn="notices"]').click();
   const notices = page.locator("[data-today-notices]");
   const chatRow = notices.locator(`[data-today-notice="chat:${msg.id}"]`);
   const gridRow = notices.locator(`[data-today-notice="mention:company:${noteId}"]`);

@@ -83,7 +83,7 @@ import { noteLeftBy, recordToolCall, sectionRef, timelineText as gridTimelineTex
 import { markPrivate } from "./crew.ts";
 import { concurrentWork, trailStepEnd, trailStepStart } from "./worktrail.ts";
 import { contentRefusal, decide, EgressHeld, heldSentence, sendsFor, type Send, type SendKind } from "./egress.ts";
-import { COMPANY_BOARD, saveCompanyGoal, saveGoal, setProfile, todayFor } from "./today.ts";
+import { canSetCompanyGoals, saveCompanyGoal, saveGoal, setProfile, todayFor } from "./today.ts";
 import { dissolveGrid, extractSection } from "./subgrids.ts";
 import { layFlowExamples } from "./flows.ts";
 import { ensureTwinApp, layFactoryTwin } from "./factorytwin.ts";
@@ -439,9 +439,10 @@ export const TOOLS: BoardTool[] = [
   def({
     name: "set_goal",
     description:
-      "Add one of the person's goals (title, optional detail, due date, a board card it's about), or change one by id: progress 0–1, status active / done / dropped, a better title. Only the person's own goals; only when they ask, or agree when you suggest it.",
+      "Add one of the person's goals or todos (kind: goal, the default, for their page; todo for something to get done; title, optional detail, due date, a note or card it's about), or change one by id: progress 0–1, status active / done / dropped, a better title. Only the person's own goals; only when they ask, or agree when you suggest it.",
     schema: z.object({
-      id: z.string().optional().describe("the goal to change; omit to add one"),
+      id: z.string().optional().describe("the goal or todo to change; omit to add one"),
+      kind: z.enum(["goal", "todo"]).optional().describe("for a new one: goal (their page) or todo"),
       title: z.string().max(200).optional(),
       detail: z.string().max(2000).optional(),
       progress: z.number().min(0).max(1).optional(),
@@ -454,13 +455,13 @@ export const TOOLS: BoardTool[] = [
     run: (ctx, i) => {
       // a date alone means that day where the person is (midday, so no timezone moves it a day)
       const dueAt = i.due ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(i.due) ? `${i.due}T12:00:00` : i.due) : undefined;
-      return { goal: saveGoal(ctx.userId, { id: i.id, title: i.title, detail: i.detail, progress: i.progress, status: i.status, dueAt: Number.isFinite(dueAt) ? dueAt : undefined, board: i.board, objectId: i.object_id }) };
+      return { goal: saveGoal(ctx.userId, { id: i.id, kind: i.kind, title: i.title, detail: i.detail, progress: i.progress, status: i.status, dueAt: Number.isFinite(dueAt) ? dueAt : undefined, board: i.board, objectId: i.object_id }) };
     },
   }),
   def({
     name: "set_company_goal",
     description:
-      "Set one of the company's goals, which everyone sees first on Today and on every Chrome new tab: add one (title, detail, who carries it, due date), or change one by id (progress 0–1, status active / done / dropped, owner, a better title). A write to the company board: only people who can change it (today's company.canSet), and only when they ask, or agree when you suggest it.",
+      "Set one of the company's goals, which everyone sees first on Today and on every Chrome new tab: add one (title, detail, who carries it, due date), or change one by id (progress 0–1, status active / done / dropped, owner, a better title). A write to the company board: only a super admin (today's company.canSet), and only when they ask, or agree when you suggest it.",
     schema: z.object({
       id: z.string().optional().describe("the company goal to change (cgoal_…); omit to add one"),
       title: z.string().max(200).optional(),
@@ -476,7 +477,7 @@ export const TOOLS: BoardTool[] = [
     run: (ctx, i) => {
       const dueAt = i.due ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(i.due) ? `${i.due}T12:00:00` : i.due) : undefined;
       // its board is the company's, whichever board the ask came from
-      if (!canWrite(ctx.userId, COMPANY_BOARD)) throw new HttpError(403, "View only: this person can't change the company board, so they can't set the company's goals. Say what you would change instead.");
+      if (!canSetCompanyGoals(personOf(ctx))) throw new HttpError(403, "Only a super admin sets the company's goals, and this person isn't one. Say what you would change instead, and who can.");
       return { goal: saveCompanyGoal(personOf(ctx), { id: i.id, title: i.title, detail: i.detail, owner: i.owner, progress: i.progress, status: i.status, dueAt: Number.isFinite(dueAt) ? dueAt : undefined, objectId: i.object_id }) };
     },
   }),

@@ -36,6 +36,12 @@ export interface Goal {
   board: string | null;
   objectId: string | null;
   source: string;
+  /** a goal on the person's page, or a todo (absent from an older server: a goal) */
+  kind?: "goal" | "todo";
+  /** a todo a super admin gave them: who */
+  assignedBy?: string | null;
+  /** the note it's linked to, when it's one this person can see */
+  link?: { title: string; boardName: string } | null;
 }
 /** one of the company's goals: the same for everyone; set by whoever can change the company board */
 export interface CompanyGoal {
@@ -68,6 +74,10 @@ export interface TodayState {
   profile: { title: string; team: string; focus: string };
   company: { goals: CompanyGoal[]; canSet: boolean };
   goals: Goal[];
+  /** their todos, set by them or assigned by a super admin (absent from an older server) */
+  todos?: Goal[];
+  /** whether they're a super admin: sets the company's goals, assigns todos */
+  superAdmin?: boolean;
   focus: FocusItem[];
   apps: CompanyApp[];
   /** the person's link to HyperForm (absent from an older server) */
@@ -147,6 +157,47 @@ export async function readHyperForm() {
 export async function saveGoal(g: Partial<Goal> & { id?: string }) {
   await api("/api/today/goals", { method: "POST", json: g });
   await loadToday();
+}
+
+const rid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+/** a note a goal can be linked to */
+export interface NoteLink {
+  board: string;
+  boardName: string;
+  objectId: string;
+  title: string;
+}
+export async function findNotes(q: string): Promise<NoteLink[]> {
+  return (await api<{ notes: NoteLink[] }>(`/api/today/notes?q=${encodeURIComponent(q)}`)).notes;
+}
+
+export interface SuperAdmin {
+  email: string;
+  /** set in the server's settings: not changed here */
+  fixed: boolean;
+  addedBy: string | null;
+}
+export async function loadSuperAdmins(): Promise<SuperAdmin[]> {
+  return (await api<{ superAdmins: SuperAdmin[] }>("/api/today/super-admins")).superAdmins;
+}
+export async function setSuperAdmin(email: string, remove = false): Promise<SuperAdmin[]> {
+  return (await api<{ superAdmins: SuperAdmin[] }>("/api/today/super-admins", { method: "POST", json: { email, remove } })).superAdmins;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  email: string;
+}
+export type Assigned = Goal & { to: string };
+export async function loadAssign(): Promise<{ people: Person[]; assigned: Assigned[] }> {
+  return api("/api/today/assign");
+}
+export async function assignTodo(to: string, title: string, dueAt: number | null): Promise<Assigned[]> {
+  const r = await api<{ assigned: Assigned[] }>("/api/today/assign", { method: "POST", json: { to, title, dueAt, request_id: rid("as") } });
+  await loadToday();
+  return r.assigned;
 }
 
 export async function saveCompanyGoal(g: Partial<CompanyGoal> & { id?: string }) {
