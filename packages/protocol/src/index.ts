@@ -1067,6 +1067,34 @@ export function appendSection(doc: Y.Doc, name: string): SectionDoc {
 }
 
 /**
+ * A new section right beside another (`side: "right"`) or right under it (`"below"`), on the board's own grid
+ * (2026-12-03, Josh: "put it in the section next to the space"; "FactoryForm … below PartForm"). A track is put in
+ * after the one the section ends on: sections after it move along, a section across it grows over it, and the new
+ * one spans the same rows (beside) or columns (below) as the section it's put by. A section inside another is put
+ * by the top section it's in.
+ */
+export function sectionBy(doc: Y.Doc, near: SectionDoc, name: string, side: "right" | "below"): SectionDoc {
+  const m = boardMaps(doc);
+  let top = near;
+  for (let guard = 0; top.parent && guard < 16; guard++) top = m.sections.get(top.parent) ?? { ...top, parent: undefined };
+  const tracks = readTracks(doc);
+  const across = side === "right";
+  const at = (across ? top.c1 : top.r1) + 1;
+  if (across) tracks.cols = [...tracks.cols.slice(0, at), DEFAULT_COL_W, ...tracks.cols.slice(at)];
+  else tracks.rows = [...tracks.rows.slice(0, at), DEFAULT_ROW_H, ...tracks.rows.slice(at)];
+  for (const s of [...m.sections.values()]) {
+    if (s.parent) continue;
+    const [lo, hi] = across ? [s.c0, s.c1] : [s.r0, s.r1];
+    if (lo >= at) m.sections.set(s.id, across ? { ...s, c0: s.c0 + 1, c1: s.c1 + 1 } : { ...s, r0: s.r0 + 1, r1: s.r1 + 1 });
+    else if (hi >= at) m.sections.set(s.id, across ? { ...s, c1: s.c1 + 1 } : { ...s, r1: s.r1 + 1 });
+  }
+  m.grid.set("tracks", tracks);
+  const sec: SectionDoc = across ? { id: uid("sec"), name, c0: at, c1: at, r0: top.r0, r1: top.r1 } : { id: uid("sec"), name, c0: top.c0, c1: top.c1, r0: at, r1: at };
+  m.sections.set(sec.id, sec);
+  return sec;
+}
+
+/**
  * Where a card for this section really goes (2026-11-11: sections are grids
  * within themselves): the section itself, or, when it holds sections, its
  * first one (top-left first), as deep as it goes.

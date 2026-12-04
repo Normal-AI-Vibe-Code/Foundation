@@ -200,7 +200,7 @@ export function CommandBar() {
       { id: "upload", glyph: "⇪", label: "Upload files…", hint: "designs, CAD, PDFs, video", run: () => void window.dispatchEvent(new CustomEvent("foundation:upload")) },
       { id: "cad", glyph: "✉", label: "Ask someone for the latest CAD…", hint: "Hermes keeps following up", run: () => askAgent("Ask ") },
       ...(getUi().role !== "viewer"
-        ? [{ id: "factory-twin", glyph: "▦", label: "Add FactoryForm's digital twin", hint: "the floor and a station twin, stations, the simulated run, CAD", run: () => void layFactoryTwin() }]
+        ? [{ id: "factory-twin", glyph: "▦", label: "Add FactoryForm's digital twin", hint: "under the section you're in: the floor and a station twin, stations, the simulated run, CAD", run: () => void layFactoryTwin() }]
         : []),
       { id: "pipeline", glyph: "◆", label: "Start a design pipeline…", hint: "design → CAD → simulation → release, panel by panel", run: () => askAgent("Start a design pipeline for ") },
       { id: "vision", glyph: "◈", label: "Design something with Vision…", run: () => askAgent("Brief Vision: design ") },
@@ -373,7 +373,10 @@ export function openHit(h: SearchHit) {
 async function layFactoryTwin() {
   try {
     const board = activeBoard()?.boardId ?? "company";
-    const r = await api<{ result: { section: string; already?: boolean } }>(`/api/boards/${encodeURIComponent(board)}/tools/lay_factoryform_twin`, { method: "POST", json: {} });
+    // under the section you're in (2026-12-03, Josh: "FactoryForm next … below PartForm"), else at the grid's right end
+    const here = getState().activeSectionId;
+    const below = here && getState().sections[here] ? here : undefined;
+    const r = await api<{ result: { section: string; already?: boolean } }>(`/api/boards/${encodeURIComponent(board)}/tools/lay_factoryform_twin`, { method: "POST", json: below ? { below } : {} });
     // the lay saved FactoryForm's address as an app: its frames keep their own origin (frameSandbox.ts)
     await refreshSavedApps();
     requestSnap({ kind: "section", id: r.result.section });

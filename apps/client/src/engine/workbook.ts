@@ -517,6 +517,25 @@ export function parseImageRaw(raw: string): { name: string; src: string } | null
   return { name: rest.slice(0, sep) || "image", src: rest.slice(sep + 2) };
 }
 
+/** a file cell (`file::name::url`, 2026-12-03): a page table's link to a drawing, a model, a PDF (server richcells.ts) */
+export const FILE_PREFIX = "file::";
+
+export function parseFileRaw(raw: string): { name: string; src: string; ext: string } | null {
+  if (!raw.startsWith(FILE_PREFIX)) return null;
+  const rest = raw.slice(FILE_PREFIX.length);
+  const sep = rest.indexOf("::");
+  if (sep < 0) return null;
+  const src = rest.slice(sep + 2);
+  let path = src;
+  try {
+    path = new URL(src, "http://x").pathname;
+  } catch {
+    /* as written */
+  }
+  const ext = (/\.([a-z0-9]{1,6})$/i.exec(path)?.[1] ?? /\.([a-z0-9]{1,6})$/i.exec(rest.slice(0, sep))?.[1] ?? "file").toUpperCase();
+  return { name: rest.slice(0, sep) || "file", src, ext };
+}
+
 export function isLinkRaw(raw: string): boolean {
   return /^https?:\/\/\S+$/i.test(raw.trim());
 }

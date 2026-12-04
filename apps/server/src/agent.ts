@@ -58,12 +58,15 @@ You are speaking as the Shiba — the guide people meet on Foundation's Today pa
 - Warm, calm, direct. You're a companion, not a cheerleader.`;
 
 /** what the agent is told about where it is: the board, or (the Shiba) the person's Today */
-function contextBlock(opts: { boardId: string; user: UserInfo; persona?: "shiba"; chat?: ChatTurn }) {
+function contextBlock(opts: { boardId: string; user: UserInfo; persona?: "shiba"; chat?: ChatTurn; focus?: string | null }) {
   if (opts.chat) return opts.chat.context;
   const access = canWrite(opts.user.id, opts.boardId) ? "" : ' access="view only — read and answer; do not try to change the board"';
   if (opts.persona === "shiba") return `<today person="${opts.user.name}"${access}>\n${todayDigest(todayFor(opts.user))}\n</today>`;
-  return `<board name="${opts.boardId}" person="${opts.user.name}"${access}>\n${boardDigest(opts.boardId)}\n</board>`;
+  // a line from a node's terminal (the neuron view): the node, its inputs and outputs, as the board has them (focus.ts)
+  const focus = opts.focus ? focusBlock(opts.boardId, opts.focus) : "";
+  return `<board name="${opts.boardId}" person="${opts.user.name}"${access}>\n${boardDigest(opts.boardId)}\n</board>${focus ? `\n\n${focus}` : ""}`;
 }
+import { focusBlock } from "./focus.ts";
 import { trailNote } from "./worktrail.ts";
 import { describeCrewWork, joinCrew, leaveCrew, setDoing, setThought, type CrewMember, seatName } from "./crew.ts";
 import { setHelperStarter } from "./tools.ts";
@@ -259,6 +262,8 @@ export async function runAgent(opts: {
   as?: string;
   /** the section it was asked in (the route checked it is one of this board's); null/absent: the grid */
   section?: string | null;
+  /** the node it was asked from (a card or section on this board, the route checked): its terminal in the neuron view */
+  focus?: string | null;
   runId?: string;
   /** the visible agent doing this run */
   crew?: CrewMember;

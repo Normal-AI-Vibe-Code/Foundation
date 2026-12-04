@@ -26,7 +26,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendSection, boardMaps, putNote, TABLE_PORT, uid, type LinkDoc, type NoteDoc, type PanelDoc, type TableDoc } from "@foundation/protocol";
+import { appendSection, boardMaps, findSection, sectionBy, putNote, TABLE_PORT, uid, type LinkDoc, type NoteDoc, type PanelDoc, type TableDoc } from "@foundation/protocol";
 import { siblingDir } from "../../../scripts/siblings.mjs";
 import { audit } from "./audit.ts";
 import { childOptions, spawnChild } from "./child.ts";
@@ -474,7 +474,7 @@ export const TWIN_SECTION = "FactoryForm twin";
  * read only while something is wired from it or a card shows it; nothing third-party runs. Laid once: a board
  * with a twin card on it already answers `already` (with that card's section).
  */
-export function layFactoryTwin(boardId: string, actor: string, opts: { station?: string } = {}): { section: string; already?: boolean; cards: string[]; links: string[]; base: string } {
+export function layFactoryTwin(boardId: string, actor: string, opts: { station?: string; below?: string } = {}): { section: string; already?: boolean; cards: string[]; links: string[]; base: string } {
   const base = factoryBase();
   const station = opts.station && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(opts.station) ? opts.station : "chamber-03";
   return editBoard(boardId, "agent", (doc) => {
@@ -483,7 +483,9 @@ export function layFactoryTwin(boardId: string, actor: string, opts: { station?:
     const shown = [...m.objects.values()].find((o) => o.kind === "panel" && (o as PanelDoc).panel === "connector" && (o as PanelDoc).connector === TWIN_CONNECTOR);
     if (shown) return { section: shown.sectionId, already: true, cards: [], links: [], base };
     const empty = [...m.sections.values()].find((s) => s.name === TWIN_SECTION && ![...m.objects.values()].some((o) => o.sectionId === s.id));
-    const sec = empty ?? appendSection(doc, TWIN_SECTION);
+    const under = opts.below ? findSection(doc, opts.below) : undefined;
+    if (opts.below && !under) throw new Error(`There's no section “${opts.below}” on this grid to put FactoryForm under.`);
+    const sec = empty ?? (under ? sectionBy(doc, under, TWIN_SECTION, "below") : appendSection(doc, TWIN_SECTION));
     const now = Date.now();
     const cards: string[] = [];
     const links: string[] = [];
