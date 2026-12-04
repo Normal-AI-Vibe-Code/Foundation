@@ -136,6 +136,8 @@ type Marks = Omit<RichRun, "text">;
 const INLINE: { re: RegExp; make(m: RegExpExecArray, marks: Marks): RichRun[] }[] = [
   { re: /``\s?([^`]+?)\s?``|`([^`]+)`/, make: (m, marks) => [{ ...marks, text: m[1] ?? m[2], code: true }] },
   { re: /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/, make: (m, marks) => inlineRuns(m[1], { ...marks, link: m[2] }) },
+  // ***both*** (what a bold, italic run is written as; the renderer reads it as <em><strong>)
+  { re: /\*\*\*([^*]+)\*\*\*/, make: (m, marks) => inlineRuns(m[1], { ...marks, bold: true, italic: true }) },
   { re: /\*\*([^*]+)\*\*/, make: (m, marks) => inlineRuns(m[1], { ...marks, bold: true }) },
   { re: /<u>(.+?)<\/u>/, make: (m, marks) => inlineRuns(m[1], { ...marks, underline: true }) },
   { re: /~~([^~]+)~~/, make: (m, marks) => inlineRuns(m[1], { ...marks, strike: true }) },

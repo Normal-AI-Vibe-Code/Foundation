@@ -366,14 +366,18 @@ impl FlowformService {
         server: &Url,
         sink: impl Fn(String) -> bool + Send + 'static,
     ) -> Result<(), ShellError> {
+        // whatever was open goes first, whichever server it was on: after a server switch (a
+        // reload) the last server's socket must not outlive it, even if this open fails
+        self.close_chat_socket();
         let token = self.token(server)?.ok_or(ShellError::SignedOut)?;
         let (handle, mut events) = chat::spawn(self.http(server)?, token);
-        if let Some(old) = self.chat_socket.lock().unwrap().replace(handle) {
-            old.close();
-        }
+        let mine = handle.clone();
+        *self.chat_socket.lock().unwrap() = Some(handle);
         tokio::spawn(async move {
             while let Some(frame) = events.recv().await {
                 if !sink(frame) {
+                    // nobody listens (the page reloaded or closed): the session ends with it
+                    mine.close();
                     break;
                 }
             }
@@ -809,5 +813,73 @@ mod tests {
         assert_eq!(v["type"], "status");
         assert_eq!(v["status"], "ended");
         assert_eq!(v["gate"]["kind"], "updateRequired");
+    }
+
+    /// A `/ws/me` stand-in: accepts sockets, says when each one opens and when it ends.
+    async fn ws_server() -> (Url, tokio::sync::mpsc::UnboundedReceiver<&'static str>) {
+        use futures_util::StreamExt;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            loop {
+                let (s, _) = listener.accept().await.unwrap();
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(s).await else {
+                        return;
+                    };
+                    let _ = tx.send("open");
+                    while let Some(Ok(m)) = ws.next().await {
+                        if m.is_close() {
+                            break;
+                        }
+                    }
+                    let _ = tx.send("ended");
+                });
+            }
+        });
+        (url, rx)
+    }
+
+    async fn next(rx: &mut tokio::sync::mpsc::UnboundedReceiver<&'static str>) -> &'static str {
+        tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("in time")
+            .expect("open")
+    }
+
+    #[tokio::test]
+    async fn a_server_switch_closes_the_last_servers_messages_socket() {
+        super::super::http::install_crypto_provider();
+        let (a, mut a_events) = ws_server().await;
+        let (b, mut b_events) = ws_server().await;
+        let (store, svc) = service();
+        store.put_raw(&account_for(&a), &Uuid::new_v4().simple().to_string());
+        svc.open_chat_socket(&a, |_| true).unwrap();
+        assert_eq!(next(&mut a_events).await, "open");
+        // switched to b, where this device isn't signed in yet: the open fails, and a's socket goes anyway
+        assert_eq!(
+            svc.open_chat_socket(&b, |_| true),
+            Err(ShellError::SignedOut)
+        );
+        assert_eq!(next(&mut a_events).await, "ended");
+        // signed in on b: b's socket opens, and only b's
+        store.put_raw(&account_for(&b), &Uuid::new_v4().simple().to_string());
+        svc.open_chat_socket(&b, |_| true).unwrap();
+        assert_eq!(next(&mut b_events).await, "open");
+        assert!(a_events.try_recv().is_err(), "nothing reopened on a");
+    }
+
+    #[tokio::test]
+    async fn a_socket_nobody_listens_to_closes() {
+        super::super::http::install_crypto_provider();
+        let (a, mut a_events) = ws_server().await;
+        let (store, svc) = service();
+        store.put_raw(&account_for(&a), &Uuid::new_v4().simple().to_string());
+        // the page reloaded: its channel refuses the first frame
+        svc.open_chat_socket(&a, |_| false).unwrap();
+        assert_eq!(next(&mut a_events).await, "open");
+        assert_eq!(next(&mut a_events).await, "ended");
     }
 }

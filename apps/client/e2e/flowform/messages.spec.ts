@@ -17,22 +17,23 @@ import { expect, test, type Page } from "@playwright/test";
 import { installDesktop, type Invocation } from "./tauriShim";
 
 const FLOWFORM = process.env.E2E_FLOWFORM!;
+const FLOWFORM_B = process.env.E2E_FLOWFORM_B!;
 const HARNESS = process.env.E2E_HARNESS!;
 const SHOTS = "../../docs/evidence/2026-12-03_messages-chatform";
 
 /** dev sign-in (local server only): the session token from the callback's query */
-async function devToken(email: string): Promise<string> {
-  const res = await fetch(`${FLOWFORM}/auth/google/start?cb=${encodeURIComponent("http://127.0.0.1:9/done")}&login_hint=${encodeURIComponent(email)}`, { redirect: "manual" });
+async function devToken(email: string, server = FLOWFORM): Promise<string> {
+  const res = await fetch(`${server}/auth/google/start?cb=${encodeURIComponent("http://127.0.0.1:9/done")}&login_hint=${encodeURIComponent(email)}`, { redirect: "manual" });
   const token = new URL(res.headers.get("location")!).searchParams.get("session_token");
   if (!token) throw new Error(`no dev sign-in for ${email}`);
   return token;
 }
-async function api<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${FLOWFORM}${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+async function api<T>(token: string, method: string, path: string, body?: unknown, server = FLOWFORM): Promise<T> {
+  const res = await fetch(`${server}${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
   return (res.status === 204 ? null : await res.json()) as T;
 }
-const post = (token: string, conv: string, body: string) => api<FfMessage>(token, "POST", `/me/conversations/${conv}/messages`, { message_id: randomUUID().replace(/-/g, ""), body });
+const post = (token: string, conv: string, body: string, server = FLOWFORM) => api<FfMessage>(token, "POST", `/me/conversations/${conv}/messages`, { message_id: randomUUID().replace(/-/g, ""), body }, server);
 
 interface FfMessage {
   message_id: string;
@@ -45,7 +46,7 @@ interface FfMessage {
 }
 const messages = async (token: string, conv: string) => (await api<{ messages: FfMessage[] }>(token, "GET", `/me/conversations/${conv}/messages?limit=100`)).messages;
 
-async function open(page: Page, log: Invocation[]) {
+async function open(page: Page, log: Invocation[], more?: () => Promise<void>) {
   await page.addInitScript((s) => {
     try {
       if (!sessionStorage.getItem("ff-e2e-seeded")) {
@@ -58,13 +59,14 @@ async function open(page: Page, log: Invocation[]) {
     document.hasFocus = () => true;
   }, FLOWFORM);
   await installDesktop(page, HARNESS, log);
+  await more?.();
   await page.goto("/?rafshim");
 }
 const invoke = (cmd: string, args: Record<string, unknown> = {}) =>
   fetch(`${HARNESS}/invoke`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cmd, args }) });
 
 test.beforeEach(async () => {
-  await invoke("flowform_sign_out", { server: FLOWFORM });
+  for (const server of [FLOWFORM, FLOWFORM_B]) await invoke("flowform_sign_out", { server });
 });
 
 test("both ways with a second person: read, live, reconnect, send in Electron's format, thread reply, reactions, read marks", async ({ page }) => {
@@ -162,4 +164,130 @@ test("both ways with a second person: read, live, reconnect, send in Electron's 
   expect(await unreadFor()).toBe(0);
   // the page never sees a token
   expect(JSON.stringify(log)).not.toMatch(/session_token|Bearer /i);
+});
+
+test("edit and delete, both ways (a server whose capabilities list them)", async ({ page }) => {
+  const t1 = await devToken("editor@flowform.test");
+  const caps = await fetch(`${FLOWFORM}/me/messaging/capabilities`, { headers: { authorization: `Bearer ${t1}` } });
+  test.skip(caps.status === 404, "this flowform-server has no edit or delete (no /me/messaging/capabilities)");
+  const features = ((await caps.json()) as { features: string[] }).features;
+  test.skip(!features.includes("edit") || !features.includes("delete"), "edit or delete not listed");
+  const editor = await api<{ user_id: string }>(t1, "GET", "/auth/me");
+  const t2 = await devToken("editor2@flowform.test");
+  const dm = await api<{ conversation_id: string }>(t2, "POST", "/me/conversations", { kind: "direct", recipient_user_id: editor.user_id });
+  const conv = dm.conversation_id;
+  const nonce = randomUUID().slice(0, 8);
+  const theirs = await post(t2, conv, `theirs ${nonce}`);
+
+  const log: Invocation[] = [];
+  await open(page, log);
+  await page.getByRole("button", { name: "Connect with Google" }).first().click();
+  await expect(page.locator(".login")).toHaveCount(0, { timeout: 30_000 });
+  await page.goto("/?rafshim#/chat");
+  await page.locator("[data-channel-row]", { hasText: "editor2@flowform.test" }).first().click();
+  await expect(page.locator("[data-message]", { hasText: `theirs ${nonce}` })).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => log.some((i) => i.cmd === "flowform_chat_open"), { timeout: 15_000 }).toBe(true);
+  await page.waitForTimeout(1500);
+
+  // mine: send, edit (in Electron's format), remove
+  const composer = page.getByRole("textbox", { name: "Message editor2@flowform.test" });
+  await composer.fill(`mine ${nonce}`);
+  await composer.press("Enter");
+  const mine = page.locator("[data-message]", { hasText: `mine ${nonce}` }).last();
+  await expect(mine).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-message][data-pending]")).toHaveCount(0, { timeout: 15_000 });
+  await mine.hover();
+  await mine.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const box = page.getByRole("textbox", { name: "Edit message" });
+  await box.fill(`mine, **edited** ${nonce}`);
+  await box.press("Enter");
+  await expect(page.locator("[data-message]", { hasText: `mine, edited ${nonce}` })).toBeVisible({ timeout: 15_000 });
+  // what the page shows at once, the server has a moment later
+  await expect.poll(async () => (await messages(t2, conv)).some((m) => m.body.includes("edited") && m.body.includes(nonce)), { timeout: 15_000 }).toBe(true);
+  const edited = (await messages(t2, conv)).find((m) => m.body.includes(`edited`) && m.body.includes(nonce));
+  expect(edited?.body.startsWith("flowform-rich-v1:")).toBe(true);
+  expect((edited as { edited_at?: number } | undefined)?.edited_at).toBeTruthy();
+
+  const row = page.locator("[data-message]", { hasText: `mine, edited ${nonce}` }).last();
+  await row.hover();
+  await row.getByRole("button", { name: "More" }).click();
+  // the menu on the last row keeps moving (ChatForm's own positioning: not stable for a click), so it's pressed
+  // from the keyboard
+  const removeItem = page.getByRole("menuitem", { name: /Remove/ });
+  await removeItem.focus();
+  await removeItem.press("Enter");
+  await page.getByRole("button", { name: "Remove message" }).click();
+  await expect(page.locator("[data-message]", { hasText: `mine, edited ${nonce}` })).toHaveCount(0, { timeout: 15_000 });
+  const gone = (await messages(t2, conv)).find((m) => m.message_id === edited!.message_id) as (FfMessage & { deleted_at?: number }) | undefined;
+  expect(gone?.deleted_at, "kept as a tombstone, not erased").toBeTruthy();
+
+  // theirs, edited and removed in Electron's way: both arrive live
+  await api(t2, "PATCH", `/me/conversations/${conv}/messages/${theirs.message_id}`, { body: `theirs, changed ${nonce}` });
+  await expect(page.locator("[data-message]", { hasText: `theirs, changed ${nonce}` })).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: `${SHOTS}/e2e-03-edit-delete.png` });
+  await api(t2, "DELETE", `/me/conversations/${conv}/messages/${theirs.message_id}`);
+  await expect(page.locator("[data-message]", { hasText: `theirs, changed ${nonce}` })).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("switching servers: ChatForm reads the new server only, and opens its socket there", async ({ page }) => {
+  const nonce = randomUUID().slice(0, 8);
+  // a conversation on each server, editor2 to the editor
+  for (const [server, words] of [[FLOWFORM, `on A ${nonce}`], [FLOWFORM_B, `on B ${nonce}`]] as const) {
+    const editor = await api<{ user_id: string }>(await devToken("editor@flowform.test", server), "GET", "/auth/me", undefined, server);
+    const t2 = await devToken("editor2@flowform.test", server);
+    const dm = await api<{ conversation_id: string }>(t2, "POST", "/me/conversations", { kind: "direct", recipient_user_id: editor.user_id }, server);
+    await post(t2, dm.conversation_id, words, server);
+  }
+
+  const log: Invocation[] = [];
+  await open(page, log);
+  await page.getByRole("button", { name: "Connect with Google" }).first().click();
+  await expect(page.locator(".login")).toHaveCount(0, { timeout: 30_000 });
+  await page.goto("/?rafshim#/chat");
+  await page.locator("[data-channel-row]", { hasText: "editor2@flowform.test" }).first().click();
+  await expect(page.locator("[data-message]", { hasText: `on A ${nonce}` })).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => log.some((i) => i.cmd === "flowform_chat_open"), { timeout: 15_000 }).toBe(true);
+
+  // switch to B (the page reloads), sign in there
+  const pill = page.locator(".server-switch-pill").first();
+  await pill.click();
+  await page.getByLabel("Another flowform-server").fill(FLOWFORM_B);
+  const switched = log.length;
+  await page.locator(".ff-switch-custom button[type=submit]").first().click();
+  await page.getByRole("button", { name: "Connect with Google" }).first().click({ timeout: 30_000 });
+  await expect(page.locator(".login")).toHaveCount(0, { timeout: 30_000 });
+  await page.goto("/?rafshim#/chat");
+  await page.locator("[data-channel-row]", { hasText: "editor2@flowform.test" }).first().click();
+  await expect(page.locator("[data-message]", { hasText: `on B ${nonce}` })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-message]", { hasText: `on A ${nonce}` })).toHaveCount(0);
+  await expect.poll(() => log.slice(switched).some((i) => i.cmd === "flowform_chat_open"), { timeout: 15_000 }).toBe(true);
+  // after the switch, every messaging call and the socket are B's
+  const after = log.slice(switched).filter((i) => i.cmd.startsWith("flowform_chat_") && !["flowform_chat_close", "flowform_chat_log"].includes(i.cmd));
+  expect(after.length).toBeGreaterThan(0);
+  expect(after.filter((i) => (i.args as { server?: string }).server !== FLOWFORM_B).map((i) => i.cmd)).toEqual([]);
+  await page.screenshot({ path: `${SHOTS}/e2e-04-switched-server.png` });
+});
+
+test("a list the server won't give is said on the page, not shown as an empty list", async ({ page }) => {
+  const log: Invocation[] = [];
+  // the list call is refused as a server that doesn't take it would (after the shim, before the app loads)
+  await open(page, log, () =>
+    page.addInitScript(() => {
+      const t = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
+      const real = t.invoke.bind(t);
+      t.invoke = async (cmd, args) => {
+        const path = (args as { call?: { path?: string } } | undefined)?.call?.path ?? "";
+        if (cmd === "flowform_chat_call" && path.startsWith("/me/conversations?kind=")) return { status: 400, body: { error: "kind must be direct or channel" } };
+        return real(cmd, args);
+      };
+    }),
+  );
+  await page.getByRole("button", { name: "Connect with Google" }).first().click();
+  await expect(page.locator(".login")).toHaveCount(0, { timeout: 30_000 });
+  await page.goto("/?rafshim#/chat");
+  const alert = page.locator("[data-chat-list-error]");
+  await expect(alert).toBeVisible({ timeout: 30_000 });
+  await expect(alert).toContainText("kind must be direct or channel");
+  await page.screenshot({ path: `${SHOTS}/e2e-05-list-error-said.png` });
 });

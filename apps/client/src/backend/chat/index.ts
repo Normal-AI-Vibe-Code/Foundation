@@ -7,15 +7,16 @@
  * flowform-server operation answer "To be implemented", and the features list (`/auth/config`) tells ChatForm to
  * gray out what they'd offer. The plan and what maps: docs/messages/gap-map.md.
  *
- * Edit and delete turn on when the server says it has them (the `x-flowform-messaging-features` header, e.g.
- * `edit,delete,typing`), with `PUT` / `DELETE /me/conversations/:c/messages/:m` and a `message_updated` event.
+ * What a server has beyond the base comes from `GET /me/messaging/capabilities` (404 on older servers: nothing):
+ * `edit` and `delete` (`PATCH` / `DELETE /me/conversations/:c/messages/:m`, author only, a `message_updated` event),
+ * `history_after` (an exact `after=<sequence>` cursor for catch-up). Typing has no server side yet.
  */
 import type { ChatChannelView, ChatEvent, ChatMessage, ChatPage, ChatParty } from "@foundation/protocol";
 import { ApiError, BackendError, NotImplementedError } from "../errors";
 import { report } from "../gates";
 import { call, openChannel } from "../native";
 import { currentServer } from "../targets";
-import { directory, handlesToNames, messageIdFor, partyOf, previewText, toChannel, toMessage, withReaction, type Directory, type FfContact, type FfConversation, type FfMember, type FfMessage } from "./mapping";
+import { directory, handlesToNames, messageIdFor, partyOf, previewText, readContact, readConversation, readMessage, toChannel, toMessage, withReaction, type Directory, type FfContact, type FfConversation, type FfMember, type FfMessage } from "./mapping";
 import { reactionName } from "./reactions";
 import { BODY_MAX_CHARS, bodyLength, markdownToBody } from "./richText";
 
@@ -30,7 +31,7 @@ export const CHAT_WRITES = (import.meta.env?.VITE_CHAT_READ_ONLY as string | und
 /** what ChatForm may offer on flowform-server today ("exact": anything not listed is grayed out) */
 export const READ_FEATURES = ["exact", "channels", "direct", "threads"];
 export const WRITE_FEATURES = ["write", "reactions", "members", "topics", "archive"];
-/** what a server can add by saying so (the features header); edit, delete and typing are writes */
+/** what a server can add by saying so (its capabilities); edit, delete and typing are writes */
 const OPTIONAL = new Set(["edit", "delete", "typing", "search", "files", "unread-from"]);
 const OPTIONAL_WRITES = new Set(["edit", "delete", "typing", "files", "unread-from"]);
 
@@ -48,7 +49,6 @@ export const FILES_MAX = 10;
 interface Answer {
   status: number;
   body: unknown;
-  features: string | null;
 }
 
 const st = {
@@ -58,7 +58,7 @@ const st = {
   messages: new Map<string, FfMessage>(),
   /** my sends in flight: message id → ChatForm's request id (the socket's echo settles the pending row) */
   sending: new Map<string, string>(),
-  /** what the server says it has beyond the base */
+  /** what the server says it has beyond the base (its capabilities' `features`) */
   extra: new Set<string>(),
   /** conversations, as last read (unread counts, kinds) */
   conversations: new Map<string, FfConversation>(),
@@ -95,11 +95,18 @@ function writing(what: string) {
 const has = (f: string) => st.extra.has(f);
 
 let probed: Promise<string[]> | null = null;
-/** the features, once the server has been asked (its features header comes with any messaging answer) */
+/** the features, once the server has been asked (`/me/messaging/capabilities`; a server without it has none extra) */
 export function probeFeatures(): Promise<string[]> {
-  probed ??= ff("GET", "/me/conversations?kind=direct").then(
-    () => features(),
-    () => {
+  probed ??= ff<{ features?: unknown }>("GET", "/me/messaging/capabilities").then(
+    (r) => {
+      st.extra = new Set(Array.isArray(r.body.features) ? r.body.features.filter((f): f is string => typeof f === "string") : []);
+      return features();
+    },
+    (e) => {
+      if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
+        st.extra = new Set();
+        return features();
+      }
       probed = null;
       return features();
     },
@@ -118,14 +125,6 @@ async function ff<T>(method: string, path: string, body?: unknown): Promise<{ st
   } catch (e) {
     throw e instanceof BackendError ? report(e) : e;
   }
-  if (a.features != null) {
-    st.extra = new Set(
-      a.features
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-    );
-  }
   if (a.status >= 200 && a.status < 300) return { status: a.status, body: a.body as T };
   throw new ApiError(a.status, words(a.status, a.body));
 }
@@ -142,9 +141,35 @@ function words(status: number, body: unknown): string {
 const enc = encodeURIComponent;
 const conv = (id: string) => `/me/conversations/${enc(id)}`;
 
+/** a line in the app's chat.log (counts and reasons, never content); best effort */
+export function diag(line: string) {
+  try {
+    void call(server(), "flowform_chat_log", { line }).catch(() => undefined);
+  } catch {
+    /* no desktop backend */
+  }
+}
+
+/** one of the server's conversations, read as Electron reads it (mapping.ts `readConversation`), or a refusal */
+function conversationOf(raw: unknown, where: string): FfConversation {
+  const c = readConversation(raw, st.me?.id);
+  if (typeof c === "string") {
+    diag(`${where}: a conversation couldn't be read (${c})`);
+    throw new ApiError(502, `flowform-server sent a conversation this app can't read (${c}).`);
+  }
+  return c;
+}
+
 /** who I am (the shell's session) and who I can talk to (the contact list), once per list load */
 async function loadPeople(): Promise<ChatParty[]> {
-  const [{ session }, contacts] = await Promise.all([import("../index"), ff<FfContact[]>("GET", "/me/message-contacts").then((r) => r.body)]);
+  const [{ session }, contacts] = await Promise.all([
+    import("../index"),
+    // the people list is a nicety (names for mentions, new conversations): without it, the conversations still come
+    ff<unknown>("GET", "/me/message-contacts").then(
+      (r) => (Array.isArray(r.body) ? r.body.map(readContact).filter((c): c is FfContact => !!c) : (diag(`contacts: not a list (${typeof r.body})`), [])),
+      (e: Error) => (diag(`contacts: ${e instanceof ApiError ? e.status : "error"} ${e.message.slice(0, 120)}`), [] as FfContact[]),
+    ),
+  ]);
   const me = await session();
   if (!me) throw new ApiError(401, "You're signed out.");
   st.me = { id: me.id, name: me.name, email: me.email, color: me.color, role: me.role };
@@ -161,7 +186,7 @@ function view(c: FfConversation, members?: FfMember[]): ChatChannelView {
 }
 
 async function channelView(id: string): Promise<ChatChannelView> {
-  const c = (await ff<FfConversation>("GET", conv(id))).body;
+  const c = conversationOf((await ff<unknown>("GET", conv(id))).body, "conversation");
   // a private channel's members come with it (open channels send a count: chat.ts)
   const members = c.kind === "channel" && c.visibility === "private" && c.joined ? await allMembers(id).catch(() => undefined) : undefined;
   return view(c, members);
@@ -184,8 +209,24 @@ const msg = (m: FfMessage): ChatMessage => {
   return toMessage(m, st.dir);
 };
 
-function page(r: { messages: FfMessage[]; next_before: number | null }): ChatPage {
-  return { messages: r.messages.map(msg), before: r.next_before != null, after: false };
+/** a message the server sent, read with Electron's defaults; null (and a log line) when it can't be */
+function readMsg(raw: unknown, where: string): FfMessage | null {
+  const m = readMessage(raw);
+  if (!m) diag(`${where}: a message couldn't be read`);
+  return m;
+}
+
+type FfPage = { messages: FfMessage[]; next_before?: number | null; next_after?: number | null };
+
+function page(raw: unknown, forward = false): ChatPage {
+  const r = (raw && typeof raw === "object" ? raw : {}) as FfPage;
+  if (!Array.isArray(r.messages)) {
+    diag(`page: no messages list (${raw === null ? "null" : typeof raw})`);
+    throw new ApiError(502, "flowform-server sent a page of messages this app can't read.");
+  }
+  const messages = r.messages.map((m) => readMsg(m, "page")).filter((m): m is FfMessage => !!m);
+  // a forward page (after=) is older-first and has older ones behind it
+  return { messages: messages.map(msg), before: forward || r.next_before != null, after: r.next_after != null };
 }
 
 /** the conversation a message is in (from what this window has seen) */
@@ -193,6 +234,49 @@ function messageOf(id: string): FfMessage {
   const m = st.messages.get(id);
   if (!m) throw new ApiError(404, "That message isn't loaded here any more. Open the conversation again.");
   return m;
+}
+
+/**
+ * The conversation list, asked for as Electron asks (`kind=dm`, then `kind=channel`: every flowform-server with
+ * messaging answers those), each conversation read with Electron's defaults; one that can't be read is left out and
+ * counted in chat.log, never the whole list.
+ */
+async function loadList() {
+  const people = await loadPeople();
+  const seen = new Set<string>();
+  const out: ChatChannelView[] = [];
+  const counts: string[] = [];
+  const skipped: Record<string, number> = {};
+  for (const kind of ["dm", "channel"]) {
+    const body = (await ff<unknown>("GET", `/me/conversations?kind=${kind}`)).body;
+    if (!Array.isArray(body)) {
+      diag(`list: kind=${kind} answered ${body === null ? "null" : typeof body}, not a list`);
+      throw new ApiError(502, `flowform-server's conversation list (${kind}) isn't a list this app can read.`);
+    }
+    counts.push(`${kind} ${body.length}`);
+    for (const raw of body) {
+      const c = readConversation(raw, st.me?.id);
+      if (typeof c === "string") {
+        skipped[c] = (skipped[c] ?? 0) + 1;
+        continue;
+      }
+      if (seen.has(c.conversation_id)) continue;
+      seen.add(c.conversation_id);
+      // someone the contact list didn't name (it failed, or they left): named from the conversation
+      for (const u of [...c.members.map((m) => m.user), ...(c.other_user ? [c.other_user] : [])]) {
+        if (u.display_name && !st.dir.people.has(u.user_id)) {
+          const p = partyOf(u);
+          st.dir.people.set(p.id, p);
+          people.push(p);
+        }
+      }
+      out.push(view(c));
+    }
+  }
+  const left = Object.entries(skipped).map(([why, n]) => `${n} ${why}`);
+  const shown = { dm: out.filter((c) => c.kind === "dm").length, group: out.filter((c) => c.kind === "group").length, channels: out.filter((c) => c.kind === "open" || c.kind === "private").length, member: out.filter((c) => c.me).length };
+  diag(`list: from server ${counts.join(", ")} -> shown ${out.length} (dm ${shown.dm}, group ${shown.group}, channel ${shown.channels}; member of ${shown.member}), people ${people.length}${left.length ? `, left out: ${left.join(", ")}` : ""}`);
+  return { channels: out, people, agents: [], online: [] };
 }
 
 // ---------------------------------------------------------------- the routes
@@ -210,9 +294,12 @@ const ROUTES: [method: string, pattern: RegExp, handler: Handler][] = [
 
   // the list
   ["GET", /^\/api\/chat$/, async () => {
-    const people = await loadPeople();
-    const list = (await ff<FfConversation[]>("GET", "/me/conversations?kind=all")).body;
-    return { channels: list.map((c) => view(c)), people, agents: [], online: [] };
+    try {
+      return await loadList();
+    } catch (e) {
+      diag(`list failed: ${e instanceof ApiError ? e.status : (e as Error)?.name} ${(e as Error)?.message?.slice(0, 160)}`);
+      throw e;
+    }
   }],
 
   // channels, dms and groups
@@ -232,7 +319,7 @@ const ROUTES: [method: string, pattern: RegExp, handler: Handler][] = [
     } else if (kind === "open" || kind === "private") {
       body = { kind: "channel", name: String(j.name ?? ""), description: String(j.topic ?? j.purpose ?? ""), visibility: kind === "private" ? "private" : "public" };
     } else throw new NotImplementedError(`a ${kind || "new"} conversation`);
-    const c = (await ff<FfConversation>("POST", "/me/conversations", body)).body;
+    const c = conversationOf((await ff<unknown>("POST", "/me/conversations", body)).body, "create");
     // a new channel's invitees (the server makes it with me alone)
     if (kind === "open" || kind === "private") for (const id of ids) await ff("POST", `${conv(c.conversation_id)}/members`, { user_id: id }).catch(() => undefined);
     return { channel: ids.length && (kind === "open" || kind === "private") ? await channelView(c.conversation_id) : view(c) };
@@ -243,11 +330,11 @@ const ROUTES: [method: string, pattern: RegExp, handler: Handler][] = [
     if (typeof j.name === "string") patch.name = j.name;
     if (typeof j.topic === "string") patch.description = j.topic;
     if (!Object.keys(patch).length) throw new NotImplementedError("starring and notification levels");
-    return { channel: view((await ff<FfConversation>("PATCH", conv(p[1]), patch)).body) };
+    return { channel: view(conversationOf((await ff<unknown>("PATCH", conv(p[1]), patch)).body, "update")) };
   }],
   ["POST", /^\/api\/chat\/channels\/([^/]+)\/join$/, async (p) => {
     writing("joining");
-    return { channel: view((await ff<FfConversation>("POST", `${conv(p[1])}/join`)).body) };
+    return { channel: view(conversationOf((await ff<unknown>("POST", `${conv(p[1])}/join`)).body, "join")) };
   }],
   ["POST", /^\/api\/chat\/channels\/([^/]+)\/leave$/, async (p) => {
     writing("leaving");
@@ -270,12 +357,14 @@ const ROUTES: [method: string, pattern: RegExp, handler: Handler][] = [
   ["GET", /^\/api\/chat\/channels\/([^/]+)\/messages$/, async (p, q) => {
     const limit = Math.max(1, Math.min(100, Number(q.get("limit")) || 50));
     const root = q.get("root");
-    if (root) return page((await ff<{ messages: FfMessage[]; next_before: number | null }>("GET", `${conv(p[1])}/messages/${enc(root)}/thread?limit=100`)).body);
+    if (root) return page((await ff<unknown>("GET", `${conv(p[1])}/messages/${enc(root)}/thread?limit=100`)).body);
     const before = Number(q.get("before"));
-    // `after`, `around` and `since` (jump to a message, catch up) have no flowform-server paging yet: the newest page,
-    // which is what catch-up wants unless more than a page was missed (gap map S3)
-    const path = before > 0 ? `${conv(p[1])}/messages?before=${before}&limit=${limit}` : `${conv(p[1])}/messages?limit=${q.has("since") ? 100 : limit}`;
-    return page((await ff<{ messages: FfMessage[]; next_before: number | null }>("GET", path)).body);
+    if (before > 0) return page((await ff<unknown>("GET", `${conv(p[1])}/messages?before=${before}&limit=${limit}`)).body);
+    // catch-up (`since`) and reading forward (`after`): exact on a server with the after cursor; otherwise the newest
+    // page, which is what catch-up wants unless more than a page was missed. `around` (jump to a message) is newest.
+    const from = Math.floor(Number(q.get("since") ?? q.get("after")));
+    if (from > 0 && has("history_after")) return page((await ff<unknown>("GET", `${conv(p[1])}/messages?after=${from}&limit=${q.has("since") ? 100 : limit}`)).body, true);
+    return page((await ff<unknown>("GET", `${conv(p[1])}/messages?limit=${q.has("since") ? 100 : limit}`)).body);
   }],
 
   // writing
@@ -288,7 +377,8 @@ const ROUTES: [method: string, pattern: RegExp, handler: Handler][] = [
     const id = messageIdFor(typeof j.request_id === "string" ? j.request_id : undefined);
     if (typeof j.request_id === "string") st.sending.set(id, j.request_id);
     try {
-      const m = (await ff<FfMessage>("POST", `${conv(p[1])}/messages`, { message_id: id, body, ...(j.root ? { thread_root_message_id: String(j.root) } : {}) })).body;
+      const m = readMsg((await ff<unknown>("POST", `${conv(p[1])}/messages`, { message_id: id, body, ...(j.root ? { thread_root_message_id: String(j.root) } : {}) })).body, "send");
+      if (!m) throw new ApiError(502, "Sent, but flowform-server's answer couldn't be read. It shows when the conversation reloads.");
       return { message: msg(m) };
     } finally {
       // the echo may come after the answer: keep the pairing a little longer
@@ -302,14 +392,17 @@ const ROUTES: [method: string, pattern: RegExp, handler: Handler][] = [
     const m = messageOf(p[1]);
     const body = markdownToBody(handlesToNames(String(j.text ?? ""), st.dir));
     if (bodyLength(body) > BODY_MAX_CHARS) throw new ApiError(400, `That's longer than flowform-server takes (${BODY_MAX_CHARS} characters).`);
-    return { message: msg((await ff<FfMessage>("PUT", `${conv(m.conversation_id)}/messages/${enc(m.message_id)}`, { body })).body) };
+    const edited = readMsg((await ff<unknown>("PATCH", `${conv(m.conversation_id)}/messages/${enc(m.message_id)}`, { body })).body, "edit");
+    if (!edited) throw new ApiError(502, "Edited, but flowform-server's answer couldn't be read. It shows when the conversation reloads.");
+    return { message: msg(edited) };
   }],
   ["DELETE", /^\/api\/chat\/messages\/([^/]+)$/, async (p) => {
     writing("removing a message");
     if (!has("delete")) throw new NotImplementedError("removing a message");
     const m = messageOf(p[1]);
-    await ff("DELETE", `${conv(m.conversation_id)}/messages/${enc(m.message_id)}`);
-    keep({ ...m, body: "", attachments: [], deleted_at: Math.floor(Date.now() / 1000) });
+    // the server keeps the row as a tombstone and answers with it
+    const tomb = readMsg((await ff<unknown>("DELETE", `${conv(m.conversation_id)}/messages/${enc(m.message_id)}`)).body, "delete");
+    if (tomb) msg(tomb);
     return { ok: true };
   }],
   ["POST", /^\/api\/chat\/messages\/([^/]+)\/react$/, async (p, _q, j) => {
@@ -420,14 +513,14 @@ export class FlowformChatSocket {
     const cid = String(f.conversation_id ?? "");
     switch (f.type) {
       case "message_created": {
-        const m = f.message as FfMessage;
-        if (!m?.message_id) return;
+        const m = readMsg(f.message, "socket message_created");
+        if (!m) return;
         this.emit({ t: "message", message: msg(m), ...(st.sending.has(m.message_id) ? { requestId: st.sending.get(m.message_id) } : {}) });
         return;
       }
       case "message_updated": {
-        const m = f.message as FfMessage;
-        if (m?.message_id) this.emit({ t: "message-changed", message: msg(m) });
+        const m = readMsg(f.message, "socket message_updated");
+        if (m) this.emit({ t: "message-changed", message: msg(m) });
         return;
       }
       case "reaction_changed": {

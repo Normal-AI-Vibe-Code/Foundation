@@ -216,6 +216,11 @@ async fn invoke(
             service.close_chat_socket();
             Value::Null
         }
+        // the app writes these to chat.log; the harness prints them (the e2e reads the page's lines)
+        "flowform_chat_log" => {
+            eprintln!("chat.log page {}", args["line"].as_str().unwrap_or(""));
+            Value::Null
+        }
         "flowform_close_room" => {
             service.close_room(&arg(args, "room", "room").unwrap_or_default());
             Value::Null

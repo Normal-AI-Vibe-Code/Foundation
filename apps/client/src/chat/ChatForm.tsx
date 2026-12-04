@@ -466,6 +466,17 @@ function ChatTabView({ user: foundationUser, s, route }: { user: UserInfo; s: Ch
     main = <MentionsView notices={notices.list} seen={notices.seen} channels={s.channels} busy={notices.busy} why={notices.listed ? "" : notices.why} unseen={unseen} onOpen={(n) => openNotice(n, true)} onAll={seeAllNotices} />;
   } else if (route.view === "search") {
     main = <SearchView q={route.q} hits={hits} busy={searching} why={searchWhy} onOpen={(h) => go(h.message.root ? { channel: h.channel.id, thread: h.message.root, at: h.message.seq } : { channel: h.channel.id, at: h.message.seq })} />;
+  } else if (!channel && s.status === "offline") {
+    // the list didn't come: said, never an empty list that looks like no conversations
+    main = (
+      <div className="chat-tab-empty" role="alert" data-chat-list-error>
+        <h2>The conversations didn't come</h2>
+        <p>{s.why || "The chat server didn't answer."}</p>
+        <button type="button" className="f-pill" onClick={() => refreshList()}>
+          Try again
+        </button>
+      </div>
+    );
   } else if (!channel) {
     main = (
       <div className="chat-tab-empty">

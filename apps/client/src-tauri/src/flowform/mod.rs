@@ -23,6 +23,7 @@
 pub mod auth;
 pub mod backoff;
 pub mod chat;
+pub mod chatlog;
 pub mod commands;
 pub mod http;
 pub mod keychain;

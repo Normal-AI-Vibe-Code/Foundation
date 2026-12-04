@@ -18,11 +18,14 @@ import { defineConfig } from "@playwright/test";
 
 const FLOWFORM_PORT = process.env.E2E_FLOWFORM_PORT ?? "18734";
 const FLOWFORM_GATED_PORT = process.env.E2E_FLOWFORM_GATED_PORT ?? "18736";
+// a second, ordinary server: switching servers (messages.spec.ts)
+const FLOWFORM_B_PORT = process.env.E2E_FLOWFORM_B_PORT ?? "18738";
 const HARNESS_PORT = process.env.E2E_HARNESS_PORT ?? "18735";
 const CLIENT_PORT = process.env.E2E_FF_CLIENT_PORT ?? "1460";
 
 process.env.E2E_FLOWFORM = `http://127.0.0.1:${FLOWFORM_PORT}`;
 process.env.E2E_FLOWFORM_GATED = `http://127.0.0.1:${FLOWFORM_GATED_PORT}`;
+process.env.E2E_FLOWFORM_B = `http://127.0.0.1:${FLOWFORM_B_PORT}`;
 process.env.E2E_HARNESS = `http://127.0.0.1:${HARNESS_PORT}`;
 
 export default defineConfig({
@@ -47,6 +50,14 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 60_000,
       stdout: "pipe",
+    },
+    {
+      command: `node local-server.mjs --port ${FLOWFORM_B_PORT}`,
+      cwd: ".",
+      env: { FLOWFORM_ALLOWLIST_SEED: "@flowform.test" },
+      url: `http://127.0.0.1:${FLOWFORM_B_PORT}/maintenance`,
+      reuseExistingServer: false,
+      timeout: 60_000,
     },
     {
       command: `node local-server.mjs --port ${FLOWFORM_GATED_PORT} --min-client 99.0.0`,

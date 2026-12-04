@@ -84,6 +84,104 @@ export interface FfConversation {
   created_at: number;
 }
 
+// ---------------------------------------------------------------- what the server sent, read as Electron reads it
+
+/*
+ * Servers differ in what they send (an older one leaves out `kind`, `members`, `joined`, `reactions`, …). These read
+ * an answer with flowform-desktop's own defaults (`main/workspace/messages.ts`, its zod wire schemas): a missing
+ * field takes Electron's default, never "not a member" or "no kind". What can't be read at all (no id, an unknown
+ * kind) is left out and counted, one conversation at a time, never the whole list.
+ */
+
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+const str = (x: unknown): string | null => (typeof x === "string" ? x : null);
+const num = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) ? x : null);
+const SERVER_ID = /^[A-Za-z0-9_:-]{1,128}$/;
+const id = (x: unknown): string | null => (typeof x === "string" && SERVER_ID.test(x) ? x : null);
+
+export const CONVERSATION_KINDS = ["direct", "group_dm", "channel"] as const;
+
+export function readContact(x: unknown): FfContact | null {
+  if (!isObj(x)) return null;
+  const user_id = str(x.user_id);
+  if (!user_id) return null;
+  return { user_id, display_name: str(x.display_name) ?? "", avatar_url: str(x.avatar_url), kind: str(x.kind) ?? "person" };
+}
+
+function readMember(x: unknown): FfMember | null {
+  if (!isObj(x)) return null;
+  const user = readContact(x.user);
+  if (!user) return null;
+  return { user, role: str(x.role) ?? "member", joined_at: num(x.joined_at) ?? 0 };
+}
+
+export function readMessage(x: unknown): FfMessage | null {
+  if (!isObj(x)) return null;
+  const message_id = id(x.message_id);
+  const conversation_id = id(x.conversation_id);
+  const sequence = num(x.sequence);
+  if (!message_id || !conversation_id || sequence == null) return null;
+  const reactions = Array.isArray(x.reactions)
+    ? x.reactions.flatMap((r) => (isObj(r) && typeof r.emoji_name === "string" && Array.isArray(r.user_ids) ? [{ emoji_name: r.emoji_name, user_ids: r.user_ids.filter((u): u is string => typeof u === "string") }] : []))
+    : [];
+  const attachments = Array.isArray(x.attachments)
+    ? x.attachments.flatMap((a) =>
+        isObj(a) && typeof a.file_id === "string"
+          ? [{ file_id: a.file_id, revision_id: str(a.revision_id) ?? "", display_name: str(a.display_name) ?? "a file", kind: str(a.kind) ?? "file", mime_type: str(a.mime_type), size_bytes: num(a.size_bytes) ?? 0, deleted: a.deleted === true }]
+          : [],
+      )
+    : [];
+  return {
+    message_id,
+    conversation_id,
+    sender_user_id: str(x.sender_user_id) ?? "",
+    body: str(x.body) ?? "",
+    sequence,
+    created_at: num(x.created_at) ?? 0,
+    thread_root_message_id: id(x.thread_root_message_id),
+    thread_reply_count: num(x.thread_reply_count) ?? 0,
+    reactions,
+    attachments,
+    foundation: isObj(x.foundation) ? (x.foundation as FfMessage["foundation"]) : null,
+    edited_at: num(x.edited_at),
+    deleted_at: num(x.deleted_at),
+  };
+}
+
+/** why a conversation was left out, for the diagnostic log (never its content) */
+export type Unread = "not an object" | "no id" | `unknown kind ${string}`;
+
+export function readConversation(x: unknown, meId = ""): FfConversation | Unread {
+  if (!isObj(x)) return "not an object";
+  const conversation_id = id(x.conversation_id);
+  if (!conversation_id) return "no id";
+  const kind = x.kind == null ? "direct" : str(x.kind);
+  if (!kind || !(CONVERSATION_KINDS as readonly string[]).includes(kind)) return `unknown kind ${String(x.kind).slice(0, 24)}`;
+  const other = readContact(x.other_user);
+  let members = Array.isArray(x.members) ? x.members.map(readMember).filter((m): m is FfMember => !!m) : [];
+  // an older server sends a direct conversation's other person only
+  if (!members.length && kind === "direct" && other) {
+    members = [...(meId && meId !== other.user_id ? [{ user: { user_id: meId, display_name: "", avatar_url: null, kind: "person" }, role: "member", joined_at: 0 }] : []), { user: other, role: "member", joined_at: 0 }];
+  }
+  const visibility = x.visibility === "public" || x.visibility === "private" ? x.visibility : null;
+  return {
+    conversation_id,
+    kind,
+    name: str(x.name),
+    description: str(x.description),
+    visibility,
+    members,
+    member_count: num(x.member_count) ?? members.length,
+    my_role: str(x.my_role),
+    ...(other ? { other_user: other } : {}),
+    joined: x.joined !== false,
+    archived_at: num(x.archived_at),
+    last_message: readMessage(x.last_message),
+    unread_count: Math.max(0, num(x.unread_count) ?? 0),
+    created_at: num(x.created_at) ?? 0,
+  };
+}
+
 // ---------------------------------------------------------------- who's who
 
 /** the people this window knows (the contact list and me), for names, handles and mentions */

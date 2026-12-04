@@ -61,8 +61,6 @@ fn closed_frame(close: Option<tungstenite::protocol::CloseFrame>) -> Stop {
 const MAINTENANCE_POLL: Duration = Duration::from_secs(30);
 /// A request body the webview may send (a message is at most 4000 characters on the server).
 pub const MAX_CALL_BODY: usize = 64 * 1024;
-/// The header a server uses to say which optional messaging features it has (`edit,delete,typing`).
-pub const FEATURES_HEADER: &str = "x-flowform-messaging-features";
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -83,8 +81,6 @@ pub struct ChatAnswer {
     pub status: u16,
     /// The JSON body; `null` when empty (204); `{"error": <text>}` when the body isn't JSON.
     pub body: Value,
-    /// The server's [`FEATURES_HEADER`], when it sends one.
-    pub features: Option<String>,
 }
 
 /// A path segment: an id (hex or uuid, with or without dashes) or a reaction name.
@@ -121,14 +117,16 @@ pub fn allowed(method: &str, path_and_query: &str) -> bool {
     let m = method;
     match parts.as_slice() {
         ["me", "message-contacts"] => m == "GET",
+        // what the server's messaging has (edit, delete, the after cursor); 404 on older servers
+        ["me", "messaging", "capabilities"] => m == "GET",
         ["me", "conversations"] => matches!(m, "GET" | "POST"),
         ["me", "conversations", _] => matches!(m, "GET" | "PATCH"),
         ["me", "conversations", _, "members"] => matches!(m, "GET" | "POST"),
         ["me", "conversations", _, "members", _] => m == "DELETE",
         ["me", "conversations", _, "join" | "leave" | "archive" | "read"] => m == "POST",
         ["me", "conversations", _, "messages"] => matches!(m, "GET" | "POST"),
-        // edit and delete (a server that advertises them; others answer 404/405)
-        ["me", "conversations", _, "messages", _] => matches!(m, "PUT" | "PATCH" | "DELETE"),
+        // edit and delete (a server whose capabilities list them; others answer 404/405)
+        ["me", "conversations", _, "messages", _] => matches!(m, "PATCH" | "DELETE"),
         ["me", "conversations", _, "messages", _, "thread"] => m == "GET",
         ["me", "conversations", _, "messages", _, "reactions", _] => {
             matches!(m, "PUT" | "DELETE")
@@ -173,11 +171,7 @@ pub async fn call(
             serde_json::json!({ "error": String::from_utf8_lossy(&bytes).chars().take(400).collect::<String>() })
         })
     };
-    Ok(ChatAnswer {
-        status,
-        body,
-        features: headers.get(FEATURES_HEADER),
-    })
+    Ok(ChatAnswer { status, body })
 }
 
 /// The refusals that are the shell's to show (update, maintenance, signed out). Anything else
@@ -218,7 +212,8 @@ enum Command {
     Close,
 }
 
-/// The app's side of a running `/ws/me` session.
+/// The app's side of a running `/ws/me` session (a clone closes the same session).
+#[derive(Clone)]
 pub struct ChatSocketHandle {
     cmd: mpsc::UnboundedSender<Command>,
 }
@@ -481,7 +476,8 @@ mod tests {
                 format!("/me/conversations/{c}/messages?before=12&limit=50"),
             ),
             ("POST", format!("/me/conversations/{c}/messages")),
-            ("PUT", format!("/me/conversations/{c}/messages/{m}")),
+            ("GET", "/me/messaging/capabilities".to_string()),
+            ("PATCH", format!("/me/conversations/{c}/messages/{m}")),
             ("DELETE", format!("/me/conversations/{c}/messages/{m}")),
             (
                 "GET",
@@ -506,6 +502,8 @@ mod tests {
             ("GET", "/me/files".into()),
             ("DELETE", "/me/conversations".into()),
             ("DELETE", format!("/me/conversations/{c}")),
+            ("PUT", format!("/me/conversations/{c}/messages/{m}")),
+            ("POST", "/me/messaging/capabilities".into()),
             ("GET", format!("/me/conversations/{c}/../../admin/users")),
             ("GET", format!("/me/conversations/{c}/%2e%2e/admin")),
             ("GET", "/me/conversations/a/b/c/d/e/f/g".into()),

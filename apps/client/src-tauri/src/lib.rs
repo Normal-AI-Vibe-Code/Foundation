@@ -43,6 +43,7 @@ pub fn run() {
             flowform::commands::flowform_open_room,
             flowform::commands::flowform_close_room,
             flowform::commands::flowform_chat_call,
+            flowform::commands::flowform_chat_log,
             flowform::commands::flowform_chat_open,
             flowform::commands::flowform_chat_send,
             flowform::commands::flowform_chat_close

@@ -9,7 +9,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { ChatChannelView, ChatMessage } from "@foundation/protocol";
 import { chatCan } from "../src/chat/serverLogic.ts";
-import { FlowformChatSocket, chatImplemented, chatRequest, features, resetChatAdapter, setChatWrites } from "../src/backend/chat/index.ts";
+import { FlowformChatSocket, chatImplemented, chatRequest, features, probeFeatures, resetChatAdapter, setChatWrites } from "../src/backend/chat/index.ts";
 import { directory, handlesToNames, kindOf, messageIdFor, namesToHandles, partyOf, toChannel, toMessage, withReaction, type FfConversation, type FfMessage } from "../src/backend/chat/mapping.ts";
 import { REACTIONS, REACTION_GLYPHS, reactionGlyph, reactionName } from "../src/backend/chat/reactions.ts";
 import { RICH_PREFIX, bodyPlainText, bodyToMarkdown, markdownToBody, parseRich } from "../src/backend/chat/richText.ts";
@@ -207,12 +207,14 @@ test("ChatForm's markdown goes as Electron's rich text when it has formatting, e
     { type: "p", inlines: [{ text: "para one" }] },
     { type: "p", inlines: [{ text: "para two" }] },
   ]);
+  // a bold, italic run (Electron's toolbar can make one) comes back as one run, not "*" + bold + "*"
+  assert.deepEqual(doc("***both*** x").blocks, [{ type: "p", inlines: [{ text: "both", bold: true, italic: true }, { text: " x" }] }]);
   // **bold** at a line's start is a paragraph, not a list
   assert.deepEqual(doc("**hey** you").blocks, [{ type: "p", inlines: [{ text: "hey", bold: true }, { text: " you" }] }]);
 });
 
 test("markdown → rich → markdown keeps what ChatForm's toolbar makes", () => {
-  for (const md of ["**b** and *i*", "<u>u</u> ~~s~~ `c`", "[link](https://example.com)", "> quoted", "- a\n- b", "1. a\n2. b", "```\nx\n```", "one\n\ntwo"]) {
+  for (const md of ["***both*** then **b**", "**b** and *i*", "<u>u</u> ~~s~~ `c`", "[link](https://example.com)", "> quoted", "- a\n- b", "1. a\n2. b", "```\nx\n```", "one\n\ntwo"]) {
     assert.equal(bodyToMarkdown(markdownToBody(md)), md, md);
   }
 });
@@ -238,23 +240,36 @@ test("flowform-server's features: exactly what's listed; Josh's chat servers kee
 
 type Call = { method: string; path: string; body?: unknown };
 let calls: Call[] = [];
-let header: string | null = null;
+/** the lines the adapter wrote to chat.log */
+let logs: string[] = [];
+/** what `/me/messaging/capabilities` lists; null: an older server (404) */
+let caps: string[] | null = null;
 function serve(table: (c: Call) => { status: number; body: unknown }) {
   calls = [];
+  logs = [];
   setInvoke(async <T,>(cmd: string, args: Record<string, unknown> = {}) => {
     if (cmd === "flowform_session") return { user_id: ME, display_name: "Ed Itor", email: "ed@flowform.test", avatar_url: null, role: "user" } as T;
     if (cmd === "flowform_chat_close") return null as T;
+    if (cmd === "flowform_chat_log") {
+      logs.push(String(args.line));
+      return null as T;
+    }
     if (cmd !== "flowform_chat_call") throw { kind: "invalid", message: `no ${cmd}` };
     const c = args.call as Call;
     calls.push(c);
     const a = table(c);
-    return { ...a, features: header } as T;
+    return a as T;
   });
 }
 const contacts = [contact(ED2, "Maya Vega"), contact(FOUNDATION, "Flowform Foundation", "foundation")];
 function flowform(c: Call): { status: number; body: unknown } {
+  if (c.path === "/me/messaging/capabilities") return caps ? { status: 200, body: { version: 1, features: caps, limits: { body_max_chars: 4000 }, reaction_names: [] } } : { status: 404, body: { error: "not found" } };
+  if (c.path.startsWith(`/me/conversations/${DM.conversation_id}/messages?after=`)) return { status: 200, body: { messages: [{ ...MSG, message_id: "n1", sequence: 8 }], next_before: 7, next_after: null } };
+  if (c.method === "PATCH" && c.path === `/me/conversations/${DM.conversation_id}/messages/${MSG.message_id}`) return { status: 200, body: { ...MSG, body: (c.body as { body: string }).body, edited_at: 1796344100 } };
+  if (c.method === "DELETE" && c.path === `/me/conversations/${DM.conversation_id}/messages/${MSG.message_id}`) return { status: 200, body: { ...MSG, body: "", reactions: [], deleted_at: 1796344200 } };
   if (c.path === "/me/message-contacts") return { status: 200, body: contacts };
-  if (c.path === "/me/conversations?kind=all") return { status: 200, body: [DM, GENERAL] };
+  if (c.path === "/me/conversations?kind=dm") return { status: 200, body: [DM] };
+  if (c.path === "/me/conversations?kind=channel") return { status: 200, body: [GENERAL] };
   if (c.path.startsWith(`/me/conversations/${DM.conversation_id}/messages?`)) return { status: 200, body: { messages: [MSG], next_before: 3 } };
   if (c.path.startsWith(`/me/conversations/${DM.conversation_id}/messages/${MSG.message_id}/thread`)) return { status: 200, body: { messages: [MSG, { ...MSG, message_id: "r1", sequence: 9, thread_root_message_id: MSG.message_id, body: "reply" }], next_before: null } };
   if (c.method === "POST" && c.path === `/me/conversations/${DM.conversation_id}/messages`) {
@@ -273,7 +288,7 @@ beforeEach(() => {
   setChatWrites(false);
   setInvoke(null);
   setChannelOpener(null);
-  header = null;
+  caps = null;
 });
 
 test("the list: conversations and people (me first), from two calls", async () => {
@@ -352,9 +367,41 @@ test("writing (Send): the body in Electron's format, the request id as the messa
   assert.deepEqual(calls.at(-1), { method: "POST", path: `/me/conversations/${DM.conversation_id}/read`, body: { through_sequence: 9 } });
   // edit and delete wait for the server to say it has them
   await assert.rejects(chatRequest(`/api/chat/messages/${MSG.message_id}`, { method: "POST", json: { text: "x" } }), (e) => isNotImplemented(e));
-  header = "edit,delete,typing";
+});
+
+test("the server's capabilities: edit (PATCH), delete (a tombstone back), the exact after cursor; an older server has none", async () => {
+  setChatWrites(true);
+  serve(flowform);
+  // an older server: no capabilities route, so nothing extra, and catch-up is the newest page
+  caps = null;
+  assert.equal((await probeFeatures()).includes("edit"), false);
   await chatRequest("/api/chat");
-  assert.ok(features().includes("edit") && features().includes("delete") && features().includes("typing"));
+  await chatRequest(`/api/chat/channels/${DM.conversation_id}/messages?since=7&limit=200`);
+  assert.equal(calls.at(-1)!.path, `/me/conversations/${DM.conversation_id}/messages?limit=100`);
+  resetChatAdapter();
+  caps = ["edit", "delete", "history_after", "direct_created_event"];
+  const f = await probeFeatures();
+  assert.ok(f.includes("edit") && f.includes("delete"));
+  assert.equal(f.includes("typing"), false, "no typing until the server has it");
+  assert.equal(f.includes("history_after"), false, "the cursor is the adapter's, not a ChatForm feature");
+  assert.equal(chatCan(true, f, "edit"), true);
+  await chatRequest("/api/chat");
+  await chatRequest(`/api/chat/channels/${DM.conversation_id}/messages?limit=50`);
+  // catch-up after a reconnect: exact, oldest first, with older ones behind it
+  const caught = await chatRequest<{ messages: ChatMessage[]; before: boolean; after: boolean }>(`/api/chat/channels/${DM.conversation_id}/messages?since=7&limit=200`);
+  assert.equal(calls.at(-1)!.path, `/me/conversations/${DM.conversation_id}/messages?after=7&limit=100`);
+  assert.deepEqual([caught.messages[0].seq, caught.before, caught.after], [8, true, false]);
+  // edit: PATCH with the body in Electron's format
+  const { message: edited } = await chatRequest<{ message: ChatMessage }>(`/api/chat/messages/${MSG.message_id}`, { method: "POST", json: { text: "now **bold**" } });
+  assert.equal(calls.at(-1)!.method, "PATCH");
+  assert.match((calls.at(-1)!.body as { body: string }).body, /^flowform-rich-v1:/);
+  assert.equal(edited.text, "now **bold**");
+  assert.equal(edited.editedAt, 1796344100_000);
+  // delete: the server's tombstone is what this window keeps
+  assert.deepEqual(await chatRequest(`/api/chat/messages/${MSG.message_id}`, { method: "DELETE", json: { confirm: true } }), { ok: true });
+  assert.equal(calls.at(-1)!.method, "DELETE");
+  const { message: after } = await chatRequest<{ message: ChatMessage }>(`/api/chat/messages/${MSG.message_id}/react`, { method: "POST", json: { emoji: "👍", on: false } });
+  assert.deepEqual([after.text, after.deletedAt], ["", 1796344200_000], "the window holds the tombstone");
 });
 
 test("unmapped routes are 'To be implemented'", async () => {
@@ -417,4 +464,87 @@ test("/ws/me as ChatForm's socket: hello on connect, events numbered, my send's 
   push(JSON.stringify({ type: "message_created", message: { ...MSG, message_id: "late" } }));
   await new Promise((ok) => setTimeout(ok, 10));
   assert.equal(got.length, 8, "nothing after close");
+});
+
+// ---------------------------------------------------------------- servers that answer differently (the preview on production)
+
+test("the list is asked for as Electron asks (kind=dm, kind=channel), and says what it found in chat.log", async () => {
+  serve(flowform);
+  await chatRequest("/api/chat");
+  assert.deepEqual(
+    calls.filter((c) => c.path.startsWith("/me/conversations")).map((c) => c.path),
+    ["/me/conversations?kind=dm", "/me/conversations?kind=channel"],
+  );
+  assert.ok(!calls.some((c) => c.path.includes("kind=all")));
+  const line = logs.find((l) => l.startsWith("list:"));
+  assert.match(line ?? "", /from server dm 1, channel 1 -> shown 2 \(dm 1, group 0, channel 1; member of 2\)/);
+});
+
+test("an older server's shapes: missing kind, members, joined, counts, reactions still show, as members", async () => {
+  const bare = {
+    conversation_id: "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+    other_user: contact(ED2, "Maya Vega"),
+    last_message: { message_id: "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b", conversation_id: "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a", sender_user_id: ED2, body: "hi", sequence: 4, created_at: 1796343985 },
+    unread_count: 1,
+    created_at: 1796343900,
+  };
+  const oldChannel = { conversation_id: "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c", kind: "channel", name: "flowform-communication", visibility: "public", unread_count: 0, created_at: 1796343900 };
+  serve((c) =>
+    c.path === "/me/conversations?kind=dm" ? { status: 200, body: [bare] } : c.path === "/me/conversations?kind=channel" ? { status: 200, body: [oldChannel] } : flowform(c),
+  );
+  const r = await chatRequest<{ channels: ChatChannelView[] }>("/api/chat");
+  const [dm, ch] = r.channels;
+  assert.equal(dm.kind, "dm", "no kind is a direct conversation (Electron's default)");
+  assert.ok(dm.me, "no joined field is joined (Electron's default), not hidden");
+  assert.deepEqual(dm.members?.map((m) => m.id), [ME, ED2], "a direct conversation's people come from other_user");
+  assert.equal(dm.unread, 1);
+  assert.equal(dm.lastText, "hi");
+  assert.equal(ch.kind, "open");
+  assert.equal(ch.name, "flowform-communication");
+  assert.ok(ch.me);
+});
+
+test("a conversation of a kind this app doesn't know is left out and counted; the rest show", async () => {
+  serve((c) => (c.path === "/me/conversations?kind=dm" ? { status: 200, body: [DM, { ...DM, conversation_id: "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d", kind: "foundation_thread" }, { name: "no id" }] } : flowform(c)));
+  const r = await chatRequest<{ channels: ChatChannelView[] }>("/api/chat");
+  assert.deepEqual(r.channels.map((c) => c.id), [DM.conversation_id, GENERAL.conversation_id]);
+  assert.match(logs.find((l) => l.startsWith("list:")) ?? "", /left out: 1 unknown kind foundation_thread, 1 no id/);
+});
+
+test("no contact list (404): the conversations still come, their people named from the conversations", async () => {
+  serve((c) => (c.path === "/me/message-contacts" ? { status: 404, body: { error: "not found" } } : flowform(c)));
+  const r = await chatRequest<{ channels: ChatChannelView[]; people: { id: string; name: string }[] }>("/api/chat");
+  assert.equal(r.channels.length, 2);
+  assert.ok(r.people.some((p) => p.name === "Maya Vega"));
+  assert.ok(logs.some((l) => l.startsWith("contacts: 404")));
+});
+
+test("a list that isn't a list is an error with a sentence (never an empty list), and logged", async () => {
+  serve((c) => (c.path === "/me/conversations?kind=dm" ? { status: 200, body: { conversations: [DM] } } : flowform(c)));
+  await assert.rejects(chatRequest("/api/chat"), (e: Error & { status?: number }) => e.status === 502 && /isn't a list/.test(e.message));
+  assert.ok(logs.some((l) => l.startsWith("list: kind=dm answered object")));
+  assert.ok(logs.some((l) => l.startsWith("list failed: 502")));
+  // a refusal from the server is said too (e.g. a server that doesn't know a kind)
+  serve((c) => (c.path === "/me/conversations?kind=dm" ? { status: 400, body: { error: "kind must be direct, dm, channel, or all" } } : flowform(c)));
+  await assert.rejects(chatRequest("/api/chat"), (e: Error & { status?: number }) => e.status === 400 && /kind must be/.test(e.message));
+});
+
+test("chat.log lines carry counts and reasons, never what anyone wrote or who", async () => {
+  serve(flowform);
+  await chatRequest("/api/chat");
+  await chatRequest(`/api/chat/channels/${DM.conversation_id}/messages?limit=50`);
+  const all = logs.join("\n");
+  for (const secret of ["hello", "reply in thread", "Maya Vega", "Ed Itor", "Everyone"]) assert.ok(!all.includes(secret), secret);
+});
+
+test("messages missing optional fields still read; one that can't be read is dropped, not the page", async () => {
+  serve((c) =>
+    c.path.startsWith(`/me/conversations/${DM.conversation_id}/messages?`)
+      ? { status: 200, body: { messages: [{ message_id: "4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e", conversation_id: DM.conversation_id, sender_user_id: ED2, body: "bare", sequence: 3, created_at: 1 }, { body: "no ids" }], next_before: null } }
+      : flowform(c),
+  );
+  await chatRequest("/api/chat");
+  const p = await chatRequest<{ messages: ChatMessage[] }>(`/api/chat/channels/${DM.conversation_id}/messages?limit=50`);
+  assert.deepEqual(p.messages.map((m) => [m.text, m.reactions.length, m.replyCount]), [["bare", 0, 0]]);
+  assert.ok(logs.some((l) => l === "page: a message couldn't be read"));
 });
