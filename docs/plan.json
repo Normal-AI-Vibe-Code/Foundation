@@ -1,7 +1,7 @@
 {
   "about": "Foundation's plan as a kanban. GitHub issues are where the team moves cards; this file is the local copy the app shows in Settings → Plan. `npm run plan:push` writes it to GitHub, `npm run plan:pull` reads the issues back. Columns: needs-you (waits on a person: a key, an install, a decision), backlog, next, doing, review (built, waiting to merge or to be checked by a person), done.",
   "repo": "joshleong/Foundation",
-  "syncedAt": "2026-12-04T22:44:26.010Z",
+  "syncedAt": "2026-12-04T22:48:13.865Z",
   "columns": [
     {
       "id": "needs-you",
@@ -2819,7 +2819,8 @@
       "milestone": "polish",
       "area": "notes",
       "status": "review",
-      "body": "Josh, 2026-12-04: \"It's hard to resize things on the mac while creating them, especially on notes … make sure we can copy paste things here on the mac using the standard mac shortcuts as well\", \"Copy paste these notes would be helpful\", \"command b to bold in text mode would be helpful\". Built (SPEC §0.33): while a note's toolbar hangs under it, its bottom edge and corners sit at the toolbar's foot (they were hidden) and pulling them keeps the caret; ⌘C copies a card picked by its bar (focus on the shell's <main> no longer blocks it) and the note you're writing in when no words are picked, from the key itself (a copy the page starts) with WebKit's before-events answered for the Edit menu; the clipboard's plain text is the card's words, the marker beside it; ⌘B/⌘I/⌘U taken by the note on the live selection (WebKit has no Format menu in the app), and ⌘B/⌘I wrap ** and * in the markdown; a paste WebKit aims at words nobody is writing in is the grid's. Checked: e2e/note-keys.spec.ts in Chromium and WebKit (6/6), test/note-wrap.test.ts, test/keys.test.ts, card-chrome/files/cad-feed specs. Review: try it in the installed Mac app (WKWebView), including Edit → Copy/Paste from the menu bar."
+      "body": "Josh, 2026-12-04: \"It's hard to resize things on the mac while creating them, especially on notes … make sure we can copy paste things here on the mac using the standard mac shortcuts as well\", \"Copy paste these notes would be helpful\", \"command b to bold in text mode would be helpful\". Built (SPEC §0.33): while a note's toolbar hangs under it, its bottom edge and corners sit at the toolbar's foot (they were hidden) and pulling them keeps the caret; ⌘C copies a card picked by its bar (focus on the shell's <main> no longer blocks it) and the note you're writing in when no words are picked, from the key itself (a copy the page starts) with WebKit's before-events answered for the Edit menu; the clipboard's plain text is the card's words, the marker beside it; ⌘B/⌘I/⌘U taken by the note on the live selection (WebKit has no Format menu in the app), and ⌘B/⌘I wrap ** and * in the markdown; a paste WebKit aims at words nobody is writing in is the grid's. Checked: e2e/note-keys.spec.ts in Chromium and WebKit (6/6), test/note-wrap.test.ts, test/keys.test.ts, card-chrome/files/cad-feed specs. Review: try it in the installed Mac app (WKWebView), including Edit → Copy/Paste from the menu bar.",
+      "issue": 285
     }
   ]
 }
