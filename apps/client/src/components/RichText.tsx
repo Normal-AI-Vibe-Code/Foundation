@@ -33,7 +33,7 @@ import { setNoteSize, takeFreshNote, updateNoteText, type NoteMeta } from "../st
 import { getUi, toast } from "../state/ui";
 import { openContextMenu, type MenuItem } from "./ContextMenu";
 import { cardMenuItems } from "./cardMenu";
-import { IS_MAC, keys } from "../lib/keys";
+import { formatKey, IS_MAC, keys } from "../lib/keys";
 import { renderNote } from "../notes/blocks";
 import { NoteBlocks } from "../notes/BlockUi";
 import { openExternal } from "../utils/media";
@@ -679,9 +679,10 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
   }, [focused]);
 
   const command = useCallback(
-    (cmd: string, value?: string) => {
+    (cmd: string, value?: string, live = false) => {
       if (!el.current) return;
-      restore();
+      // a key is pressed with the selection as it is now; a toolbar press has taken it away, so it's put back
+      if (!live) restore();
       if (cmd === "quote") document.execCommand("formatBlock", false, readMarks().quote ? "p" : "blockquote");
       else document.execCommand(cmd, false, value);
       commit();
@@ -787,15 +788,28 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
           if ((e.relatedTarget as HTMLElement | null)?.closest(".rich-bar")) return;
           commit();
           setFocused(false);
+          // WebKit keeps the selection in the words after they lose focus, and sends the next ⌘V to them: a note
+          // nobody is writing in holds no selection (2026-12-04, found pasting a card after Esc on the Mac's engine)
+          const sel = window.getSelection();
+          if (sel?.anchorNode && e.currentTarget.contains(sel.anchorNode)) sel.removeAllRanges();
         }}
         onInput={commit}
         // the board's one-key shortcuts and the grid's keys stand down while writing
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") (e.currentTarget as HTMLElement).blur();
+          // ⌘B / ⌘I / ⌘U (2026-12-04, Josh: "command b to bold in text mode"): ours, not the engine's. Chrome does
+          // them itself, but the Mac app's WebKit only through a Format menu it doesn't have, so they did nothing there
+          const fmtKey = formatKey(e);
+          if (fmtKey) {
+            e.preventDefault();
+            command(fmtKey, undefined, true);
+          }
         }}
         onKeyUp={(e) => e.stopPropagation()}
         onPaste={(e) => {
+          // only while it's written in (a paste WebKit aims at the words after they've lost focus is the grid's)
+          if (document.activeElement !== e.currentTarget) return;
           // words only: what's pasted takes the box's own formatting
           e.preventDefault();
           document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));

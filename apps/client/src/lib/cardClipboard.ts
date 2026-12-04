@@ -14,6 +14,16 @@
  *
  * The keys are the grid's only when nothing else has them: a field, a note's editor, a table's cells, a machine's
  * shell keep their own. Viewers copy; they don't cut or paste.
+ *
+ * On a Mac (2026-12-04, Josh: "make sure we can copy paste things here on the mac using the standard mac shortcuts"):
+ *  - a click on a card leaves the keys with the shell's <main> (it takes focus for the skip link): that's the grid's
+ *  - ⌘C in a note you're writing in, with no words picked, copies the note (a word processor's ⌘C has nothing to
+ *    take there); with words picked it's the words, as always
+ *  - ⌘C / ⌘X copy from the key itself, with a copy the page starts (`execCommand("copy")`): the Mac app's WebKit only
+ *    fires a copy for the Edit menu when it thinks there's something to copy, and a picked card isn't text to it. For
+ *    the same reason the before-events are answered, so Edit → Copy, Cut and Paste in the menu bar are on for a card
+ *  - the OS clipboard gets the card's words as plain text too (a note's markdown), so ⌘V in a text box, here or in
+ *    another app, pastes what the card says; the marker rides along as its own type
  */
 
 import { activeBoard } from "../sync/board";
@@ -35,6 +45,8 @@ let superseded = false;
 let rounds = 0;
 /** the copy or paste the key started was handled by its clipboard event */
 let handled = false;
+/** the plain text the last card copy put on the OS clipboard beside its marker */
+let lastWords: string | null = null;
 
 function readStored(): Clip | null {
   try {
@@ -63,7 +75,8 @@ function textHas(t: EventTarget | null): boolean {
 function gridOrCard(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   if (!el || el === document.body || el === document.documentElement) return true;
-  if (el.matches?.(".grid-viewport, .grid-world")) return true;
+  // the shell's <main> takes focus from a click on anything in it that takes none itself (a card's bar, the grid)
+  if (el.matches?.(".grid-viewport, .grid-world, #main-content")) return true;
   return !!el.closest?.(".frame-anchor") && !el.closest("[tabindex]:not(.frame-anchor), iframe");
 }
 
@@ -83,8 +96,48 @@ function selected(): AnyObject | null {
   return st.focusLevel === "object" && st.activeObjectId ? getObject(st.activeObjectId) : null;
 }
 
-/** copy the selected card into Foundation's clipboard; the marker to put on the OS clipboard, or null */
-function copySelected(cut: boolean): string | null {
+/** the caret is in the words of the note that's selected, with none of them picked: ⌘C is the note's */
+function inSelectedNote(t: EventTarget | null, onGrid: () => boolean): boolean {
+  const el = t as HTMLElement | null;
+  const o = selected();
+  if (!o || !("text" in o) || !el?.closest || !onGrid() || textSelected()) return false;
+  const ui = getUi();
+  if (ui.command || ui.presenting) return false;
+  const slot = el.closest<HTMLElement>("[data-obj-id]");
+  // the formatted words only: in the markdown, CodeMirror's ⌘C with nothing picked copies the line, as editors do
+  return slot?.dataset.objId === o.id && !!el.closest(".rich-text");
+}
+
+/** a copy of the selected card is what this key or event would do */
+function copiesCard(t: EventTarget | null, onGrid: () => boolean, cut: boolean): boolean {
+  if (textSelected() || !selected()) return false;
+  return free(t, onGrid) || (!cut && inSelectedNote(t, onGrid));
+}
+
+/** what the OS clipboard's plain text says for a card: a note's markdown, a table's name, a link's address… */
+function wordsOf(o: AnyObject): string {
+  if ("text" in o && typeof o.text === "string" && o.text.trim()) return o.text;
+  const u = (o as { url?: unknown }).url;
+  if (typeof u === "string" && u) return u;
+  return o.name || kindWord(o);
+}
+
+/**
+ * where a paste really goes: WebKit aims it at text that still holds a selection after it lost focus (a note left
+ * with Esc); that text isn't being written in, so the paste is whatever has focus's
+ */
+function aimOf(t: EventTarget | null): EventTarget | null {
+  const el = t as HTMLElement | null;
+  const box = el?.closest?.<HTMLElement>("[contenteditable]:not([contenteditable='false']), input, textarea");
+  if (!box || box.contains(document.activeElement)) return t;
+  return document.activeElement ?? document.body;
+}
+
+/** the type the marker rides in beside the plain text (WebKit and Chrome keep a page's own types for its origin) */
+const MARKER_TYPE = "application/x-foundation-cards";
+
+/** copy the selected card into Foundation's clipboard; the marker and the words to put on the OS clipboard, or null */
+function copySelected(cut: boolean): { marker: string; words: string } | null {
   const o = selected();
   if (!o) return null;
   if (cut && getUi().role === "viewer") {
@@ -104,12 +157,14 @@ function copySelected(cut: boolean): string | null {
   rounds = 0;
   store(clip);
   const name = o.name || kindWord(o);
+  const words = wordsOf(o);
+  lastWords = words;
   if (cut) {
     activeBoard()?.gridStep();
     const gone = removeCard(o.id);
     toast(gone ? `Cut ${name} · ${keys("mod+V")} pastes it, ${keys("mod+Z")} puts it back` : `Copied ${name}: it asks before it goes`);
   } else toast(`Copied ${name} · ${keys("mod+V")} pastes it`);
-  return markerOf(clip.n);
+  return { marker: markerOf(clip.n), words };
 }
 
 /** the clip a marker names: this window's, or one another window of the app left in storage */
@@ -122,6 +177,11 @@ function clipFor(n: number): Clip | null {
     return s;
   }
   return null;
+}
+
+/** an engine that dropped the marker's own type: the words alone are the cards while they're still the last copy */
+function sameWords(text: string): Clip | null {
+  return held && !superseded && lastWords !== null && text === lastWords ? held : null;
 }
 
 let pointer: { x: number; y: number } | null = null;
@@ -176,69 +236,103 @@ export function installCardClipboard(onGrid: () => boolean): () => void {
     pointer = { x: e.clientX, y: e.clientY };
   };
 
+  // a copy this file started from the key (null: none): whether it's a cut
+  let forcing: boolean | null = null;
+
   // the clipboard events: the marker goes on the OS clipboard with the copy, and a paste reads it back
   const onCopy = (e: ClipboardEvent, cut: boolean) => {
-    if (e.defaultPrevented || !free(e.target, onGrid) || textSelected() || !selected()) {
+    if (forcing === null && (e.defaultPrevented || !copiesCard(e.target, onGrid, cut))) {
       // a copy of anything else in Foundation: the cards stop being the last thing copied
       superseded = true;
       return;
     }
     handled = true;
-    const marker = copySelected(cut);
-    if (!marker) return;
-    e.clipboardData?.setData("text/plain", marker);
+    const got = copySelected(forcing ?? cut);
     e.preventDefault();
+    if (!got || !e.clipboardData) return;
+    e.clipboardData.setData("text/plain", got.words);
+    try {
+      e.clipboardData.setData(MARKER_TYPE, got.marker);
+    } catch {
+      /* an engine without a page's own types: the marker is the plain text instead */
+      e.clipboardData.setData("text/plain", got.marker);
+    }
   };
   const copy = (e: ClipboardEvent) => onCopy(e, false);
   const cut = (e: ClipboardEvent) => onCopy(e, true);
   const onPaste = (e: ClipboardEvent) => {
-    if (e.defaultPrevented || !free(e.target, onGrid)) return;
+    const aim = aimOf(e.target);
+    if (e.defaultPrevented || !free(aim, onGrid)) return;
     const cd = e.clipboardData;
     if (!cd) return;
     handled = true;
     // files on the clipboard are newer than any card copy: they're UploadTray's
     if (cd.files.length || [...cd.items].some((i) => i.kind === "file")) return;
-    const n = parseMarker(cd.getData("text/plain"));
-    const clip = n === null ? null : clipFor(n);
+    const n = parseMarker(cd.getData(MARKER_TYPE)) ?? parseMarker(cd.getData("text/plain"));
+    const clip = n === null ? sameWords(cd.getData("text/plain")) : clipFor(n);
     if (!clip) return;
     e.preventDefault();
+    // the words it was aimed at aren't being written in: they don't get it as well
+    if (aim !== e.target) e.stopPropagation();
     paste(clip);
   };
+  // WebKit (the Mac app) asks these before it turns Edit → Copy, Cut and Paste on: a picked card says yes
+  const beforeCopy = (e: Event) => {
+    if (copiesCard(e.target, onGrid, e.type === "beforecut")) e.preventDefault();
+  };
+  const beforePaste = (e: Event) => {
+    if ((held || readStored()) && free(aimOf(e.target), onGrid)) e.preventDefault();
+  };
 
-  // the keys: where no clipboard event follows them, the async clipboard does the work
+  // ⌘C and ⌘X copy from the key, before the note's words (which keep their keys to themselves) see it
+  const onCopyKey = (e: KeyboardEvent) => {
+    const mod = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+    if (!mod || e.repeat || e.defaultPrevented) return;
+    const k = e.key.toLowerCase();
+    if (k === "c" || k === "x") {
+      const isCut = k === "x";
+      if (!copiesCard(e.target, onGrid, isCut)) return;
+      e.preventDefault();
+      handled = false;
+      forcing = isCut;
+      try {
+        document.execCommand("copy");
+      } catch {
+        /* no copy command here: below */
+      } finally {
+        forcing = null;
+      }
+      if (handled) return;
+      // no copy event came of it: the async clipboard takes the marker
+      const got = copySelected(isCut);
+      if (got) void navigator.clipboard?.writeText?.(got.marker).catch(() => {});
+    }
+  };
+  // ⌘V waits for its paste event; where none follows, the async clipboard
   const onKey = (e: KeyboardEvent) => {
     const mod = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
-    if (!mod || e.repeat) return;
-    const k = e.key.toLowerCase();
-    if (k !== "c" && k !== "x" && k !== "v") return;
+    if (!mod || e.repeat || e.key.toLowerCase() !== "v") return;
     if (!free(e.target, onGrid)) return;
     handled = false;
     setTimeout(() => {
-      if (handled) return;
-      if (k === "v") {
-        if (!held || getUi().role === "viewer") return;
-        const mine = held;
-        const os = navigator.clipboard?.readText?.();
-        if (!os) {
-          if (!superseded) paste(mine);
-          return;
-        }
-        os.then(
-          (t) => {
-            const n = parseMarker(t);
-            const c = n === null ? null : clipFor(n);
-            if (c) paste(c);
-          },
-          // the clipboard can't be read here: the cards, if they were the last thing copied in Foundation
-          () => {
-            if (!superseded && held === mine) paste(mine);
-          },
-        );
+      if (handled || !held || getUi().role === "viewer") return;
+      const mine = held;
+      const os = navigator.clipboard?.readText?.();
+      if (!os) {
+        if (!superseded) paste(mine);
         return;
       }
-      if (textSelected() || !selected()) return;
-      const marker = copySelected(k === "x");
-      if (marker) void navigator.clipboard?.writeText?.(marker).catch(() => {});
+      os.then(
+        (t) => {
+          const n = parseMarker(t);
+          const c = n === null ? sameWords(t) : clipFor(n);
+          if (c) paste(c);
+        },
+        // the clipboard can't be read here: the cards, if they were the last thing copied in Foundation
+        () => {
+          if (!superseded && held === mine) paste(mine);
+        },
+      );
     }, 0);
   };
 
@@ -246,12 +340,20 @@ export function installCardClipboard(onGrid: () => boolean): () => void {
   window.addEventListener("copy", copy, true);
   window.addEventListener("cut", cut, true);
   window.addEventListener("paste", onPaste, true);
+  window.addEventListener("beforecopy", beforeCopy, true);
+  window.addEventListener("beforecut", beforeCopy, true);
+  window.addEventListener("beforepaste", beforePaste, true);
+  window.addEventListener("keydown", onCopyKey, true);
   window.addEventListener("keydown", onKey);
   return () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("copy", copy, true);
     window.removeEventListener("cut", cut, true);
     window.removeEventListener("paste", onPaste, true);
+    window.removeEventListener("beforecopy", beforeCopy, true);
+    window.removeEventListener("beforecut", beforeCopy, true);
+    window.removeEventListener("beforepaste", beforePaste, true);
+    window.removeEventListener("keydown", onCopyKey, true);
     window.removeEventListener("keydown", onKey);
   };
 }

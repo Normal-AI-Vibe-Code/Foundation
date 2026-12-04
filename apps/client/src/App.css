@@ -3354,9 +3354,24 @@ body.is-viewer .chrome-icons .frame-card {
   transition-delay: 0s;
   border-color: var(--color-pulse);
 }
-/* the bottom edge gives way to the toolbar hanging under a note while it's written in */
+/* while a note is written in, its toolbar hangs under it and the box is that much taller: the bottom edge, the
+   corners and the sides' bands go with the box's foot, under the toolbar, instead of hiding (2026-12-04, Josh:
+   "It's hard to resize things on the mac while creating them, especially on notes"). Pulled, the words grow; the
+   toolbar stays under them. --rich-bar-h is the toolbar's height (.rich-bar-slot.is-under .rich-bar). */
+.frame-card:has(> .rich-bar-slot.is-under) {
+  --rich-bar-h: 40px;
+}
 .frame-card:has(> .rich-bar-slot.is-under) > :is(.frame-edge.is-s, .frame-edge.is-sw, .map-resize) {
-  display: none;
+  z-index: 7;
+}
+.frame-card:has(> .rich-bar-slot.is-under) > .frame-edge.is-s {
+  bottom: calc(-4px - var(--rich-bar-h));
+}
+.frame-card:has(> .rich-bar-slot.is-under) > :is(.frame-edge.is-sw, .map-resize) {
+  bottom: calc(-2px - var(--rich-bar-h));
+}
+.frame-card:has(> .rich-bar-slot.is-under) > :is(.frame-edge.is-e, .frame-edge.is-w) {
+  bottom: calc(18px - var(--rich-bar-h));
 }
 
 /* The mark that says a card scrolls (lib/scrollHint.ts, 2026-11-17): on the card's right edge, by its scroll

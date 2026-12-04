@@ -328,6 +328,9 @@ export function ObjectFrame({
     if (grew && d.active && d.dir.includes("w")) spring.set(spring.x.goal - grew, spring.y.goal);
   }, [width, spring]);
   const resizeHandlers = {
+    // pulling an edge isn't leaving the words: a note being written stays written in, its toolbar where it was
+    // (2026-12-04, Josh: "It's hard to resize things on the mac while creating them, especially on notes")
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
     onPointerDown: onResizeDown,
     onPointerMove: onResizeMove,
     onPointerUp: onResizeUp,

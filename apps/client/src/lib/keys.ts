@@ -43,3 +43,16 @@ export function keys(combo: string, mac = IS_MAC): string {
   const names = [...new Set(ORDER_PC.filter((m) => mods.has(m)).map((m) => PC[m]))];
   return [...names, NAMED_PC[key.toLowerCase()] ?? key].join("+");
 }
+
+/**
+ * ⌘B / ⌘I / ⌘U (Ctrl+B, I, U elsewhere) in something you write in: which formatting the key asks for, or null. Taken by
+ * the note's own handlers, not left to the engine: Chrome does these itself, but WebKit in the Mac app does them
+ * only through a Format menu the app doesn't have (2026-12-04, Josh: "command b to bold in text mode").
+ */
+export function formatKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }, mac = IS_MAC): "bold" | "italic" | "underline" | null {
+  // on a Mac it's ⌘ alone: ⌃B is the text's own there (back a letter, as in every Mac text box)
+  const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod || e.altKey || e.shiftKey) return null;
+  const k = e.key.toLowerCase();
+  return k === "b" ? "bold" : k === "i" ? "italic" : k === "u" ? "underline" : null;
+}
