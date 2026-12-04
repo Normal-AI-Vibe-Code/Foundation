@@ -2172,10 +2172,11 @@ function ElsewhereDemo() {
 /**
  * The note (one kind since 2026-11-24): at rest, while it's written in (the toolbar's marks on, the two As
  * of its text size), turned to its markdown (the bar's Markdown button on), and set large with its paper
- * taken away (the bar's Background button on).
+ * taken away (the bar's Background button on). Its emoji (2026-12-04) are the characters themselves, at the size of
+ * the line they're in; the bar's Emoji button picks one, and `:name:` types one.
  */
 function NoteDemo() {
-  const md = "# Launch plan\n\nShip the **desktop app** this week, _signed_ and <u>notarised</u>.\n\n- Sign the build\n- ~~Email the list~~ post in #launch\n\n> Nothing ships on a Friday.";
+  const md = "# Launch plan 🚀\n\nShip the **desktop app** this week 🎉, _signed_ and <u>notarised</u>.\n\n- Sign the build ✅\n- ~~Email the list~~ post in #launch\n- Tokyo 🇯🇵 signs off\n\n> Nothing ships on a Friday.";
   const html = renderMarkdown(md);
   const box = (writing: boolean) => (
     // writing (2026-11-25): the toolbar hangs under the card's foot, outside it, so the words keep their place
@@ -2185,7 +2186,7 @@ function NoteDemo() {
       </div>
       {writing && (
         <div className="rich-bar-slot is-under">
-          <RichToolbar marks={{ bold: true, italic: false, underline: false, strike: false, ul: false, ol: false, quote: false, style: "p" }} size="m" />
+          <RichToolbar marks={{ bold: true, italic: false, underline: false, strike: false, ul: false, ol: false, quote: false, style: "p" }} size="m" onEmoji={() => {}} />
         </div>
       )}
     </div>
