@@ -246,6 +246,13 @@ export interface MediaDoc extends ObjectBaseDoc {
    * or logo on a clear background that would vanish there. Day shows it as it is.
    */
   invert?: boolean;
+  /**
+   * A YouTube video (2026-12-04): `media` is "video", `src` its watch address, and the card shows YouTube's player
+   * (youtube-nocookie.com) in place of a <video>. It rests as its still and plays on a person's press; `autoplay`
+   * means it plays when a person focuses its section (or the card), and it stops when the focus leaves. `controls`:
+   * YouTube's own controls show and take the pointer while it plays; `loop`: it plays again at the end.
+   */
+  embed?: { site: "youtube"; id: string; short?: boolean; start?: number; controls?: boolean; loop?: boolean };
 }
 
 /**

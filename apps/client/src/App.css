@@ -3799,3 +3799,89 @@ body.is-viewer .chrome-icons .frame-card {
   color: var(--wire-tone, var(--color-pulse));
   font-weight: 700;
 }
+
+/* a YouTube card (components/YouTubeCard.tsx): its still at rest, a quiet play mark over it, and the player while it
+   plays. Its options show in the corner while its section (or it) is focused, without a hover */
+.yt-host {
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--color-panel);
+}
+.yt-host .yt-still {
+  display: block;
+  object-fit: cover;
+}
+.yt-player {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  display: block;
+  background: var(--color-abyss);
+  /* a picture unless its controls are on: the card keeps the press (it moves, a tap stops it) */
+  pointer-events: none;
+}
+.frame-card.yt-card.is-live .yt-player {
+  pointer-events: auto;
+}
+.yt-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 2px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-edge);
+  background: color-mix(in srgb, var(--color-abyss) 70%, transparent);
+  box-shadow: var(--shadow-glass);
+  color: var(--color-frost);
+  opacity: 0;
+  scale: 0.92;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-quick) var(--ease-out-soft),
+    scale var(--dur-quick) var(--ease-out-soft);
+}
+.frame-anchor:hover .yt-card .yt-play,
+.frame-card.yt-card.is-focused .yt-play {
+  opacity: 1;
+  scale: 1;
+}
+.frame-anchor.chrome-icons .frame-card.yt-card.is-focused .frame-corner {
+  opacity: 1;
+  margin-right: 0;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+.frame-anchor.chrome-icons.dragging .frame-card.yt-card .frame-corner {
+  opacity: 0;
+  pointer-events: none;
+}
+.yt-swap {
+  position: absolute;
+  z-index: 5;
+  left: 8px;
+  right: 8px;
+  top: 44px;
+}
+.yt-swap input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-edge);
+  background: color-mix(in srgb, var(--color-abyss) 95%, transparent);
+  box-shadow: var(--shadow-glass);
+  color: var(--color-frost);
+  font: inherit;
+  font-size: var(--text-12);
+  outline: none;
+}
+.yt-swap input:focus-visible {
+  border-color: var(--select);
+}

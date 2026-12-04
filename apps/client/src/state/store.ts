@@ -80,6 +80,8 @@ export interface MediaMeta extends ObjectBase {
   invert?: boolean;
   /** a voice or video note recorded here (protocol MediaDoc.note; notes/recorder.ts) */
   note?: MediaDoc["note"];
+  /** a YouTube video (protocol MediaDoc.embed; components/YouTubeCard.tsx) */
+  embed?: MediaDoc["embed"];
 }
 
 /** apps, links, files, machines, agents, connectors and asks — see @foundation/protocol */
@@ -2079,6 +2081,52 @@ export function addMediaNote(
     ...(opts.focus === false ? {} : { snapRequest: { kind: "object" as const, id: meta.id, nonce: Math.random() } }),
   });
   return meta;
+}
+
+/**
+ * A YouTube video as a card (protocol MediaDoc.embed). It rests as its still: it doesn't play by itself unless a
+ * person turns on "Play on focus", and it starts with its sound (it only ever starts on a person's press or focus).
+ */
+export function addYouTube(
+  sectionId: string,
+  v: { id: string; short: boolean; start?: number; src: string; name: string; w: number; h: number },
+  opts: { focus?: boolean } = {},
+): MediaMeta {
+  sectionId = leafSection(sectionId);
+  const meta: MediaMeta = {
+    id: uid("media"),
+    sectionId,
+    name: v.name,
+    x: 0,
+    y: 0,
+    w: v.w,
+    h: v.h,
+    src: v.src,
+    media: "video",
+    autoplay: false,
+    muted: false,
+    embed: { site: "youtube", id: v.id, ...(v.short ? { short: true } : {}), ...(v.start ? { start: v.start } : {}) },
+    float: false,
+    bornAt: Date.now(),
+  };
+  set({
+    media: { ...state.media, [meta.id]: meta },
+    ...unhostFor(sectionId),
+    activeSectionId: sectionId,
+    ...(opts.focus === false ? {} : { snapRequest: { kind: "object" as const, id: meta.id, nonce: Math.random() } }),
+  });
+  return meta;
+}
+
+/** change a YouTube card: another video, its controls or its loop (and its name and address with a new video) */
+export function setYouTube(id: string, patch: { embed?: Partial<NonNullable<MediaMeta["embed"]>>; src?: string; name?: string; w?: number; h?: number }) {
+  const m = state.media[id];
+  if (!m?.embed) return;
+  const { embed, ...rest } = patch;
+  const next: MediaMeta = { ...m, ...rest, embed: { ...m.embed, ...embed } };
+  // a field set to undefined goes (a new video without a start time)
+  for (const k of Object.keys(next.embed!) as Array<keyof NonNullable<MediaMeta["embed"]>>) if (next.embed![k] === undefined) delete next.embed![k];
+  set({ media: { ...state.media, [id]: next } });
 }
 
 /** swap a local preview for the shared URL once the upload lands */
