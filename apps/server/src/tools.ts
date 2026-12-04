@@ -10,6 +10,7 @@
  * board so people can see what it is touching.
  */
 
+import { tableValues } from "./sheetvalues.ts";
 import { createCharacter } from "./characters.ts";
 import { queueHandoff } from "./vision.ts";
 import { plural } from "./words.ts";
@@ -378,7 +379,7 @@ export const TOOLS: BoardTool[] = [
   }),
   def({
     name: "read_card",
-    description: "Read one card in full: a note's whole markdown, every cell of a table, or a panel's fields. read_board shows only the first line of each; use this before summarizing, copying or rewriting a card.",
+    description: "Read one card in full: a note's whole markdown, every cell of a table, or a panel's fields. A table comes as `cells` (by \"column,row\" from 0, as typed, so a formula is its text) and, where it has formulas, `values`: what each formula comes to now (a number, text, or the error a person sees, such as #REF), computed here from the board as it stands. read_board shows only the first line of each; use this before summarizing, copying or rewriting a card.",
     schema: z.object({ id: z.string() }),
     run: (ctx, { id }) => {
       const doc = getBoard(ctx.boardId).doc;
@@ -386,7 +387,11 @@ export const TOOLS: BoardTool[] = [
       if (!o) throw new HttpError(404, `No card ${id} on this board`);
       if (o.kind === "note" && typeof o.ref === "string") return readRefNote(ctx, id, o.name ?? "", o.sectionId ?? "", o.ref);
       if (o.kind === "note") return { id, kind: "note", name: o.name ?? "", section: o.sectionId, markdown: noteTextOf(doc, o) };
-      if (o.kind === "table") return { id, kind: "table", name: o.name ?? "", section: o.sectionId, cells: tableCellsOf(doc, id) };
+      if (o.kind === "table") {
+        // a formula is computed here as the browsers compute it (sheetvalues.ts): `cells` is what was typed, `values` what each formula comes to
+        const values = tableValues(doc, id);
+        return { id, kind: "table", name: o.name ?? "", section: o.sectionId, cells: tableCellsOf(doc, id), ...(Object.keys(values).length ? { values } : {}) };
+      }
       if (o.kind === "media") return readMediaCard(o as unknown as MediaDoc, noteLeftBy(ctx.boardId, id));
       return { ...o };
     },
@@ -1806,7 +1811,7 @@ export const TOOLS: BoardTool[] = [
   def({
     name: "add_table",
     description:
-      "Make a table (a spreadsheet card) in a section, filled with data: a header row of column names, then rows. Cells take numbers, text or formulas as typed (=SUM(B2:B9)). A formula can read beyond its table, and each such reference is drawn on the grid as a data channel: another table's cells (Parts!B2, 'My table'!A1:B9) or a column by its header (Parts!Qty, Parts![Unit cost]; [Qty] in its own table), a note's words ('Meeting notes'!text), what is on a card's port (BomForm!out, and a path into it: BomForm!out.lines.qty, a list a function takes whole) and a section's counts (Apps!cards). Functions include SUM, AVERAGE, COUNTIF, SUMIF, SUMPRODUCT, VLOOKUP, XLOOKUP, INDEX, MATCH, IF, IFERROR, ROUND, JOIN, TEXT, TODAY and DAYS. The people's browsers compute formulas; read_card returns them as typed. Use it to put data on the board people can read, sort and chart.",
+      "Make a table (a spreadsheet card) in a section, filled with data: a header row of column names, then rows. Cells take numbers, text or formulas as typed (=SUM(B2:B9)). A formula can read beyond its table, and each such reference is drawn on the grid as a data channel: another table's cells (Parts!B2, 'My table'!A1:B9) or a column by its header (Parts!Qty, Parts![Unit cost]; [Qty] in its own table), a note's words ('Meeting notes'!text), what is on a card's port (BomForm!out, and a path into it: BomForm!out.lines.qty, a list a function takes whole) and a section's counts (Apps!cards). Functions include SUM, AVERAGE, COUNTIF, SUMIF, SUMPRODUCT, VLOOKUP, XLOOKUP, INDEX, MATCH, IF, IFERROR, ROUND, JOIN, TEXT, TODAY and DAYS. Formulas are computed on the server as in people's browsers: read_card returns each as typed and its value, and a wire out of a table or a cell carries the value. Use it to put data on the board people can read, sort and chart.",
     schema: z.object({
       section: z.string().optional(),
       name: z.string(),

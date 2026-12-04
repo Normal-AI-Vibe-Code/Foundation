@@ -23,6 +23,10 @@ export * from "./avatars.ts";
 export * from "./localdev.ts";
 export * from "./flows.ts";
 export * from "./outlets.ts";
+// the spreadsheet engine (2026-12-04: one for the browser and the server, so an agent reads what a person sees)
+export * from "./sheet/formula.ts";
+export * from "./sheet/workbook.ts";
+export * from "./sheet/gridNames.ts";
 
 // ---------- board document layout ----------
 

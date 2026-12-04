@@ -13,102 +13,45 @@
  * this does: nothing here writes the board, and a value that isn't there is #REF in the cell, never a guess.
  */
 
-import type { CellValue } from "./formula";
+import { gridField, gridNameIndex, type GridThing, type NameValue } from "@foundation/protocol";
 import { workbook, normalizeName, type NameResolver } from "./workbook";
 import { getState, inputValue, subscribe, type AppState } from "../state/store";
 
-/** the longest text a cell takes from a port (a JSON value said whole would drown the sheet) */
-const MAX_TEXT = 2000;
-
-function toCell(v: unknown): CellValue {
-  if (v === null || v === undefined) return null;
-  if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") return typeof v === "string" && v.length > MAX_TEXT ? v.slice(0, MAX_TEXT) : v;
-  const s = JSON.stringify(v);
-  return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1)}…` : s;
-}
-
-/** a path into a value; a named step into a list is taken for every item of it */
-export function walk(v: unknown, path: string[]): unknown {
-  if (!path.length) return v;
-  if (Array.isArray(v)) {
-    if (/^\d+$/.test(path[0])) return walk(v[Number(path[0])], path.slice(1));
-    const out: unknown[] = [];
-    for (const item of v) {
-      const got = walk(item, path);
-      if (Array.isArray(got)) out.push(...got);
-      else if (got !== undefined) out.push(got);
-    }
-    return out.length || v.length === 0 ? out : undefined;
-  }
-  if (v && typeof v === "object") {
-    const rec = v as Record<string, unknown>;
-    const key = path[0] in rec ? path[0] : Object.keys(rec).find((k) => normalizeName(k) === normalizeName(path[0]));
-    return key === undefined ? undefined : walk(rec[key], path.slice(1));
-  }
-  return undefined;
-}
-
-const asValue = (v: unknown): CellValue | CellValue[] | undefined => (v === undefined ? undefined : Array.isArray(v) ? v.map(toCell) : toCell(v));
+export { walk } from "@foundation/protocol";
 
 /** every card and section a name could mean, by its normalized name: the first of each name, cards before sections */
-function nameIndex(st: AppState): Map<string, string> {
-  const out = new Map<string, string>();
-  const add = (name: string, id: string) => {
-    const k = normalizeName(name);
-    if (k && !out.has(k)) out.set(k, id);
-  };
-  for (const group of [st.panels, st.notes, st.maps, st.media]) for (const o of Object.values(group).sort((a, b) => a.bornAt - b.bornAt || a.id.localeCompare(b.id))) add(o.name, o.id);
-  for (const s of Object.values(st.sections)) add(s.name, s.id);
-  return out;
-}
+const nameIndex = (st: AppState) => gridNameIndex([Object.values(st.panels), Object.values(st.notes), Object.values(st.maps), Object.values(st.media)], Object.values(st.sections));
 
-/** a note's words without its markdown marks, enough for a cell */
-const plain = (md: string) =>
-  md
-    .replace(/^\s{0,3}(#{1,6}|[-*+]|\d+\.|>)\s+/gm, "")
-    .replace(/(\*\*|__|~~|`)/g, "")
-    .trim();
-
-function valueOf(st: AppState, id: string, path: string[]): CellValue | CellValue[] | undefined {
-  const field = normalizeName(path[0] ?? "");
-  const rest = path.slice(1);
-  const simple = (v: unknown) => (rest.length ? undefined : asValue(v));
-
+/** a card or a section as a formula reads it, from the store (the server says the same from the document) */
+function thingOf(st: AppState, id: string): GridThing | undefined {
   const note = st.notes[id];
-  if (note) {
-    const text = plain(note.text ?? "");
-    if (field === "text") return simple(text);
-    if (field === "lines") return simple(text.split(/\n+/).map((l) => l.trim()).filter(Boolean));
-    if (field === "words") return simple(text ? text.split(/\s+/).length : 0);
-    if (field === "name") return simple(note.name);
-    return undefined;
-  }
+  if (note) return { kind: "note", name: note.name, text: note.text ?? "" };
   const panel = st.panels[id];
   if (panel) {
-    const port = panel.ports.find((p) => p.id === path[0]) ?? panel.ports.find((p) => normalizeName(p.name) === field);
-    if (port) {
-      const v = port.dir === "out" ? panel.outputs?.[port.id] : inputValue(panel.id, port.id);
-      // a port with nothing on it is empty, not an error: the formula holds until data arrives
-      return v === undefined ? null : asValue(walk(v, rest));
-    }
-    if (field === "status") return simple(panel.status ?? "");
-    if (field === "name") return simple(panel.name);
-    if (field === "url") return simple(panel.url ?? "");
-    return undefined;
+    return {
+      kind: "card",
+      name: panel.name,
+      status: panel.status,
+      url: panel.url,
+      ports: panel.ports,
+      valueOn: (port) => (port.dir === "out" ? panel.outputs?.[port.id] : inputValue(panel.id, port.id)),
+    };
   }
   const other = st.maps[id] ?? st.media[id];
-  if (other) return field === "name" ? simple(other.name) : undefined;
+  if (other) return { kind: "other", name: other.name };
   const section = st.sections[id];
   if (section) {
     const within = (group: Record<string, { sectionId: string }>) => Object.values(group).filter((o) => o.sectionId === id).length;
     const tables = within(st.tables);
     const notes = within(st.notes);
-    if (field === "tables") return simple(tables);
-    if (field === "notes") return simple(notes);
-    if (field === "cards") return simple(tables + notes + within(st.panels) + within(st.maps) + within(st.media));
-    if (field === "name") return simple(section.name);
+    return { kind: "section", name: section.name, tables, notes, cards: tables + notes + within(st.panels) + within(st.maps) + within(st.media) };
   }
   return undefined;
+}
+
+function valueOf(st: AppState, id: string, path: string[]): NameValue | undefined {
+  const thing = thingOf(st, id);
+  return thing ? gridField(thing, path) : undefined;
 }
 
 export const gridResolver: NameResolver = {

@@ -108,8 +108,8 @@
       "kind": "plan",
       "milestone": "apps",
       "area": "tables",
-      "status": "next",
-      "body": "SPEC 7 (2026-12-03, sheets) #1. The formula engine runs only in an open browser (apps/client/src/engine). Move formula.ts, evaluate.ts and the workbook into packages/protocol, give the server a resolver over the board document (as gridRefs.ts is over the store), and have read_card, machineio and the search index give computed values. Done looks like: an agent reads 16, not =SUM(Parts!Qty), with no browser open; the same tests run against both.",
+      "status": "review",
+      "body": "Josh, 2026-12-04: \"Yes do that\". Built (SPEC 0.37): the engine moved to packages/protocol/src/sheet (formula, evaluate, workbook, gridNames), the client re-exports it; apps/server/src/sheetvalues.ts computes a board's tables from its document. read_card gives cells as typed and values; a wire out of a cell or a table carries values; search indexes them. Checked: server sheetvalues.test.ts (3), client 472 on the moved engine, e2e sheets, channels, flows. Left (SPEC 7): read_board's outline as typed, no incremental recalculation on the server, not on a real grid or the desktop app's server.",
       "issue": 278
     },
     {

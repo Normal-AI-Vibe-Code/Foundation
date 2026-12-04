@@ -17,6 +17,7 @@ import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import type { WebSocket } from "ws";
 import { appendSection, boardMaps, describeBoard, logActivity, noteTextOf, tableCellsOf, uid, type ObjectDoc, type PanelDoc } from "@foundation/protocol";
+import { tableValues } from "./sheetvalues.ts";
 import { all, db, indexDoc, one, run, unindexDoc } from "./db.ts";
 import { actorScope } from "./audit.ts";
 import { indexNotes } from "./noteindex.ts";
@@ -239,7 +240,7 @@ function indexBoard(board: Board) {
   for (const o of m.objects.values()) {
     const ref = o.id;
     seen.add(ref);
-    indexDoc("board", ref, board.id, o.name, objectText(o, o.kind === "note" ? noteTextOf(board.doc, o) : undefined, o.kind === "table" ? tableCellsOf(board.doc, o.id) : undefined) + " " + sectionName(o.sectionId));
+    indexDoc("board", ref, board.id, o.name, objectText(o, o.kind === "note" ? noteTextOf(board.doc, o) : undefined, o.kind === "table" ? searchCells(board.doc, o.id) : undefined) + " " + sectionName(o.sectionId));
   }
   // only what this board indexed: a card moved to another grid keeps its id, and that grid's entry stays
   for (const ref of indexedRefs.get(board.id) ?? []) if (!seen.has(ref)) unindexDoc("board", ref, board.id);
@@ -252,6 +253,14 @@ function indexBoard(board: Board) {
 
 /** is this board open in memory (its own updates keep its indexes) */
 export const isBoardOpen = (id: string) => boards.has(id);
+
+/** a table's cells for search: what was typed, and what each formula comes to (so "16" finds the total, sheetvalues.ts) */
+function searchCells(doc: Y.Doc, tableId: string): Record<string, string> {
+  const cells = tableCellsOf(doc, tableId);
+  if (!Object.values(cells).some((raw) => typeof raw === "string" && raw.startsWith("="))) return cells;
+  for (const [k, v] of Object.entries(tableValues(doc, tableId))) if (k in cells) cells[k] = `${cells[k]} ${v}`;
+  return cells;
+}
 
 function objectText(o: ObjectDoc, note: string | undefined, cells?: Record<string, string>): string {
   switch (o.kind) {
