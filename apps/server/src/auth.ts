@@ -168,13 +168,13 @@ export const isServiceToken = (token: string) => config.serviceToken.length >= 3
 
 /** the live session stored under this hash, as its person (and what kind of session it is) */
 export function userFromSessionHash(sessionHash: string): (UserInfo & { kind: SessionKind | null }) | null {
-  const row = one<UserInfo & { expires_at: number; kind: SessionKind | null }>(
-    "select u.id, u.email, u.name, u.color, u.role, s.expires_at, s.kind from sessions s join users u on u.id = s.user_id where s.token = ?",
+  const row = one<Omit<UserInfo, "photo"> & { expires_at: number; kind: SessionKind | null; photo: string | null }>(
+    "select u.id, u.email, u.name, u.color, u.role, u.photo, s.expires_at, s.kind from sessions s join users u on u.id = s.user_id where s.token = ?",
     sessionHash,
   );
   if (!row || row.expires_at < Date.now()) return null;
-  const { expires_at: _e, ...user } = row;
-  return user;
+  const { expires_at: _e, photo, ...user } = row;
+  return photo ? { ...user, photo: `/files/${photo}` } : user;
 }
 
 export function requireUser(req: Req): UserInfo {

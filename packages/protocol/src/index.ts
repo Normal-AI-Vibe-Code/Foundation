@@ -1250,6 +1250,8 @@ export interface UserInfo {
   color: string;
   /** account-wide; a board can set its own (viewer: may read, not change) */
   role: "admin" | "member" | "viewer";
+  /** their own photo (2026-12-04), a server path under `/files/`; none: their initials on their colour */
+  photo?: string;
 }
 export * from "./apps.ts";
 export * from "./design.ts";

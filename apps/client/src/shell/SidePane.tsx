@@ -20,13 +20,12 @@ import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { UserInfo } from "@foundation/protocol";
 import { WIDTHS, setUi, spaceOpenedAt, toast, useUi } from "../state/ui";
-import { logout } from "../lib/api";
 import { KIND_NAME, childrenOf, isNoteKind, isPageKind, fileGrid, parentOf, wouldLoop, type BoardRow, type SpaceKind } from "../lib/grids";
 import { NOTE_PAGE_MIME } from "../notes/noteSync";
 import { GridNotesTree } from "../notes/GridNotesTree";
 import { GridTablesTree } from "../sheets/GridTablesTree";
 import { goSettings, type Place } from "../lib/place";
-import { initials } from "./Presence";
+import { ProfileFoot } from "./Profile";
 import { FloorEdge } from "./FloorEdge";
 import { ServerSwitch } from "../server/ServerSwitch";
 import { NightOrb } from "./NightOrb";
@@ -312,22 +311,8 @@ export function SidePane({ user, boards, current, place, onSwitch, onNew, onRena
             <ServerSwitch where="pane" host={serverSlot} />
           </section>
           <footer className="pane-foot">
-            <span className="me-avatar" style={{ background: user.color }} title={user.email}>
-              {initials(user.name)}
-            </span>
-            <span className="pane-me">
-              <b title={user.name}>{user.name}</b>
-              <button
-                type="button"
-                className="pane-signout"
-                onClick={async () => {
-                  await logout();
-                  window.location.reload();
-                }}
-              >
-                Sign out
-              </button>
-            </span>
+            {/* you: press for your profile (which account, your photo, sign out) — 2026-12-04 */}
+            <ProfileFoot user={user} />
             {/* day and night, right of you, at the foot's other end (2026-11-18, Josh: "to the right of the profile button … on the other side") */}
             <NightOrb onToggle={() => setNight(!isNight())} />
           </footer>

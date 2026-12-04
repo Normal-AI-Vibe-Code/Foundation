@@ -917,12 +917,17 @@ function DesignSections() {
             </section>
             <footer className="pane-foot">
               <NightOrb onToggle={() => setNight(!isNight())} />
-              <span className="me-avatar" style={{ background: "var(--color-crew-2)" }}>
-                JL
-              </span>
-              <span className="pane-me">
-                <b>Josh Leong</b>
-                <span className="pane-signout">Sign out</span>
+              {/* you: one button; pressed, your profile opens above it (shell/Profile.tsx) */}
+              <span className="pane-me-wrap">
+                <span className="pane-me-button">
+                  <span className="me-avatar" style={{ background: "var(--color-crew-2)" }}>
+                    JL
+                  </span>
+                  <span className="pane-me">
+                    <b>Josh Leong</b>
+                    <span className="pane-me-email">josh@formindustries.co</span>
+                  </span>
+                </span>
               </span>
             </footer>
           </aside>
@@ -1015,6 +1020,45 @@ function DesignSections() {
           </div>
         </div>
         <div className="floor-demo-caption">The bottom bar · search opens over its pill (the pin moves it to the right) · Ask is a line to every agent on the grid (a tap of Space puts the caret in it); beside it, the council and the panel with all the agents · when the grid's council stands at the bottom right, the bar steps to the bottom left</div>
+      </Section>
+
+      <Section title="Your profile" note="2026-12-04, Josh: “I can't click on my sign in account at the bottom and go to my profile to see if I have the right account, or upload a photo.” You, at the side menu's foot, are one button: your photo (or initials on your colour), your name and your email under it in dim. Pressed, the profile rises above it on the spring, raised paper on the pane radius: your photo large (press it to add or change one: PNG, JPEG, WebP or GIF; a veil says Change), your name, your email in full, and your role and the server you are on in dim. Remove photo and Sign out are plain pills. Esc or a press elsewhere closes it. A photo is yours alone to set, and everyone on the server sees it where they see your name.">
+        <div style={{ display: "flex", gap: 24, alignItems: "flex-end", flexWrap: "wrap" }}>
+          {[false, true].map((photo) => (
+            <div key={String(photo)} style={{ width: 260 }}>
+              <div className="profile-card f-paper is-static">
+                <span className="profile-photo">
+                  <span className="me-avatar is-large" style={{ background: "var(--color-crew-2)", width: 72, height: 72 }}>
+                    JL
+                  </span>
+                  {photo && <span className="profile-photo-hint" style={{ opacity: 1 }}>Change</span>}
+                </span>
+                <div className="profile-who">
+                  <b>Josh Leong</b>
+                  <span className="profile-email">josh@formindustries.co</span>
+                  <span className="profile-meta">Admin · on localhost:4410</span>
+                </div>
+                <div className="profile-actions">
+                  {photo && <span className="f-pill">Remove photo</span>}
+                  <span className="f-pill">Sign out</span>
+                </div>
+              </div>
+              <div className="pane-foot" style={{ marginTop: 8 }}>
+                <span className="pane-me-wrap">
+                  <span className={`pane-me-button${photo ? " is-open" : ""}`}>
+                    <span className="me-avatar" style={{ background: "var(--color-crew-2)" }}>
+                      JL
+                    </span>
+                    <span className="pane-me">
+                      <b>Josh Leong</b>
+                      <span className="pane-me-email">josh@formindustries.co</span>
+                    </span>
+                  </span>
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
       </Section>
 
       <Section title="Chrome on call" note="The grid runs edge to edge. Everything else waits to be called: search is a small pill at the bottom, a card's bar drops in on hover, and an image's icons slide out from behind it.">
