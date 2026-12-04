@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chatMentionHandles, type ChatChannelView, type ChatMention, type ChatMessage, type ChatParty } from "@foundation/protocol";
 import {
+  asksToTell,
   changeNotice,
   countWords,
   dropChannel,
@@ -94,6 +95,16 @@ test("this device is told only when the setting is on, the browser allows it, an
   assert.equal(tells("mention", { ...on, permission: "denied" }), false);
   assert.equal(tells("mention", { ...on, permission: "unsupported" }), false);
   assert.equal(tells("mention", { ...on, looking: true }), false);
+});
+
+test("ChatForm asks once about desktop notifications, and never when the browser can't say yes", () => {
+  const first = { on: false, permission: "default" as const, asked: false };
+  assert.equal(asksToTell(first), true, "a first run asks");
+  assert.equal(asksToTell({ ...first, asked: true }), false, "answered (Turn on, Not now, or Settings): not again");
+  assert.equal(asksToTell({ ...first, on: true }), false, "already on");
+  assert.equal(asksToTell({ ...first, permission: "granted" }), true, "allowed by the browser but off here: still ours to ask");
+  assert.equal(asksToTell({ ...first, permission: "denied" }), false, "blocked: Settings says where to allow it");
+  assert.equal(asksToTell({ ...first, permission: "unsupported" }), false);
 });
 
 test("looking at it: this window has focus and that conversation is open (a reply needs its thread open)", () => {
