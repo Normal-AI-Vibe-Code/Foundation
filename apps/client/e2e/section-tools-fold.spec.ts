@@ -79,8 +79,11 @@ test("a section's tools fold into More as it narrows, and More opens a sheet of 
   await card.locator("[data-sec-more]").click();
   const sheet = page.locator(".tool-sheet");
   await expect(sheet).toBeVisible();
-  await expect(sheet.locator(".tool-tile")).toHaveCount(n);
   await expect(sheet.locator(".tool-tile").first()).toBeFocused();
+  // one tile per folded tool, but the VM as its three kinds
+  const kinds = await sheet.locator(".tool-tile").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.tool));
+  expect(new Set(kinds).size).toBe(n);
+  if (kinds.includes("vm")) expect(await sheet.locator('.tool-tile[data-tool="vm"]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.vm))).toEqual(["docker", "kiri", "qemu"]);
   const box = (await sheet.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(1400);
@@ -113,4 +116,81 @@ test("a section's tools fold into More as it narrows, and More opens a sheet of 
   await neuron.click();
   await expect(sheet).toHaveCount(0);
   await expect(page.locator(".neuron-column").first()).toBeVisible({ timeout: 8000 });
+});
+
+/**
+ * 2026-12-02 (Josh): "The VM feature should probably just be one button, with the ability to run a Docker, Kiri
+ * or QEMU VM in the drop down, possibly with light, medium and heavy icons." One VM button on a wide section's
+ * bar; its menu offers the three lightest first; Docker makes a machine card set to Docker, QEMU the full-OS setup.
+ * Screenshots go to docs/evidence/2026-12-02_vm-button/.
+ */
+test("one VM button: Docker, Kiri or QEMU, light to heavy", async ({ browser }) => {
+  const VM_SHOTS = "../../docs/evidence/2026-12-02_vm-button";
+  const { page } = await person(browser, "Admin", "admin@normal.dev");
+  await waitLive(page);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const id = await widen(page, 1600);
+  const card = page.locator(`.section-card[data-section-id="${id}"]`);
+  await card.hover({ position: { x: 200, y: 120 } });
+  await settle(page, 400);
+
+  // one button for all of it, none of the old two
+  const vm = card.locator('.section-tools .sec-tool[data-tool="vm"]');
+  await expect(vm).toHaveCount(1);
+  await expect(card.locator('.section-tools [aria-label*="WildOS"]')).toHaveCount(0);
+
+  const panels = () => page.evaluate(() => Object.values((window as any).__foundation.getState().panels).filter((p: any) => p.panel === "machine").map((p: any) => ({ id: p.id, engine: p.machine?.engine ?? null, wantVm: Boolean(p.machine?.wantVm) })));
+  const before = (await panels()).map((p) => p.id);
+
+  await vm.click();
+  const menu = page.locator(".vm-menu");
+  await expect(menu).toBeVisible();
+  await expect(vm).toHaveAttribute("aria-expanded", "true");
+  await expect(menu.locator(".vm-choice")).toHaveCount(3);
+  expect(await menu.locator(".vm-choice").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.vm))).toEqual(["docker", "kiri", "qemu"]);
+  expect(await menu.locator(".vm-weight-word").allInnerTexts()).toEqual(["Light", "Medium", "Heavy"]);
+  // the weight: one, two, three of three bars in the accent
+  for (const [i, w] of [1, 2, 3].entries()) await expect(menu.locator(`.vm-choice >> nth=${i}`).locator(".vm-weight")).toHaveClass(new RegExp(`is-${w}`));
+  await expect(menu.locator(".vm-choice").first()).toBeFocused();
+  const box = (await menu.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(1400);
+  await settle(page, 400);
+  await page.screenshot({ path: `${VM_SHOTS}/01-menu-day.png` });
+  await page.evaluate(() => document.documentElement.classList.add("is-night"));
+  await settle(page, 1600);
+  await page.screenshot({ path: `${VM_SHOTS}/02-menu-night.png` });
+  await page.evaluate(() => document.documentElement.classList.remove("is-night"));
+
+  // arrows move down it, Esc closes and gives the button the focus back
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.locator(".vm-choice").nth(1)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(vm).toBeFocused();
+
+  // Docker: a machine card set to Docker, nothing started
+  await card.hover({ position: { x: 200, y: 120 } });
+  await vm.click();
+  await menu.locator('.vm-choice[data-vm="docker"]').click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(async () => (await panels()).filter((p) => !before.includes(p.id))).toEqual([expect.objectContaining({ engine: "docker", wantVm: false })]);
+
+  // QEMU: the full-OS setup
+  const mid = (await panels()).map((p) => p.id);
+  // the camera went to the new card: back to the section, and pick this one by keys
+  await page.reload();
+  await waitLive(page);
+  await widen(page, 1600);
+  await card.hover({ position: { x: 200, y: 120 } });
+  await settle(page, 400);
+  await vm.click();
+  await expect(menu.locator(".vm-choice").first()).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(menu.locator('.vm-choice[data-vm="qemu"]')).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect.poll(async () => (await panels()).filter((p) => !mid.includes(p.id))).toEqual([expect.objectContaining({ wantVm: true })]);
+  await settle(page, 600);
+  await page.screenshot({ path: `${VM_SHOTS}/03-after-picks.png` });
 });

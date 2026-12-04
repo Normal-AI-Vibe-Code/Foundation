@@ -621,6 +621,56 @@ r.post("/api/places/:id/bring", async (req) => {
   return { file: { ...file, url: `/files/${file.id}` } };
 });
 
+// ---------- CAD projects as grids (projectpack.ts, docs/project-packages.md) ----------
+
+/** import a project package; the same package again updates its grid, which the person must be able to write */
+async function importAsPerson(u: UserInfo, pkg: import("./projectpack.ts").ProjectPackage) {
+  const { boardIdForProject, importProject } = await import("./projectpack.ts");
+  const id = boardIdForProject(pkg.manifest.id);
+  if (listBoards().some((b) => b.id === id)) {
+    requireBoard(u, id);
+    requireWriter(u, id);
+  }
+  return { report: await importProject(pkg, { userId: u.id, name: u.name }) };
+}
+/** a project package as a zip in the body: a person's own press (it makes a grid) */
+r.post("/api/projects/import", async (req) => {
+  const u = requirePerson(req, "Importing a project");
+  const { packageFromZip, PackageError, MAX_PACKAGE } = await import("./projectpack.ts");
+  const body = await readBody(req, Math.min(MAX_PACKAGE, 512 * 1024 * 1024));
+  if (!body.length) throw new HttpError(400, "send the package's zip as the body");
+  try {
+    return await importAsPerson(u, packageFromZip(body, req.query.get("name") ?? "upload"));
+  } catch (e) {
+    if (e instanceof PackageError) throw new HttpError(400, e.message);
+    throw e;
+  }
+});
+/** Vision's Model Library on this computer (visionlib.ts; LOCAL_ONLY): its designs, to pick from */
+r.get("/api/vision/modelform", async (req) => {
+  requireUser(req);
+  const { readLibrary } = await import("./visionlib.ts");
+  const { boardIdForProject } = await import("./projectpack.ts");
+  const lib = readLibrary();
+  const boards = new Set(listBoards().map((b) => b.id));
+  return { ...lib, designs: lib.designs.map((d) => ({ ...d, board: boards.has(boardIdForProject(`vision:modelform:${d.id}`)) ? boardIdForProject(`vision:modelform:${d.id}`) : null })) };
+});
+/** designs from Vision's Model Library as a grid: { designs: [id…], name? } */
+r.post("/api/vision/modelform/import", async (req) => {
+  const u = requirePerson(req, "Importing from Vision");
+  const body = await readJson<{ designs?: unknown; name?: unknown }>(req);
+  const ids = Array.isArray(body.designs) ? body.designs.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
+  if (!ids.length) throw new HttpError(400, "which designs?");
+  const { packageFromLibrary } = await import("./visionlib.ts");
+  let pkg;
+  try {
+    pkg = packageFromLibrary(ids, { name: typeof body.name === "string" && body.name.trim() ? body.name.trim() : undefined });
+  } catch (e) {
+    throw new HttpError(404, (e as Error).message);
+  }
+  return importAsPerson(u, pkg);
+});
+
 // ---------- search ----------
 
 r.get("/api/search", async (req) => {

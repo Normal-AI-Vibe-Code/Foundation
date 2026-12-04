@@ -118,8 +118,10 @@ export function sectionMenuItems(section: Section, pt: { x: number; y: number } 
     { icon: "◐", label: "Huddle", action: () => addPanel(section.id, { panel: "huddle", name: "Huddle", ...at(560, 420) }) },
     { icon: "#", label: "ChatForm channel", action: () => void addChatPicker(section.id, at(CHAT_CARD.w, CHAT_CARD.h)) },
     { icon: "#", label: "Slack channel", action: () => addPanel(section.id, { panel: "slack", name: "Slack", ...at(420, 520) }) },
-    { icon: "▣", label: "Machine", action: () => startMachine(section.id, at(760, 520)) },
-    { icon: "▣", label: "Full operating system / WildOS VM", action: () => startVm(section.id, at(800, 700)) },
+    // one VM, three weights (2026-12-02, Josh): the section bar holds them in one button
+    { icon: "▣", label: "Docker VM · light", action: () => startMachine(section.id, at(760, 520), "docker") },
+    { icon: "▣", label: "Kiri VM · medium", action: () => startMachine(section.id, at(760, 520), "kiri") },
+    { icon: "▣", label: "QEMU VM · heavy", action: () => startVm(section.id, at(800, 700)) },
     { icon: "⎈", label: "Kubernetes cluster", action: () => void layCluster(section.id) },
     ...tellSlack,
     { icon: "☺", label: "Character: 3D", action: () => void newCharacter(section.id, "model") },

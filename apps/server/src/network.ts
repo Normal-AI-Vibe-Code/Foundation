@@ -433,6 +433,7 @@ export const LOCAL_ONLY: Array<[string | null, RegExp, string]> = [
   [null, /^\/api\/host-terminal$/, "The built-in terminal"],
   [null, /^\/api\/host-browser$/, "The built-in browser"],
   [null, /^\/api\/places(\/|$)/, "Folders on this computer (Places)"],
+  [null, /^\/api\/vision\/modelform(\/|$)/, "Vision's Model Library on this computer"],
   [null, /^\/api\/chat\/attach\/place$/, "Attaching from a folder on this computer"],
   [null, /^\/api\/server\/(network|invites|sessions|page)(\/|$)/, "This server's settings"],
   ["POST", /^\/api\/chat\/bridges\/[^/]+$/, "A bridge's credentials"],

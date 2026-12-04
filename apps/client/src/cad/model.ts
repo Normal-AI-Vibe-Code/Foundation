@@ -2,7 +2,7 @@
  * CAD on a card, the way Vision's ModelForm reads it (Vision
  * apps/vision/src/modelform/mesh.ts): STEP and IGES through OpenCascade
  * (occt-import-js, WebAssembly, loaded only when a B-rep file is shown),
- * STL / OBJ / GLB through three.js's loaders. Everything runs here, in the
+ * STL / OBJ / GLB / 3MF through three.js's loaders. Everything runs here, in the
  * browser; nothing leaves the machine.
  */
 
@@ -33,7 +33,7 @@ function loadOcct(): Promise<Occt> {
   return occt;
 }
 
-export const MODEL_EXT = /\.(step|stp|iges|igs|stl|obj|glb)$/i;
+export const MODEL_EXT = /\.(step|stp|iges|igs|stl|obj|glb|3mf)$/i;
 
 const material = (color?: [number, number, number]) =>
   new THREE.MeshStandardMaterial({
@@ -98,6 +98,11 @@ export async function loadModel(name: string, bytes: Uint8Array): Promise<Model>
     case ".obj": {
       const { OBJLoader } = await import("three/examples/jsm/loaders/OBJLoader.js");
       return measure(new OBJLoader().parse(new TextDecoder().decode(bytes)), "as exported");
+    }
+    case ".3mf": {
+      // a zip of meshes in millimetres (Vision's Model Library keeps printer files as 3MF)
+      const { ThreeMFLoader } = await import("three/examples/jsm/loaders/3MFLoader.js");
+      return measure(new ThreeMFLoader().parse(buf(bytes)), "mm");
     }
     case ".glb": {
       const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
