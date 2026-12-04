@@ -102,11 +102,13 @@ pub struct RoomSummary {
     pub asset_count: u64,
 }
 
-/// `GET /rooms/:room/layout-epoch`.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
-pub struct RoomEpoch {
-    pub epoch: i64,
-    pub writes_held: bool,
+/// `GET /media/url` and `GET /rooms/:room/assets/:file/url`: a presigned address the webview
+/// may load directly (it carries no session; it expires).
+#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct PresignedUrl {
+    pub url: String,
+    pub expires_in_secs: u64,
 }
 
 #[derive(Clone)]
@@ -211,13 +213,40 @@ impl FlowformHttp {
         self.post_empty("/auth/logout", token).await.map(|_| ())
     }
 
-    pub async fn layout_epoch(
+    /// `GET /media/url?key=`: a `flowform-media:<key>` source, presigned.
+    pub async fn media_url(
+        &self,
+        key: &str,
+        token: &SessionToken,
+    ) -> Result<PresignedUrl, HttpError> {
+        let mut path = Url::parse("http://x/media/url").expect("static url");
+        path.query_pairs_mut().append_pair("key", key);
+        self.get_json(
+            &format!("{}?{}", path.path(), path.query().unwrap_or("")),
+            Some(token),
+        )
+        .await
+    }
+
+    /// `GET /rooms/:room/assets/:file/url?role=`: a file panel's file, presigned. The caller
+    /// checks `room` and `file_id` are plain ids.
+    pub async fn asset_url(
         &self,
         room: &str,
+        file_id: &str,
+        role: &str,
         token: &SessionToken,
-    ) -> Result<RoomEpoch, HttpError> {
-        self.get_json(&format!("/rooms/{room}/layout-epoch"), Some(token))
-            .await
+    ) -> Result<PresignedUrl, HttpError> {
+        let mut path = Url::parse("http://x/").expect("static url");
+        path.path_segments_mut()
+            .expect("base")
+            .extend(["rooms", room, "assets", file_id, "url"]);
+        path.query_pairs_mut().append_pair("role", role);
+        self.get_json(
+            &format!("{}?{}", path.path(), path.query().unwrap_or("")),
+            Some(token),
+        )
+        .await
     }
 
     /// Public `GET /maintenance`.

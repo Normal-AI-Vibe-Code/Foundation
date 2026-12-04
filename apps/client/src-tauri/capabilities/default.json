@@ -22,6 +22,9 @@
     "allow-flowform-list-rooms",
     "allow-flowform-sign-out",
     "allow-flowform-open-room",
-    "allow-flowform-close-room"
+    "allow-flowform-close-room",
+    "allow-flowform-media-url",
+    "allow-flowform-asset-url",
+    "allow-flowform-ping"
   ]
 }

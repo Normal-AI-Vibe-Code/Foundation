@@ -223,3 +223,72 @@
   filter: grayscale(1);
   cursor: not-allowed;
 }
+
+/* M2: a room's states (RoomState.tsx). The card stands in the room's place when there's no board to
+   show; the pill sits on the canvas over a board that's there. */
+.room-state {
+  position: absolute;
+  inset: var(--h-bar) 0 0 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: var(--paper);
+}
+.room-state-card {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  max-width: 34em;
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-pane);
+}
+.room-state[data-room-tone="wait"] .room-state-card {
+  border-style: dashed;
+}
+.room-state-title {
+  margin: 0;
+  color: var(--ink);
+  font: 600 var(--text-20) / 1.25 var(--font-display);
+}
+.room-state-detail {
+  margin: 0;
+  color: var(--ink-soft);
+  font: var(--text-14) / 1.5 var(--font-sans);
+}
+
+.room-pill {
+  position: absolute;
+  top: calc(var(--h-bar) + var(--space-3));
+  left: 50%;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  color: var(--ink-soft);
+  font: 500 var(--text-12) / 1 var(--font-sans);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+.room-pill-word {
+  color: var(--ink);
+}
+.room-pill-sep {
+  color: var(--ink-faint);
+}
+
+/* schema 7: a card kept from Flowform that no client draws yet: a grayed-out note, "To be implemented" */
+.frame-card.note-card.is-tbi {
+  border: 1px dashed var(--line-strong);
+  background: var(--paper);
+  box-shadow: none;
+  filter: grayscale(1);
+  color: var(--ink-faint);
+}

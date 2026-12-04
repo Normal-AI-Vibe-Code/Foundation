@@ -10,6 +10,7 @@
  * once engaged (click), so panning the grid over them stays smooth.
  */
 
+import { assetSrc, useFlowformSrc } from "../flowform/media";
 import { openNeuron } from "../neuron/open";
 import { JobWhat, type JobShown } from "./JobWhat";
 import { PipelineBody } from "./PipelineView";
@@ -661,8 +662,11 @@ const MODEL_MIME_EXT: Record<string, string> = { "model/stl": ".stl", "applicati
 const TEXTY = /\.(txt|md|markdown|csv|tsv|json|ya?ml|toml|xml|log|js|ts|tsx|py|rs|go)$/i;
 
 function FilePreview({ panel }: { panel: PanelMeta }) {
-  // the file's own path (`/files/…`): fetched with this device's session, wherever the server is (lib/fileSrc.ts)
-  const url = panel.fileId ? `/files/${panel.fileId}` : panel.url;
+  // flowform-server: the room's file, presigned (flowform/media.ts); else the file's own path (`/files/…`),
+  // fetched with this device's session, wherever the server is (lib/fileSrc.ts)
+  const room = activeBoard()?.roomState() ? activeBoard()!.boardId : null;
+  const presigned = useFlowformSrc(room && panel.fileId ? assetSrc(room, panel.fileId) : null);
+  const url = room && panel.fileId ? presigned : panel.fileId ? `/files/${panel.fileId}` : panel.url;
   const mime = panel.mime ?? "";
   // a card named for its part ("Fan hub", from add_cad) is still its model: the type gives the viewer its loader
   const name = !CAD.test(panel.name) && MODEL_MIME_EXT[mime.toLowerCase()] ? `${panel.name}${MODEL_MIME_EXT[mime.toLowerCase()]}` : panel.name;

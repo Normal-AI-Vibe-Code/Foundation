@@ -41,7 +41,10 @@ pub fn run() {
             flowform::commands::flowform_list_rooms,
             flowform::commands::flowform_sign_out,
             flowform::commands::flowform_open_room,
-            flowform::commands::flowform_close_room
+            flowform::commands::flowform_close_room,
+            flowform::commands::flowform_media_url,
+            flowform::commands::flowform_asset_url,
+            flowform::commands::flowform_ping
         ])
         .setup(|app| {
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

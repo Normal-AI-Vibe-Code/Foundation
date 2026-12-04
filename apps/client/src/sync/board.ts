@@ -27,6 +27,15 @@
  * offline are saved there, and the reconnect handshake sends them. A copy
  * only merges into the board it came from: if the server's board has a
  * different epoch (deleted and made again), the copy is set aside.
+ *
+ * **flowform-server (M2, the desktop app):** a room is a Foundation board read
+ * through the Rust side's bridge (flowform/roomBridge.ts ↔ src-tauri
+ * flowform/room.rs), not y-protocols. It is read-only: nothing is sent, local
+ * edits snap back (as for a viewer), and there is no device copy. Every whole
+ * board the bridge delivers (the first sync, and the first after each
+ * reconnect) becomes a NEW BoardSync on a new Y.Doc that replaces this one: a
+ * board migrated again has another Yjs history, so the old doc is thrown away,
+ * never merged. Presence is the room's peers (who's here, by name).
  */
 
 import * as Y from "yjs";
@@ -42,6 +51,20 @@ import { workbook } from "../engine/workbook";
 import { toSectionDoc } from "./records";
 import { api, openSocket } from "../lib/api";
 import { toast } from "../state/ui";
+import { FLOWFORM_REMOTE, FlowformRoomLink, tauriOpenRoom, type OpenRoom, type RoomState } from "../flowform/roomBridge";
+import { inDesktopApp } from "../backend/native";
+import { currentServer } from "../backend/targets";
+import { report } from "../backend/gates";
+import { BackendError } from "../backend/errors";
+import { colorOf } from "../backend/mapping";
+
+let flowformOverride: { open: OpenRoom } | null = null;
+/** tests: boards come from this stand-in for the Rust side (null: the desktop app's own) */
+export function setFlowformRoomsForTests(open: OpenRoom | null) {
+  flowformOverride = open ? { open } : null;
+}
+/** boards are flowform-server rooms, read through the Rust side (the desktop app, M2) */
+const flowformBoards = () => !!flowformOverride || inDesktopApp();
 
 const LOCAL = Symbol("local");
 /** this device's own housekeeping (a legacy note given its shared text): local, but not a step anyone can undo */
@@ -137,13 +160,21 @@ class BoardSync {
   /** a viewer: the server drops our updates, so local edits are put back from the doc */
   private readOnly = false;
   private reverting = false;
+  /** a flowform-server room (read-only, through the Rust side): its stream, which outlives this board */
+  private link: FlowformRoomLink | null = null;
+  private keepLink = false;
 
   constructor(
     public boardId: string,
     public user: UserInfo,
+    /** flowform-server: the room's link (a board after a reconnect takes it over) and that whole board */
+    private flowform: { link?: FlowformRoomLink; board?: Uint8Array } | null = null,
   ) {
+    if (this.flowform) this.readOnly = true;
     this.awareness.setLocalState({ user: { name: user.name, color: user.color, email: user.email }, cursor: null, focus: null });
     this.doc.on("update", (update: Uint8Array, origin: unknown) => {
+      // a flowform-server board is read-only: nothing is ever sent
+      if (this.flowform) return;
       if (origin === this) return; // came from the server
       if (origin === this.idb) return; // this device's copy, loading: the handshake sends what the server lacks
       if (this.status !== "live" && !this.pending) this.setPending(true);
@@ -215,7 +246,57 @@ class BoardSync {
     this.notify();
   }
 
+  // ---------- flowform-server (read-only) ----------
+
+  private startFlowform() {
+    const f = this.flowform!;
+    const open = flowformOverride?.open ?? tauriOpenRoom;
+    this.link = f.link ?? new FlowformRoomLink(currentServer(), this.boardId, this.user.name || null, open);
+    this.link.hold({
+      board: (update) => this.flowformBoard(update),
+      update: (update) => {
+        if (this.ready) Y.applyUpdateV2(this.doc, update, FLOWFORM_REMOTE);
+      },
+      changed: () => this.flowformChanged(),
+    });
+    if (f.board) this.flowformBoard(f.board);
+    else this.flowformChanged();
+  }
+
+  /** a whole board: the first one fills this doc; a later one (after a reconnect) is a new BoardSync */
+  private flowformBoard(update: Uint8Array) {
+    if (this.closed) return;
+    if (this.ready) return replaceBoard(this, this.link!, update);
+    Y.applyUpdateV2(this.doc, update, FLOWFORM_REMOTE);
+    this.wire(false);
+    this.flowformChanged();
+  }
+
+  private flowformChanged() {
+    const st = this.link?.state;
+    if (!st) return;
+    this.setStatus(st.status === "live" && this.ready ? "live" : st.status === "connecting" || st.status === "syncing" ? "connecting" : "offline");
+    // a refusal that is the whole shell's (update required, signed out): its gate or the sign-in page
+    if (st.status === "ended" && st.reason === "gate" && this.link?.lastGate) {
+      const gate = this.link.lastGate;
+      this.link.lastGate = null;
+      report(new BackendError(gate, currentServer()));
+    }
+    this.notify();
+  }
+
+  /** where the room is (flowform-server boards; null for any other) */
+  roomState(): RoomState | null {
+    return this.link ? this.link.state : null;
+  }
+
+  /** hand the link on to the board that replaces this one */
+  releaseLink() {
+    this.keepLink = true;
+  }
+
   private async start() {
+    if (this.flowform) return this.startFlowform();
     const name = `foundation-board:${this.boardId}`;
     try {
       this.pending = localStorage.getItem(`foundation-pending:${this.boardId}`) === "1";
@@ -401,6 +482,8 @@ class BoardSync {
   }
 
   setReadOnly(on: boolean) {
+    // a flowform-server board stays read-only whatever the role (no write path until M4)
+    if (this.flowform) on = true;
     if (this.readOnly === on) return;
     this.readOnly = on;
     this.notify();
@@ -423,7 +506,7 @@ class BoardSync {
       } finally {
         this.reverting = false;
       }
-      viewOnlyNotice();
+      viewOnlyNotice(!!this.flowform);
     });
   }
 
@@ -784,6 +867,9 @@ class BoardSync {
   }
 
   peers(): PeerState[] {
+    // flowform-server: who's in the room, by name. Cursors aren't drawn: an Electron peer's are in
+    // its Flowform canvas's coordinates, not the board's (to be mapped with the canvases' offsets)
+    if (this.link) return [...this.link.peers.values()].map((p) => ({ clientId: idNumber(p.clientId), user: { name: p.displayName?.trim() || "Someone", color: colorFor(p.userId ?? p.clientId) }, cursor: null }));
     const out: PeerState[] = [];
     for (const [clientId, s] of this.awareness.getStates()) {
       if (clientId === this.doc.clientID || !s?.user) continue;
@@ -811,6 +897,7 @@ class BoardSync {
     this.unsubWorkbook?.();
     awarenessProtocol.removeAwarenessStates(this.awareness, [this.doc.clientID], "local");
     this.ws?.close();
+    if (this.link && !this.keepLink) this.link.close();
     void this.idb?.destroy(); // closes the copy; it stays on the device
     this.doc.destroy();
   }
@@ -870,10 +957,29 @@ const boardListeners = new Set<() => void>();
 export function joinBoard(boardId: string, user: UserInfo): BoardSync {
   if (current && current.boardId === boardId) return current;
   current?.destroy();
-  current = new BoardSync(boardId, user);
+  current = new BoardSync(boardId, user, flowformBoards() ? {} : null);
   for (const fn of boardListeners) fn();
   return current;
 }
+
+/** a flowform-server room's new board (after a reconnect): a new BoardSync on a new doc takes the old one's place and link */
+function replaceBoard(old: BoardSync, link: FlowformRoomLink, update: Uint8Array) {
+  if (current !== old) return;
+  old.releaseLink();
+  old.destroy();
+  current = new BoardSync(old.boardId, old.user, { link, board: update });
+  for (const fn of boardListeners) fn();
+}
+
+/** a peer's client id (a UUID) as the number PeerState keys on */
+function idNumber(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** a peer's colour, steady per person: the colour their own app gives them (backend/mapping.ts) */
+const colorFor = colorOf;
 
 export function activeBoard(): BoardSync | null {
   return current;
@@ -891,10 +997,15 @@ export function onBoardChange(fn: () => void) {
 export type { BoardSync };
 
 let lastNotice = 0;
-function viewOnlyNotice() {
+function viewOnlyNotice(flowform = false) {
   if (Date.now() - lastNotice < 4000) return;
   lastNotice = Date.now();
-  toast("View only — you can look around, but changes don't stick. An admin can make you a member.", "warn");
+  toast(
+    flowform
+      ? "Read-only for now — you can look around, but changes don't stick. Editing boards on flowform-server comes in a later version."
+      : "View only — you can look around, but changes don't stick. An admin can make you a member.",
+    "warn",
+  );
 }
 
 async function fetchEpoch(boardId: string): Promise<string | null> {

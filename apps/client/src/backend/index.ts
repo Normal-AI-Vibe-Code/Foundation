@@ -20,13 +20,16 @@
  * | POST /auth/logout     | POST /auth/logout + keychain entry | flowform_sign_out     |
  * | Google sign-in        | loopback /auth/google/start        | flowform_sign_in_*    |
  * | GET /auth/config      | (answered here: how to sign in)    | —                     |
+ * | a room (read-only)    | /ws/:room, foundation-v6 (M2)      | flowform_open_room    |
+ * | a board's media       | /media/url, /rooms/:r/assets/:f/url | flowform_media_url, flowform_asset_url |
+ * | is the server up      | GET /maintenance                   | flowform_ping         |
  *
- * Opening a room is M2 (`flowform/roomBridge.ts` has the bytes path ready).
+ * Rooms are drawn by sync/board.ts through `flowform/roomBridge.ts`; media by `flowform/media.ts`.
  */
 import type { UserInfo } from "@foundation/protocol";
 import type { BoardRow } from "../lib/grids";
 import { BackendError, NotImplementedError } from "./errors";
-import { clearGate, report, setProfile } from "./gates";
+import { clearGate, report, setProfile, setReachable } from "./gates";
 import { toBoardRows, toProfile, toUserInfo, type FlowformMe, type FlowformRoom } from "./mapping";
 import { call, inDesktopApp } from "./native";
 import { currentServer, isLoopback } from "./targets";
@@ -65,6 +68,28 @@ export async function signOut(): Promise<{ serverConfirmed: boolean }> {
   const r = await run<{ serverConfirmed: boolean }>("flowform_sign_out");
   setProfile(null);
   return r;
+}
+
+/** whether the server answers (public `GET /maintenance`, from Rust); kept in the shell state */
+export async function ping(): Promise<boolean> {
+  try {
+    const r = await call<{ reachable: boolean; maintenance: boolean }>(server(), "flowform_ping", { server: server() });
+    setReachable(r.reachable);
+    return r.reachable;
+  } catch {
+    return false;
+  }
+}
+
+const PING_MS = 10_000;
+let pinging: ReturnType<typeof setInterval> | null = null;
+/** ask every 10 s (and when the window comes back), so the server panel says when the server is down */
+export function watchReachability() {
+  if (pinging || !inDesktopApp()) return;
+  void ping();
+  pinging = setInterval(() => void ping(), PING_MS);
+  window.addEventListener("online", () => void ping());
+  window.addEventListener("focus", () => void ping());
 }
 
 /** how sign-in works here (Josh's `/auth/config`): Google through flowform; email (dev sign-in) on a local server */

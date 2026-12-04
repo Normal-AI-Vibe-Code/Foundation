@@ -18,9 +18,9 @@ use url::Url;
 use uuid::Uuid;
 
 use super::auth::{self, SignInError, SignInOptions, SIGN_IN_TIMEOUT};
-use super::http::{FlowformHttp, Gate, HttpError, Me, RoomSummary};
+use super::http::{FlowformHttp, Gate, HttpError, Me, PresignedUrl, RoomSummary};
 use super::keychain::{account_for, KeychainError, SessionKeychain};
-use super::room::{self, Access, EndReason, RoomConfig, RoomEvent, RoomHandle, RoomStatus};
+use super::room::{self, EndReason, Peer, RoomConfig, RoomEvent, RoomHandle, RoomStatus};
 use super::SessionToken;
 
 /// What a call can come back with besides its answer. The webview turns each into a state:
@@ -119,7 +119,10 @@ pub struct FlowformService {
     tokens: Tokens,
     clients: Mutex<HashMap<String, FlowformHttp>>,
     sign_in: Mutex<Option<PendingSignIn>>,
-    rooms: Mutex<HashMap<String, RoomHandle>>,
+    /// open room streams by their id (one per `open_room`): closing one never closes another
+    /// opened on the same room after it
+    rooms: Mutex<HashMap<u64, RoomHandle>>,
+    next_stream: std::sync::atomic::AtomicU64,
     sign_in_timeout: Duration,
 }
 
@@ -131,6 +134,7 @@ impl FlowformService {
             clients: Mutex::default(),
             sign_in: Mutex::default(),
             rooms: Mutex::default(),
+            next_stream: std::sync::atomic::AtomicU64::new(1),
             sign_in_timeout: SIGN_IN_TIMEOUT,
         }
     }
@@ -309,41 +313,123 @@ impl FlowformService {
         Ok(SignedOut { server_confirmed })
     }
 
-    /// Opens `room` read-only and hands each event to `sink` as one binary frame ([`frame`]).
-    /// The sink returns false once nobody listens, which ends the forwarding.
+    /// Opens `room` as a read-only board and hands each event to `sink` as one binary frame
+    /// ([`frame`]). The sink returns false once nobody listens, which ends the forwarding.
+    /// `display_name` is what peers see. A 401 on the room's socket forgets the session, as it
+    /// does on any request. Returns the stream's id, which [`Self::close_room`] takes: a page that
+    /// opens the same room again (a reload) and then closes the old stream keeps the new one.
     pub fn open_room(
         &self,
         server: &Url,
         room: &str,
+        display_name: Option<String>,
         sink: impl Fn(Vec<u8>) -> bool + Send + 'static,
-    ) -> Result<(), ShellError> {
+    ) -> Result<u64, ShellError> {
         if !flowform_protocol::valid_room_id(room) {
             return Err(ShellError::Invalid {
                 message: "invalid room id".into(),
             });
         }
         let token = self.token(server)?.ok_or(ShellError::SignedOut)?;
+        let display_name = display_name
+            .map(|n| n.trim().chars().take(80).collect::<String>())
+            .filter(|n| !n.is_empty());
         let (handle, mut events) = room::spawn(RoomConfig {
             http: self.http(server)?,
             room: room.to_owned(),
             token,
-            access: Access::ReadOnly,
+            display_name,
         });
-        if let Some(old) = self.rooms.lock().unwrap().insert(room.to_owned(), handle) {
-            old.close();
-        }
+        let id = self
+            .next_stream
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.rooms.lock().unwrap().insert(id, handle);
+        let tokens = self.tokens.clone();
+        let keychain = self.keychain.clone();
+        let server = server.clone();
         tokio::spawn(async move {
             while let Some(ev) = events.recv().await {
+                if matches!(
+                    ev,
+                    RoomEvent::Status(RoomStatus::Ended(EndReason::Gate(Gate::SessionRejected)))
+                ) {
+                    tokens.lock().unwrap().remove(&account_for(&server));
+                    let _ = keychain.forget(&server);
+                }
                 if !sink(frame(ev)) {
                     break;
                 }
             }
         });
-        Ok(())
+        Ok(id)
     }
 
-    pub fn close_room(&self, room: &str) {
-        if let Some(handle) = self.rooms.lock().unwrap().remove(room) {
+    /// A `flowform-media:<key>` source as a presigned URL (`GET /media/url?key=`). The server
+    /// checks the key belongs to a room this account is in.
+    pub async fn media_url(&self, server: &Url, key: &str) -> Result<PresignedUrl, ShellError> {
+        if !media_key_ok(key) {
+            return Err(ShellError::Invalid {
+                message: "not a media key".into(),
+            });
+        }
+        let token = self.token(server)?.ok_or(ShellError::SignedOut)?;
+        self.http(server)?
+            .media_url(key, &token)
+            .await
+            .map_err(|e| self.rejected(server, e))
+    }
+
+    /// A file panel's file as a presigned URL (`GET /rooms/:room/assets/:file/url?role=`).
+    pub async fn asset_url(
+        &self,
+        server: &Url,
+        room: &str,
+        file_id: &str,
+        role: &str,
+    ) -> Result<PresignedUrl, ShellError> {
+        if !flowform_protocol::valid_room_id(room) || !flowform_protocol::valid_room_id(file_id) {
+            return Err(ShellError::Invalid {
+                message: "invalid room or file id".into(),
+            });
+        }
+        if !ASSET_ROLES.contains(&role) {
+            return Err(ShellError::Invalid {
+                message: "role is source, display, thumbnail or playback".into(),
+            });
+        }
+        let token = self.token(server)?.ok_or(ShellError::SignedOut)?;
+        self.http(server)?
+            .asset_url(room, file_id, role, &token)
+            .await
+            .map_err(|e| self.rejected(server, e))
+    }
+
+    /// Whether `server` answers at all (public `GET /maintenance`, a few seconds at most): the
+    /// server panel says "can't reach" instead of "Signed in" while it doesn't.
+    pub async fn ping(&self, server: &Url) -> Result<Reachability, ShellError> {
+        let http = self.http(server)?;
+        Ok(
+            match tokio::time::timeout(PING_TIMEOUT, http.maintenance_active()).await {
+                Ok(Ok(maintenance)) => Reachability {
+                    reachable: true,
+                    maintenance,
+                },
+                // it answered, but not as flowform-server's /maintenance does
+                Ok(Err(HttpError::Status(_) | HttpError::Gate(_))) => Reachability {
+                    reachable: true,
+                    maintenance: false,
+                },
+                Ok(Err(HttpError::Transport(_))) | Err(_) => Reachability {
+                    reachable: false,
+                    maintenance: false,
+                },
+            },
+        )
+    }
+
+    /// Closes one stream ([`Self::open_room`]'s id); an unknown id is a no-op.
+    pub fn close_room(&self, stream: u64) {
+        if let Some(handle) = self.rooms.lock().unwrap().remove(&stream) {
             handle.close();
         }
     }
@@ -353,6 +439,34 @@ impl FlowformService {
             handle.close();
         }
     }
+}
+
+/// What `GET /rooms/:room/assets/:file/url` serves.
+pub const ASSET_ROLES: [&str; 4] = ["source", "display", "thumbnail", "playback"];
+
+const PING_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// `flowform_ping`.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Reachability {
+    pub reachable: bool,
+    pub maintenance: bool,
+}
+
+/// An object key as `flowform-media:` names it: path segments of letters, digits, `.`, `_`, `-`;
+/// no empty, `.` or `..` segment. The server checks it again (and the room behind it).
+pub fn media_key_ok(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 512
+        && key.split('/').all(|seg| {
+            !seg.is_empty()
+                && seg != "."
+                && seg != ".."
+                && seg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        })
 }
 
 async fn finish_sign_in(
@@ -382,7 +496,7 @@ fn sign_in_error(e: SignInError) -> ShellError {
 
 /// A room event as JSON (status, welcome, peers): frame tag 0.
 pub const FRAME_EVENT: u8 = 0;
-/// The initial sync's Yjs update (v2), already applied in Rust: frame tag 1.
+/// A whole board (v2) from a new doc (the first sync, or the first after a reconnect): tag 1.
 pub const FRAME_SYNCED: u8 = 1;
 /// A live Yjs update (v2): frame tag 2.
 pub const FRAME_UPDATE: u8 = 2;
@@ -398,68 +512,97 @@ pub enum RoomEventJson {
     Status {
         status: &'static str,
         detail: Option<String>,
+        /// why the session ended: `notMigrated`, `notMember`, `unknownRoom`, `notABoard`, `gate`
+        reason: Option<&'static str>,
         gate: Option<ShellError>,
+        /// the next attempt, while reconnecting
+        retry_in_ms: Option<u64>,
     },
     Welcome {
         client_id: String,
-        peers: usize,
+        peers: Vec<Peer>,
     },
     Peer {
         change: &'static str,
+        peer: Peer,
+    },
+    PeerLeft {
         client_id: String,
     },
 }
 
 /// One binary channel message: a tag byte, then the Yjs bytes (1, 2) or UTF-8 JSON (0). One
 /// channel keeps status and updates in order; the bytes reach the webview as an ArrayBuffer,
-/// never as a JSON array of numbers.
+/// never as a JSON array of numbers. Each tag-1 frame is a whole board from a new doc.
 pub fn frame(ev: RoomEvent) -> Vec<u8> {
     let json = match ev {
         RoomEvent::Synced { update } => return tagged(FRAME_SYNCED, update),
         RoomEvent::Update { update } => return tagged(FRAME_UPDATE, update),
         RoomEvent::Status(s) => {
-            let (status, detail, gate) = match s {
-                RoomStatus::Connecting => ("connecting", None, None),
-                RoomStatus::Syncing => ("syncing", None, None),
-                RoomStatus::Live => ("live", None, None),
+            let (status, detail, reason, gate, retry_in_ms) = match s {
+                RoomStatus::Connecting => ("connecting", None, None, None, None),
+                RoomStatus::Syncing => ("syncing", None, None, None, None),
+                RoomStatus::Live => ("live", None, None, None, None),
                 RoomStatus::Reconnecting { delay, error } => (
                     "reconnecting",
-                    Some(format!("in {} ms: {error}", delay.as_millis())),
+                    Some(error),
+                    None,
+                    None,
+                    Some(delay.as_millis() as u64),
+                ),
+                RoomStatus::Maintenance => (
+                    "maintenance",
+                    None,
+                    None,
+                    Some(ShellError::Maintenance),
                     None,
                 ),
-                RoomStatus::Maintenance => ("maintenance", None, Some(ShellError::Maintenance)),
-                RoomStatus::Ended(EndReason::Closed) => ("closed", None, None),
-                RoomStatus::Ended(EndReason::Gate(g)) => {
-                    ("ended", Some(g.to_string()), Some(g.into()))
+                RoomStatus::Ended(EndReason::Closed) => ("closed", None, None, None, None),
+                RoomStatus::Ended(EndReason::Gate(g)) => (
+                    "ended",
+                    Some(g.to_string()),
+                    Some("gate"),
+                    Some(g.into()),
+                    None,
+                ),
+                RoomStatus::Ended(other) => {
+                    let reason = match other {
+                        EndReason::NotMigrated => "notMigrated",
+                        EndReason::NotMember => "notMember",
+                        EndReason::UnknownRoom => "unknownRoom",
+                        _ => "notABoard",
+                    };
+                    ("ended", None, Some(reason), None, None)
                 }
             };
             RoomEventJson::Status {
                 status,
                 detail,
+                reason,
                 gate,
+                retry_in_ms,
             }
         }
-        RoomEvent::Welcome {
-            client_id, peers, ..
-        } => RoomEventJson::Welcome {
+        RoomEvent::Welcome { client_id, peers } => RoomEventJson::Welcome {
             client_id: client_id.to_string(),
             peers,
         },
-        RoomEvent::PeerJoined { client_id } => peer("joined", client_id),
-        RoomEvent::PeerPresence { client_id } => peer("presence", client_id),
-        RoomEvent::PeerLeft { client_id } => peer("left", client_id),
+        RoomEvent::PeerJoined(peer) => RoomEventJson::Peer {
+            change: "joined",
+            peer,
+        },
+        RoomEvent::PeerPresence(peer) => RoomEventJson::Peer {
+            change: "presence",
+            peer,
+        },
+        RoomEvent::PeerLeft { client_id } => RoomEventJson::PeerLeft {
+            client_id: client_id.to_string(),
+        },
     };
     tagged(
         FRAME_EVENT,
         serde_json::to_vec(&json).expect("room events serialize"),
     )
-}
-
-fn peer(change: &'static str, client_id: Uuid) -> RoomEventJson {
-    RoomEventJson::Peer {
-        change,
-        client_id: client_id.to_string(),
-    }
 }
 
 fn tagged(tag: u8, body: Vec<u8>) -> Vec<u8> {
@@ -755,6 +898,29 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&f[1..]).unwrap();
         assert_eq!(v["type"], "status");
         assert_eq!(v["status"], "ended");
+        assert_eq!(v["reason"], "gate");
         assert_eq!(v["gate"]["kind"], "updateRequired");
+
+        let f = frame(RoomEvent::Status(RoomStatus::Ended(EndReason::NotMigrated)));
+        let v: serde_json::Value = serde_json::from_slice(&f[1..]).unwrap();
+        assert_eq!(v["reason"], "notMigrated");
+        let f = frame(RoomEvent::Status(RoomStatus::Reconnecting {
+            delay: Duration::from_secs(2),
+            error: "closed".into(),
+        }));
+        let v: serde_json::Value = serde_json::from_slice(&f[1..]).unwrap();
+        assert_eq!(v["status"], "reconnecting");
+        assert_eq!(v["retryInMs"], 2000);
+    }
+
+    #[test]
+    fn media_keys() {
+        assert!(media_key_ok("dev-every-kind/7d51f212/seed.bin"));
+        assert!(!media_key_ok(""));
+        assert!(!media_key_ok("a/../b"));
+        assert!(!media_key_ok("/abs"));
+        assert!(!media_key_ok("a//b"));
+        assert!(!media_key_ok("a/b?c=d"));
+        assert!(!media_key_ok("a b"));
     }
 }
