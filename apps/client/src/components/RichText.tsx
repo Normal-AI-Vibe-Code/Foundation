@@ -38,6 +38,8 @@ import { renderNote } from "../notes/blocks";
 import { NoteBlocks } from "../notes/BlockUi";
 import { openExternal } from "../utils/media";
 import { useSlackSection } from "./SlackMark";
+import { EmojiPicker } from "../chat/EmojiPicker";
+import { shortcodeAt } from "../chat/emoji";
 
 // ---------- formatted text → markdown ----------
 
@@ -303,8 +305,10 @@ export const SIZE_NAMES: Record<NoteSize, string> = { s: "Small", m: "Normal", l
  * With `size` it carries the text size: the whole note's, a step smaller or
  * larger (markdown has no sizes of its own, so it is the card's, not a word's).
  */
-export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, linkAsk = 0 }: { marks: Marks; size?: NoteSize; onCommand?: (cmd: string, value?: string) => void; onStyle?: (s: Style) => void; onLink?: (url: string) => void; onSize?: (s: NoteSize) => void; /** bumped to open the link field (the right-click menu's Link…) */ linkAsk?: number }) {
+export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, onEmoji, onEmojiAway, linkAsk = 0 }: { marks: Marks; size?: NoteSize; onCommand?: (cmd: string, value?: string) => void; onStyle?: (s: Style) => void; onLink?: (url: string) => void; onSize?: (s: NoteSize) => void; /** with it, the bar has an Emoji button: the picked one goes in at the caret */ onEmoji?: (char: string) => void; /** the picker was put away with Esc (the caret goes back to the words) */ onEmojiAway?: () => void; /** bumped to open the link field (the right-click menu's Link…) */ linkAsk?: number }) {
   const [linking, setLinking] = useState(false);
+  /** the Emoji button the picker hangs from, while it shows */
+  const [emojiAt, setEmojiAt] = useState<HTMLElement | null>(null);
   const [url, setUrl] = useState("https://");
   useEffect(() => {
     if (linkAsk) setLinking(true);
@@ -395,6 +399,25 @@ export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, l
     { key: "clear", node: btn("removeFormat", <ClearGlyph />, "Clear formatting", false) },
   ];
   const { barRef, fit, more, setMore, moreUp } = useToolbarFit(items.map((i) => i.key), linking);
+  /** Emoji is pinned at the line's right end, never folded under More (a note is usually too narrow for every item) */
+  const emojiBtn = onEmoji && (
+    <button
+      type="button"
+      data-rich-pin
+      className={"rich-btn rich-emoji-btn" + (emojiAt ? " is-on" : "")}
+      aria-label="Emoji"
+      aria-haspopup="dialog"
+      aria-expanded={!!emojiAt}
+      data-tip="Emoji, or type :name:"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        const at = e.currentTarget;
+        setEmojiAt((was) => (was ? null : at));
+      }}
+    >
+      <EmojiGlyph />
+    </button>
+  );
   // one line: what doesn't fit goes under "More", last first; a line never ends on a divider
   let shown = items.slice(0, fit);
   while (shown.length && shown[shown.length - 1].sep) shown = shown.slice(0, -1);
@@ -434,6 +457,7 @@ export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, l
           {shown.map((i) => (
             <Fragment key={i.key}>{i.node}</Fragment>
           ))}
+          {emojiBtn}
           {rest.length > 0 && (
             <>
               <button
@@ -459,6 +483,21 @@ export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, l
             </>
           )}
         </>
+      )}
+      {emojiAt && onEmoji && (
+        // on the page, not in the card: the grid's zoom doesn't shrink it and the card doesn't clip it
+        <EmojiPicker
+          className="rich-emoji"
+          anchor={emojiAt}
+          onPick={(c) => {
+            setEmojiAt(null);
+            onEmoji(c);
+          }}
+          onClose={(how) => {
+            setEmojiAt(null);
+            if (how === "key") onEmojiAway?.();
+          }}
+        />
       )}
     </div>
   );
@@ -494,13 +533,15 @@ function useToolbarFit(keys: string[], paused: boolean) {
       return el.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
     };
     kids.forEach((el, i) => {
-      if (i < ks.length && !el.matches("[data-rich-more], .rich-more-menu")) widths.current.set(ks[i], span(el));
+      if (i < ks.length && !el.matches("[data-rich-more], .rich-more-menu, [data-rich-pin]")) widths.current.set(ks[i], span(el));
     });
     const bs = getComputedStyle(bar);
     const hs = getComputedStyle(holder);
     const gap = parseFloat(bs.columnGap) || 0;
     const chrome = parseFloat(bs.paddingLeft) + parseFloat(bs.paddingRight) + parseFloat(bs.borderLeftWidth) + parseFloat(bs.borderRightWidth);
-    const room = holder.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight) - chrome;
+    // a button pinned at the line's end (Emoji) is always there: the items share what's left
+    const pinned = Array.from(bar.querySelectorAll<HTMLElement>(":scope > [data-rich-pin]")).reduce((s, el) => s + span(el) + gap, 0);
+    const room = holder.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight) - chrome - pinned;
     const w = (key: string) => widths.current.get(key) ?? (key.startsWith("sep") ? 7 : 32);
     const all = ks.reduce((s, key) => s + w(key), 0) + gap * (ks.length - 1);
     let n = ks.length;
@@ -584,6 +625,14 @@ function MoreGlyph() {
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden {...stroke}>
       <path d="M2.6 5.6h.01M7 5.6h.01M11.4 5.6h.01" strokeWidth="2.2" />
       <path d="M5 9.6l2 1.6 2-1.6" />
+    </svg>
+  );
+}
+function EmojiGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden {...stroke}>
+      <circle cx="7" cy="7" r="5.4" />
+      <path d="M4.9 8.4c.5.8 1.2 1.2 2.1 1.2s1.6-.4 2.1-1.2M5.2 5.6h.01M8.8 5.6h.01" />
     </svg>
   );
 }
@@ -701,6 +750,21 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
     return () => document.removeEventListener("selectionchange", read);
   }, [focused]);
 
+  /** the `:name:` the caret has just closed, as its emoji (chat/emoji.ts `shortcodeAt` says which ones count) */
+  const emojiFromShortcode = () => {
+    const sel = window.getSelection();
+    const node = sel?.focusNode;
+    if (!sel?.isCollapsed || !(node instanceof Text) || !el.current?.contains(node)) return;
+    const hit = shortcodeAt(node.data.slice(0, sel.focusOffset));
+    if (!hit) return;
+    const r = document.createRange();
+    r.setStart(node, sel.focusOffset - hit.length);
+    r.setEnd(node, sel.focusOffset);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    document.execCommand("insertText", false, hit.char);
+  };
+
   const command = useCallback(
     (cmd: string, value?: string) => {
       if (!el.current) return;
@@ -813,11 +877,16 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
         }}
         onBlur={(e) => {
           // the toolbar is part of the box: pressing it isn't leaving
-          if ((e.relatedTarget as HTMLElement | null)?.closest(".rich-bar")) return;
+          // nor is its emoji picker (on the page, apart from the card)
+          if ((e.relatedTarget as HTMLElement | null)?.closest(".rich-bar, .rich-emoji")) return;
           commit();
           setFocused(false);
         }}
-        onInput={commit}
+        onInput={(e) => {
+          // `:tada:` becomes 🎉 as its second colon is typed (one undo step, like any typing)
+          if ((e.nativeEvent as InputEvent).data?.endsWith(":")) emojiFromShortcode();
+          commit();
+        }}
         // the board's one-key shortcuts and the grid's keys stand down while writing
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -862,7 +931,7 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
               onBlur={(e) => {
                 // leaving the toolbar for anywhere but the text puts it away
                 const to = e.relatedTarget as HTMLElement | null;
-                if (to && (to === el.current || to.closest(".rich-bar"))) return;
+                if (to && (to === el.current || to.closest(".rich-bar, .rich-emoji"))) return;
                 if (!to && e.currentTarget.contains(document.activeElement)) return;
                 setFocused(false);
               }}
@@ -872,6 +941,13 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
                 size={note.size ?? "m"}
                 onSize={(s) => setNoteSize(note.id, s)}
                 linkAsk={linkAsk}
+                onEmoji={(c) => {
+                  // in at the caret (or over the selection), kept in the markdown as the character itself
+                  restore();
+                  document.execCommand("insertText", false, c);
+                  commit();
+                }}
+                onEmojiAway={restore}
                 onCommand={command}
                 onStyle={(s) => command("formatBlock", s)}
                 onLink={(url) => {

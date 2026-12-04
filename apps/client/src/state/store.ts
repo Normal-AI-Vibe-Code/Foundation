@@ -11,7 +11,7 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { isHostable, type HuddleState, type LinkDoc, type MediaDoc, type NoteSize, type PanelDoc, type TableFeed } from "@foundation/protocol";
+import { isHostable, TEXT_PX, TEXT_PX_MAX, TEXT_PX_MIN, type HuddleState, type LinkDoc, type MediaDoc, type NoteSize, type PanelDoc, type TableFeed, type TextFx } from "@foundation/protocol";
 import { workbook } from "../engine/workbook";
 import { sectionStartDefault, type SectionStart } from "../lib/sectionStart";
 
@@ -68,6 +68,14 @@ export interface NoteMeta extends ObjectBase {
   bare?: boolean;
   /** the note page this card shows (protocol NoteDoc.ref, docs/notes.md): its words are that page's, not `text` */
   ref?: string;
+  /** a Text, not a note: one line set large, not listed in Notes (protocol NoteDoc.line; components/TextView.tsx) */
+  line?: boolean;
+  /** a Text's type size in px (protocol NoteDoc.px) */
+  px?: number;
+  /** a Text on paper (protocol NoteDoc.paper) */
+  paper?: boolean;
+  /** a Text's animation or particles (protocol NoteDoc.fx) */
+  fx?: TextFx;
 }
 
 export interface MediaMeta extends ObjectBase {
@@ -2083,6 +2091,64 @@ export function addNote(sectionId: string, text?: string, opts: { focus?: boolea
   });
   return meta;
 }
+/**
+ * A Text (components/TextView.tsx): one line, set large, on the section's own paper, with its maker's caret in it.
+ * Its box is sized by its words; `w` and `h` are kept for the section's flow and follow what it measures.
+ */
+let textCount = 0;
+export function addText(sectionId: string, opts: { text?: string; focus?: boolean; float?: boolean; x?: number; y?: number; px?: number; fx?: TextFx } = {}): NoteMeta {
+  sectionId = leafSection(sectionId);
+  textCount++;
+  const px = opts.px ?? TEXT_PX;
+  const meta: NoteMeta = {
+    id: uid("text"),
+    sectionId,
+    name: `Text ${textCount}`,
+    x: opts.x ?? 0,
+    y: opts.y ?? 0,
+    w: Math.round(px * 6),
+    h: Math.round(px * 1.4),
+    text: opts.text ?? "",
+    float: opts.float ?? false,
+    bornAt: Date.now(),
+    line: true,
+    ...(px !== TEXT_PX ? { px } : {}),
+    ...(opts.fx ? { fx: opts.fx } : {}),
+  };
+  if (opts.text === undefined) freshNote = meta.id;
+  set({
+    notes: { ...state.notes, [meta.id]: meta },
+    ...unhostFor(sectionId),
+    activeSectionId: sectionId,
+    ...(opts.focus === false ? {} : { snapRequest: { kind: "object" as const, id: meta.id, nonce: Math.random() } }),
+  });
+  return meta;
+}
+
+/** a Text's size, its box (measured from its words) and its look; each writes only what changed */
+export function setTextLook(id: string, look: { px?: number; w?: number; h?: number; paper?: boolean; fx?: TextFx | null }) {
+  const n = state.notes[id];
+  if (!n?.line) return;
+  const next: NoteMeta = { ...n };
+  if (look.px !== undefined) {
+    const px = Math.round(Math.max(TEXT_PX_MIN, Math.min(TEXT_PX_MAX, look.px)));
+    if (px === TEXT_PX) delete next.px;
+    else next.px = px;
+  }
+  if (look.w !== undefined) next.w = Math.round(Math.max(24, Math.min(8000, look.w)));
+  if (look.h !== undefined) next.h = Math.round(Math.max(16, Math.min(1200, look.h)));
+  if (look.paper !== undefined) {
+    if (look.paper) next.paper = true;
+    else delete next.paper;
+  }
+  if (look.fx !== undefined) {
+    if (look.fx) next.fx = look.fx;
+    else delete next.fx;
+  }
+  if (next.px === n.px && next.w === n.w && next.h === n.h && next.paper === n.paper && next.fx === n.fx) return;
+  set({ notes: { ...state.notes, [id]: next } });
+}
+
 /** a new note's size */
 export const NOTE_W = 480;
 export const NOTE_H = 320;

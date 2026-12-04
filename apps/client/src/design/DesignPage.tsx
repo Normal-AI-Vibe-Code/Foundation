@@ -269,6 +269,7 @@ import { AgentSetupDemo } from "./AgentSetupDemo";
 import { CadFeedDemo } from "./CadFeedDemo";
 import { MediaNotesDemo } from "./MediaNotesDemo";
 import { TimelineDemo } from "../timeline/TimelineDesign";
+import { TextDemo } from "./TextDemo";
 
 const SURFACES = ["void", "abyss", "panel", "raise"];
 const INKS = ["frost", "mist", "dim"];
@@ -1739,6 +1740,10 @@ function DesignSections() {
         <NoteDemo />
       </Section>
 
+      <Section title="Text" note={`2026-12-04 (components/TextView.tsx): one line set large, for showing, as a slide's text box rather than a note. Added from a section's tools (T) or ${keys("mod+K")} Add text; the maker's caret goes in. It stands on the section's own paper: no fill, edge or shadow by default; under the pointer, while it's written in and while it's carried, a dashed hairline (line-strong) shows its box, and its corner comes in 40 px above it so it never covers the words: ☺ an emoji at the caret (the chat picker; an emoji is one letter to every effect), ✦ the effect, ▭ paper (raised paper, the hairline, the sheet's shadow). Display face, 600, -0.02em, 1.2 line; 48 px when new; pulling its corner or an edge scales the type (12 to 480 px) and the box follows the words, never wrapping. Effects run on transform and opacity alone: the letters' (wave, rise, shimmer, typewriter) and particles on a canvas past the words (sparkle, embers, confetti), coloured from tokens, shying from the pointer and bouncing off the section's other cards, running only on screen and not at all for less motion. Two people write in it at once; it isn't listed in Notes, and an agent reading it is told it's text.`}>
+        <TextDemo />
+      </Section>
+
       <Section title="Note pages and blocks" note={`2026-11-26 (docs/notes.md): a note is also a page of its own. The side menu's Notes lists them as a tree (a note inside a note, ＋ makes one inside); one opens full size on the floor's paper: the pages it sits inside, its title in display 32 (renaming it renames it everywhere), Put on a grid, People and activity, Archive (asks first; nothing is deleted). Dragged from Notes onto a section, or put there from the page, it is a card on that grid: the same note, not a copy, with Open the page (the sheet) in its bar; an edit in either place is in both, live. A grid's own note becomes a page from its card's menu (Make it a page). The words are written in blocks: a slash (/) at a word's start opens the block menu at the caret (raised paper, pane radius, 264 wide: a glyph tile, the name, a hint, its markdown shortcut; the picked row is the pulse tint; recent ones first), and markdown at a block's start turns it (# ## ### - 1. [] > >> ! \`\`\` ---). To-dos are a box in the item's gutter (the pulse, ticked; the words go quiet and struck), Tab and ${keys("shift+Tab")} take an item a level in or out, a callout is a box of its kind's state colour (note pulse, tip ok, important agent, warning warn, caution bad), a toggle folds what's under it from an arrow in its gutter, a page inside is a row with its sheet, a link card shows its host and opens on a press (nothing loads on sight). The handle (six dots, dim) sits beside the block under the pointer: drag it (a pulse line shows where it lands) or press it for Turn into, Duplicate, Move up and down, Delete. Kept as markdown: - [ ], > [!NOTE], <details>, [Title](note:id).`}>
         <NotePagesDemo />
       </Section>
@@ -2216,10 +2221,11 @@ function ElsewhereDemo() {
 /**
  * The note (one kind since 2026-11-24): at rest, while it's written in (the toolbar's marks on, the two As
  * of its text size), turned to its markdown (the bar's Markdown button on), and set large with its paper
- * taken away (the bar's Background button on).
+ * taken away (the bar's Background button on). Its emoji (2026-12-04) are the characters themselves, at the size of
+ * the line they're in; the bar's Emoji button picks one, and `:name:` types one.
  */
 function NoteDemo() {
-  const md = "# Launch plan\n\nShip the **desktop app** this week, _signed_ and <u>notarised</u>.\n\n- Sign the build\n- ~~Email the list~~ post in #launch\n\n> Nothing ships on a Friday.";
+  const md = "# Launch plan 🚀\n\nShip the **desktop app** this week 🎉, _signed_ and <u>notarised</u>.\n\n- Sign the build ✅\n- ~~Email the list~~ post in #launch\n- Tokyo 🇯🇵 signs off\n\n> Nothing ships on a Friday.";
   const html = renderMarkdown(md);
   const box = (writing: boolean) => (
     // writing (2026-11-25): the toolbar hangs under the card's foot, outside it, so the words keep their place
@@ -2229,7 +2235,7 @@ function NoteDemo() {
       </div>
       {writing && (
         <div className="rich-bar-slot is-under">
-          <RichToolbar marks={{ bold: true, italic: false, underline: false, strike: false, ul: false, ol: false, quote: false, style: "p" }} size="m" />
+          <RichToolbar marks={{ bold: true, italic: false, underline: false, strike: false, ul: false, ol: false, quote: false, style: "p" }} size="m" onEmoji={() => {}} />
         </div>
       )}
     </div>

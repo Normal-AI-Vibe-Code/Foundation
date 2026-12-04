@@ -40,6 +40,10 @@ import {
   type LinkDoc,
   type NoteDoc,
   NOTE_SIZES,
+  TEXT_FX,
+  TEXT_PX,
+  TEXT_PX_MAX,
+  TEXT_PX_MIN,
   NOTE_BODY,
   putNote,
   setNoteText,
@@ -94,6 +98,20 @@ import { CHAT_TOOLS } from "./chattools.ts";
 import { addReplayCard, placeFile, timelineText, userById } from "./replay.ts";
 import { canSeeChannel, getChannel } from "./chat.ts";
 import { codeHash, codeTools, NO_REPLAY } from "./codemode.ts";
+
+/** a Text's words: one line (a line break is a space) */
+function oneLine(s: string): string {
+  return s.replace(/[\r\n]+/g, " ").trim();
+}
+/** a Text's type size, held to its bounds */
+function textPx(px?: number): number {
+  return Math.round(Math.min(TEXT_PX_MAX, Math.max(TEXT_PX_MIN, px ?? TEXT_PX)));
+}
+/** a Text's box, near enough for the section's flow (the first person to open it measures it exactly) */
+function textBox(words: string, px: number): { w: number; h: number } {
+  const n = [...(words || "Text")].length;
+  return { w: Math.round(n * px * 0.56 + px * 0.5), h: Math.round(px * 1.2) };
+}
 
 /** the person a tool acts for (Today's tools are theirs, not the board's) */
 function personOf(ctx: ToolCtx): UserInfo {
@@ -386,7 +404,7 @@ export const TOOLS: BoardTool[] = [
       const o = boardMaps(doc).objects.get(id) as ({ id: string; kind: string; name?: string; text?: string; sectionId?: string } & Record<string, unknown>) | undefined;
       if (!o) throw new HttpError(404, `No card ${id} on this board`);
       if (o.kind === "note" && typeof o.ref === "string") return readRefNote(ctx, id, o.name ?? "", o.sectionId ?? "", o.ref);
-      if (o.kind === "note") return { id, kind: "note", name: o.name ?? "", section: o.sectionId, markdown: noteTextOf(doc, o) };
+      if (o.kind === "note") return { id, kind: o.line ? "text" : "note", name: o.name ?? "", section: o.sectionId, markdown: noteTextOf(doc, o) };
       if (o.kind === "table") {
         // a formula is computed here as the browsers compute it (sheetvalues.ts): `cells` is what was typed, `values` what each formula comes to
         const values = tableValues(doc, id);
@@ -565,6 +583,41 @@ export const TOOLS: BoardTool[] = [
     },
   }),
   def({
+    name: "add_text",
+    description:
+      "Add a Text to a section (created if missing): one line of words set large, for showing, like a slide's text box (a title, a label, a headline over a section). It isn't a note: it never wraps, has no markdown, and isn't listed in Notes. Emoji are welcome in it. size_px is its type size (12 to 480, 48 when left out). effect animates it: wave, rise, shimmer or type (the letters), or sparkle, embers or confetti (particles around it). background: true gives it paper; it's transparent otherwise. Change its words later with update_card's markdown, its size or effect with update_card's size_px and effect.",
+    schema: z.object({ section: z.string().optional(), text: z.string(), size_px: z.number().optional(), effect: z.enum(TEXT_FX).optional(), background: z.boolean().optional(), name: z.string().optional(), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, { section, text, size_px, effect, background, name }) => {
+      const words = oneLine(text);
+      const px = textPx(size_px);
+      const t = editBoard(ctx.boardId, "agent", (doc) => {
+        const sec = cardSection(doc, section);
+        const n: NoteDoc & { text: string } = {
+          id: uid("text"),
+          kind: "note",
+          sectionId: sec.id,
+          name: name?.trim() || words.slice(0, 40) || "Text",
+          x: 0,
+          y: 0,
+          float: false,
+          bornAt: Date.now(),
+          ...textBox(words, px),
+          text: words,
+          line: true,
+          ...(px !== TEXT_PX ? { px } : {}),
+          ...(effect ? { fx: effect } : {}),
+          ...(background ? { paper: true } : {}),
+          ...(madeBy(ctx) ? { createdBy: madeBy(ctx) } : {}),
+        };
+        putNote(doc, n);
+        return n;
+      });
+      touch(ctx, t.id, `set “${words}”`);
+      return { id: t.id };
+    },
+  }),
+  def({
     name: "add_panel",
     description:
       "Put a live panel on the board: an app (any URL — vibe-coded apps, dashboards; with its GitHub repo and MCP endpoint), a web link, a machine (VM/container/remote desktop URL such as noVNC, ttyd or code-server), a connector (company data: factoryform, bomform, vision, dataroom, creation), or an agent card. Ports declare the app's inputs and outputs so it can be wired to others.",
@@ -601,9 +654,11 @@ export const TOOLS: BoardTool[] = [
       text: z.string().optional(),
       status: z.enum(["open", "done", "running", "idle", "error"]).optional(),
       add_ports: z.array(portSchema).optional(),
+      size_px: z.number().optional(),
+      effect: z.enum([...TEXT_FX, "none"]).optional(),
     }),
     write: true,
-    run: (ctx, { id, section, markdown, add_ports, ...patch }) => {
+    run: (ctx, { id, section, markdown, add_ports, size_px, effect, ...patch }) => {
       editBoard(ctx.boardId, "agent", (doc) => {
         const m = boardMaps(doc);
         const o = m.objects.get(id);
@@ -616,6 +671,18 @@ export const TOOLS: BoardTool[] = [
           next.float = false;
         }
         if (markdown !== undefined && o.kind === "note" && o.ref) throw new HttpError(400, `This card shows the note page “${o.ref}”: write its words with update_card on that board (board "${o.ref}", id "${NOTE_BODY}")`);
+        const isText = o.kind === "note" && !!(o as NoteDoc).line;
+        if ((size_px !== undefined || effect !== undefined) && !isText) throw new HttpError(400, "size_px and effect are a Text's (made with add_text); a note's size is its text_size");
+        if (isText && markdown !== undefined) markdown = oneLine(markdown);
+        if (isText && (size_px !== undefined || markdown !== undefined)) {
+          const px = size_px !== undefined ? textPx(size_px) : ((o as NoteDoc).px ?? TEXT_PX);
+          if (size_px !== undefined) next.px = px;
+          Object.assign(next, textBox(markdown ?? m.noteText.get(id)?.toString() ?? "", px));
+        }
+        if (isText && effect !== undefined) {
+          if (effect === "none") delete next.fx;
+          else next.fx = effect;
+        }
         if (markdown !== undefined && o.kind === "note") {
           setNoteText(doc, id, markdown); // the smallest edit: someone typing in it keeps their words
           delete next.text;

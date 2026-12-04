@@ -19,12 +19,12 @@ import { PanelActions } from "../panels/PanelView";
 import { MicGlyph } from "../shell/glyphs";
 import { SectionClock } from "../timeline/SectionTimeline";
 import { setUi, useUi } from "../state/ui";
-import { addNote, createMap, createTable, setActiveSection, setSectionHost, startMachine, startVm, type PanelMeta, type Section } from "../state/store";
+import { addNote, addText, createMap, createTable, setActiveSection, setSectionHost, startMachine, startVm, type PanelMeta, type Section } from "../state/store";
 import { FullscreenButton } from "./Fullscreen";
 import "./section-tools.css";
 
 type Group = "add" | "machines" | "see";
-export type ToolArtKind = "empty" | "app" | "fill" | "table" | "map" | "note" | "voice" | "upload" | "machine" | "os" | "card" | "neuron";
+export type ToolArtKind = "empty" | "app" | "fill" | "table" | "map" | "note" | "text" | "voice" | "upload" | "machine" | "os" | "card" | "neuron";
 
 /** what a VM is made of, lightest first: the section's one VM button offers these (2026-12-02, Josh) */
 export type VmKind = "docker" | "kiri" | "qemu";
@@ -95,6 +95,7 @@ export function sectionTools(section: Section, { host, hostable, viewer, upload 
     { id: "table", group: "add", keep: 7, title: "Table", tip: "Add a table", desc: "Rows and columns you and the agents fill in together. Paste a list and it becomes one.", glyph: "⊞", art: "table", run: () => createTable(id) },
     { id: "map", group: "add", keep: 4, title: "Map", tip: "Add a map", desc: "A live map with places pinned on it: sites, people, deliveries.", glyph: "◍", art: "map", run: () => createMap(id) },
     { id: "note", group: "add", keep: 8, title: "Note", tip: "Add a note", desc: "A page of writing: headings, lists, links and pictures, edited by everyone at once.", glyph: "¶", art: "note", run: () => addNote(id) },
+    { id: "text", group: "add", keep: 8, title: "Text", tip: "Add a line of text", desc: "One line, set large, for showing: pull its corner to size it, add emoji, animate it or set particles around it.", glyph: "T", art: "text", run: () => addText(id) },
   );
   // a voice or video note (notes/): never a viewer's; it opens the recorder, not the microphone
   if (!viewer)
@@ -611,6 +612,14 @@ export function ToolArt({ kind }: { kind: ToolArtKind }) {
             <path d="M40 6v9h9" fill="none" stroke="var(--line-strong)" />
             <path d="M21 15h12" stroke={accent} strokeWidth="2.5" strokeLinecap="round" />
             <path d="M21 22h22M21 27h19M21 32h22M21 37h12" {...ink} />
+          </>
+        );
+      case "text":
+        return (
+          <>
+            <path d="M14 12h36M32 12v34" stroke={accent} strokeWidth="5" strokeLinecap="round" />
+            <path d="M14 50h36" strokeDasharray="2 3" {...ink} />
+            <path d="M50 20l2-4 2 4 4 2-4 2-2 4-2-4-4-2z" fill={accent} opacity="0.6" />
           </>
         );
       case "voice":

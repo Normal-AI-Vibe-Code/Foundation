@@ -17,7 +17,7 @@ import type { SearchHit } from "@foundation/protocol";
 import { isNight, setNight } from "@foundation/ui";
 import { api, logout, search } from "../lib/api";
 import { IMAGE, imageSize } from "../lib/hits";
-import { addMedia, addNote, addPanel, addYouTube, appendSectionLocal, createTable, getState, requestSnap, setYouTube, startMachine, startVm, updatePanel } from "../state/store";
+import { addMedia, addNote, addPanel, addText, addYouTube, appendSectionLocal, createTable, getState, requestSnap, setYouTube, startMachine, startVm, updatePanel } from "../state/store";
 import { parseYouTube, watchUrl, youTubeSize, youTubeTitle } from "../lib/youtube";
 import { askAgent, getUi, setUi, toast, useUi } from "../state/ui";
 import { refreshSavedApps } from "../lib/frames";
@@ -195,6 +195,7 @@ export function CommandBar() {
       { id: "character-studio", glyph: "☺", label: "Open the Character studio", hint: "inspiration → sheet → 3D model or mesh avatar, for the council", run: () => void openCharacterStudio() },
       ...(sec ? [{ id: "character", glyph: "☺", label: "Add a character to this section", hint: "a card that draws, models and animates an avatar", run: () => void newCharacter(sec) }] : []),
       { id: "note", glyph: "¶", label: "Add a note", run: () => void addNote(sec) },
+      { id: "text", glyph: "T", label: "Add text", hint: "one line, set large, for showing", run: () => void addText(sec) },
       // a voice or video note: the recorder opens on the section; the microphone or camera waits for Record
       ...(sec && getUi().role !== "viewer"
         ? [

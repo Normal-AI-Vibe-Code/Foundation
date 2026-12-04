@@ -52,6 +52,7 @@ import { TableView } from "./TableView";
 // MapLibre is ~1 MB: load it only when a board has a map
 const MapView = lazy(() => import("./MapView").then((m) => ({ default: m.MapView })));
 import { NoteView } from "./NoteView";
+import { TextView } from "./TextView";
 import { MediaView } from "./MediaView";
 import { PANEL_GLYPH, PanelView } from "../panels/PanelView";
 import { SlackMark } from "./SlackMark";
@@ -734,6 +735,8 @@ export const SectionView = memo(function SectionView({
                   />
                 </Suspense>,
               );
+            if ("text" in o && o.line)
+              return slot(<TextView note={o} pos={pos} isActive={isObjActive} getScale={getContentScale} />);
             if ("text" in o)
               return slot(
                 <NoteView note={o} pos={pos} isActive={isObjActive} getScale={getContentScale} />,

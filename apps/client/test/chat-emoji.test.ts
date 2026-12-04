@@ -45,3 +45,21 @@ test("recents: the newest first, nothing twice, at most sixteen", () => {
   assert.equal(r.length, RECENTS_MAX);
   assert.equal(r[0], ALL_EMOJI[29].char);
 });
+
+test("a name finds its own emoji first, and nothing for a name that isn't one", async () => {
+  const { emojiByName } = await import("../src/chat/emoji.ts");
+  assert.equal(emojiByName("smile")?.char, "😄", "😄's own first name wins over 😀's second");
+  assert.equal(emojiByName("TADA")?.char, "🎉");
+  assert.equal(emojiByName("nope_not_one"), null);
+});
+
+test("a note's :name: turns to its emoji only where it starts a word and names one", async () => {
+  const { shortcodeAt } = await import("../src/chat/emoji.ts");
+  assert.deepEqual(shortcodeAt("ship it :tada:"), { length: 6, char: "🎉" });
+  assert.deepEqual(shortcodeAt(":rocket:"), { length: 8, char: "🚀" });
+  assert.deepEqual(shortcodeAt("(:+1:"), { length: 4, char: "👍" });
+  assert.equal(shortcodeAt("at 10:100:"), null, "a time isn't a shortcode");
+  assert.equal(shortcodeAt("a:tada:"), null, "inside a word");
+  assert.equal(shortcodeAt("so :not_an_emoji:"), null);
+  assert.equal(shortcodeAt("half :tada"), null, "not closed yet");
+});

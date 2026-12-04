@@ -17,6 +17,19 @@
 
 @import "@fontsource-variable/hanken-grotesk/index.css";
 
+/*
+ * Emoji are the system's colour font (Segoe UI Emoji on Windows, which is vector; Apple Color Emoji on a Mac), at
+ * the size of the words around them. Windows has no flags (🇯🇵 shows as "JP"), so the flags alone come from a small
+ * vector font kept here (fonts/README.md): only the flag code points, so it loads only when a flag is on the page,
+ * and it heads every type stack below.
+ */
+@font-face {
+  font-family: "Foundation Flags";
+  src: url("./fonts/TwemojiCountryFlags.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0062-E0063, U+E0065, U+E0067, U+E006C, U+E006E, U+E0073-E0074, U+E0077, U+E007F;
+}
+
 @property --night {
   syntax: "<number>";
   inherits: true;
@@ -89,9 +102,9 @@
   --viz-8: color-mix(in srgb, #b39cff calc(var(--night-hard) * 100%), #8b7ae6);
 
   /* type */
-  --font-display: "Lufga", "Hanken Grotesk Variable", "Hanken Grotesk", system-ui, sans-serif;
-  --font-sans: "Hanken Grotesk Variable", "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-code: "Cascadia Code", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-display: "Foundation Flags", "Lufga", "Hanken Grotesk Variable", "Hanken Grotesk", system-ui, sans-serif;
+  --font-sans: "Foundation Flags", "Hanken Grotesk Variable", "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-code: "Foundation Flags", "Cascadia Code", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   /* the ASCII wind's own stack, so page characters and wind glyphs share one face */
   --font-grid: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --text-11: 11px;

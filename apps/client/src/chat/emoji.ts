@@ -158,6 +158,22 @@ export function emojiName(char: string): string {
   return em ? `:${em.names[0]}:` : char;
 }
 
+/** the emoji a name is exactly (its own first name before anyone else's: `:smile:` is 😄, not 😀) */
+export function emojiByName(name: string): Emoji | null {
+  const n = name.toLowerCase();
+  return ALL_EMOJI.find((x) => x.names[0] === n) ?? ALL_EMOJI.find((x) => x.names.includes(n)) ?? null;
+}
+
+/**
+ * A `:name:` the words just closed, as a note turns it into its emoji when the second colon is typed: the text
+ * up to the caret ends with it, it starts a word (so `10:30:` and `a:b:` are left alone), and it names one.
+ */
+export function shortcodeAt(before: string): { length: number; char: string } | null {
+  const m = /(^|[\s([{"'])(:([a-z0-9_+-]{2,40}):)$/i.exec(before);
+  const em = m ? emojiByName(m[3]) : null;
+  return m && em ? { length: m[2].length, char: em.char } : null;
+}
+
 export const RECENTS_MAX = 16;
 
 /** the one just used goes first; nothing twice; at most RECENTS_MAX */

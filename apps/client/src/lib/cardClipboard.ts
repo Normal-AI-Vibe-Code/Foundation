@@ -229,7 +229,7 @@ export function installCardClipboard(onGrid: () => boolean): () => void {
     if (!clip) {
       // a YouTube link pasted on the grid is its video, in the section in use (components/YouTubeCard.tsx)
       const text = cd.getData("text/plain").trim();
-      if (!/\s/.test(text) && parseYouTube(text) && getUi().role !== "viewer") {
+      if (!words && !/\s/.test(text) && parseYouTube(text) && getUi().role !== "viewer") {
         e.preventDefault();
         void openUrlAsPanel(text, "link");
       }
