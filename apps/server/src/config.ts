@@ -65,6 +65,11 @@ export const config = {
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
+  /** super admins: they set the company's goals and assign todos (today.ts); more can be added on Today by one of them */
+  superAdminEmails: env("FOUNDATION_SUPER_ADMIN_EMAILS", "josh@formindustries.co")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
   /**
    * dev login (pick a name, no password): off unless FOUNDATION_DEV_LOGIN=1. Even on, it answers only
    * a loopback request, for an email on a non-empty allowlist, while Foundation's T3 isn't running
