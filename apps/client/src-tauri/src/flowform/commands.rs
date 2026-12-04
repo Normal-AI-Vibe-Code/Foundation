@@ -11,6 +11,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::State;
 use url::Url;
 
+use super::chat::{ChatAnswer, ChatCall};
 use super::http::{Me, RoomSummary};
 use super::keychain::{SessionKeychain, TokenStore};
 use super::service::{FlowformService, ShellError, SignInPoll, SignInStart, SignedOut};
@@ -96,4 +97,43 @@ pub fn flowform_open_room(
 #[tauri::command]
 pub fn flowform_close_room(state: State<'_, FlowformState>, room: String) {
     state.0.close_room(&room);
+}
+
+/// A messaging call (`chat::allowed` routes only): the server's status and JSON, whatever the
+/// status; the bearer is added on this side.
+#[tauri::command]
+pub async fn flowform_chat_call(
+    state: State<'_, FlowformState>,
+    server: String,
+    call: ChatCall,
+) -> Result<ChatAnswer, ShellError> {
+    state.0.chat_call(&server_url(&server)?, &call).await
+}
+
+/// Opens the `/ws/me` socket and streams its frames (JSON strings) to `channel`.
+#[tauri::command]
+pub fn flowform_chat_open(
+    state: State<'_, FlowformState>,
+    server: String,
+    channel: Channel<String>,
+) -> Result<(), ShellError> {
+    state
+        .0
+        .open_chat_socket(&server_url(&server)?, move |frame| {
+            channel.send(frame).is_ok()
+        })
+}
+
+/// A typing frame on the messages socket.
+#[tauri::command]
+pub fn flowform_chat_send(
+    state: State<'_, FlowformState>,
+    frame: serde_json::Value,
+) -> Result<(), ShellError> {
+    state.0.chat_socket_send(&frame)
+}
+
+#[tauri::command]
+pub fn flowform_chat_close(state: State<'_, FlowformState>) {
+    state.0.close_chat_socket();
 }

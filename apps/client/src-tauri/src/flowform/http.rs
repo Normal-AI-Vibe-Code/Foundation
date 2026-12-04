@@ -190,6 +190,41 @@ impl FlowformHttp {
         Ok(res.json().await.map_err(|e| e.without_url())?)
     }
 
+    /// Any method with an optional JSON body: the status, headers and raw body, whatever the
+    /// status (the caller classifies refusals). Messaging (`chat.rs`) words its own 4xx answers.
+    pub async fn request_raw(
+        &self,
+        method: reqwest::Method,
+        path_and_query: &str,
+        body: Option<&serde_json::Value>,
+        token: &SessionToken,
+    ) -> Result<(u16, http_headers::Map, Vec<u8>), HttpError> {
+        let url = self
+            .base
+            .join(path_and_query)
+            .map_err(|_| HttpError::Status(400))?;
+        // the join must stay on this server (a path like `//host` would leave it)
+        if url.origin() != self.base.origin() {
+            return Err(HttpError::Status(400));
+        }
+        let mut req = self
+            .client
+            .request(method, url)
+            .header(reqwest::header::AUTHORIZATION, token.bearer());
+        if let Some(body) = body {
+            req = req.json(body);
+        }
+        let res = req.send().await.map_err(|e| e.without_url())?;
+        let status = res.status().as_u16();
+        let headers = http_headers::Map::new(
+            res.headers()
+                .iter()
+                .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned())),
+        );
+        let bytes = res.bytes().await.map_err(|e| e.without_url())?.to_vec();
+        Ok((status, headers, bytes))
+    }
+
     /// A POST with no body whose answer has none either (`/auth/logout`: 204).
     pub async fn post_empty(&self, path: &str, token: &SessionToken) -> Result<u16, HttpError> {
         let res = self.send(reqwest::Method::POST, path, Some(token)).await?;

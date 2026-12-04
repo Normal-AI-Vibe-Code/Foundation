@@ -27,10 +27,10 @@ routes, encryption and attachments are the same in all three. Local testing ther
 `chat/server.ts`: `chatApi(path, init)` for Josh's `/api/chat/*` JSON routes and
 `openChatSocket("/chat")` for a JSON event socket (`{t: "hello"|"message"|…, rev}`). ChatForm already
 has a **separate chat server** mode (`CHAT_REMOTE`). In that mode the server says what it supports
-through `/auth/config` → `features`, and `chatCan()` (`serverLogic.ts:109`) hides the buttons for
+through `/auth/config` → `features`, and `chatCan()` in `serverLogic.ts` hides the buttons for
 anything not listed: pins, star, notify, export, archive, members, topics, threads list, mentions,
 files, previews. Huddles and agents are always off there. This is the gray-out mechanism to reuse.
-Today `Shell.tsx:69` has `CHAT_LIVE = false`, so ChatForm is drawn as "To be implemented". The top-bar
+Today `Shell.tsx` has `CHAT_LIVE = false`, so ChatForm is drawn as "To be implemented". The top-bar
 button and the bell still start the store, and every call they make gets a 501.
 
 **flowform-server.** REST under `/me/conversations*` takes a session bearer. `/ws/me` is a **JSON**
@@ -99,7 +99,7 @@ Status key: ✅ maps directly · 🔧 adapter in the client · 🟥 server work 
 | Event `hello {rev, you}` | none | 🔧 | Rust sends it on every (re)connect. ChatForm's own `catchUp()` then runs. |
 | Event `message` | `message_created {message}` | 🔧 | Includes my own other devices. The adapter adds `requestId` for my pending sends. |
 | Event `message-changed` | `message_updated` (Foundation only) and `reaction_changed {message_id, emoji_name, user_id, active}` | 🔧 | Reactions are patched onto the cached message, which is then sent on as `message-changed`. |
-| Event `channel` | `conversation_created` / `conversation_updated {conversation_id}` | 🔧 | Refetch the conversation, then emit. A **new DM sends no `conversation_created`**, but its first message arrives as `message_created` for an unknown channel, and ChatForm already refetches in that case (`model.ts:432`). |
+| Event `channel` | `conversation_created` / `conversation_updated {conversation_id}` | 🔧 | Refetch the conversation, then emit. A **new DM sends no `conversation_created`**, but its first message arrives as `message_created` for an unknown channel, and ChatForm already refetches in that case (`apply()` in `model.ts`). |
 | Event `member` | `conversation_membership_changed {conversation_id, user_id, joined}` | 🔧 | `party` from `people`. |
 | Event `channel-gone` | `conversation_archived` | 🔧 | Emit `channel` with `archivedAt` (it stays readable). |
 | Event `read {channel, readSeq, mentions}` | `conversation_read {conversation_id, through_sequence}` (my own sockets) | ✅ | `mentions: 0`. |
@@ -304,7 +304,7 @@ person and seeded conversations. Until S0 lands, add a second allowlisted email 
 **Tests**
 - **Unit, Vitest:**
   - `mapping.ts` against JSON captured from flowform-server's contract tests
-    (`messaging/tests.rs:190, 438, 456`): kinds, DM naming, rich→markdown goldens, emoji map,
+    (the JSON contract tests in `messaging/tests.rs`): kinds, DM naming, rich→markdown goldens, emoji map,
     mentions, unread.
   - `socket.ts`: event → `ChatEvent`, `rev` numbering, `hello` on reconnect.
 - **Unit, Rust:**

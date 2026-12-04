@@ -1,5 +1,5 @@
 //! The signed-in shell, as one service: sign-in, session restore, `/auth/me`, `GET /rooms`,
-//! sign-out and room sockets, for whichever flowform-server the webview has chosen.
+//! sign-out, room sockets and messages (`chat.rs`), for whichever flowform-server the webview has chosen.
 //!
 //! The Tauri commands (`commands.rs`) and the e2e harness (`examples/flowform_harness.rs`)
 //! both call this, so the e2e runs the same code the app does. The session token never
@@ -18,6 +18,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::auth::{self, SignInError, SignInOptions, SIGN_IN_TIMEOUT};
+use super::chat::{self, ChatAnswer, ChatCall, ChatSocketHandle};
 use super::http::{FlowformHttp, Gate, HttpError, Me, RoomSummary};
 use super::keychain::{account_for, KeychainError, SessionKeychain};
 use super::room::{self, Access, EndReason, RoomConfig, RoomEvent, RoomHandle, RoomStatus};
@@ -120,6 +121,7 @@ pub struct FlowformService {
     clients: Mutex<HashMap<String, FlowformHttp>>,
     sign_in: Mutex<Option<PendingSignIn>>,
     rooms: Mutex<HashMap<String, RoomHandle>>,
+    chat_socket: Mutex<Option<ChatSocketHandle>>,
     sign_in_timeout: Duration,
 }
 
@@ -131,6 +133,7 @@ impl FlowformService {
             clients: Mutex::default(),
             sign_in: Mutex::default(),
             rooms: Mutex::default(),
+            chat_socket: Mutex::default(),
             sign_in_timeout: SIGN_IN_TIMEOUT,
         }
     }
@@ -300,6 +303,7 @@ impl FlowformService {
     pub async fn sign_out(&self, server: &Url) -> Result<SignedOut, ShellError> {
         self.sign_in_cancel();
         self.close_all_rooms();
+        self.close_chat_socket();
         let token = self.token(server).unwrap_or(None);
         let server_confirmed = match token {
             Some(token) => self.http(server)?.logout(&token).await.is_ok(),
@@ -340,6 +344,55 @@ impl FlowformService {
             }
         });
         Ok(())
+    }
+
+    /// A messaging call (`chat::allowed` routes only) with this server's session.
+    pub async fn chat_call(&self, server: &Url, call: &ChatCall) -> Result<ChatAnswer, ShellError> {
+        let token = self.token(server)?.ok_or(ShellError::SignedOut)?;
+        match chat::call(&self.http(server)?, &token, call).await {
+            Err(ShellError::SignedOut) => {
+                let _ = self.forget(server);
+                Err(ShellError::SignedOut)
+            }
+            other => other,
+        }
+    }
+
+    /// Opens the `/ws/me` socket for `server` (one at a time: a new one replaces the last) and
+    /// hands each frame to `sink` as one JSON string. The sink returns false once nobody
+    /// listens, which closes the socket.
+    pub fn open_chat_socket(
+        &self,
+        server: &Url,
+        sink: impl Fn(String) -> bool + Send + 'static,
+    ) -> Result<(), ShellError> {
+        let token = self.token(server)?.ok_or(ShellError::SignedOut)?;
+        let (handle, mut events) = chat::spawn(self.http(server)?, token);
+        if let Some(old) = self.chat_socket.lock().unwrap().replace(handle) {
+            old.close();
+        }
+        tokio::spawn(async move {
+            while let Some(frame) = events.recv().await {
+                if !sink(frame) {
+                    break;
+                }
+            }
+        });
+        Ok(())
+    }
+
+    /// A client frame on the messages socket (typing only).
+    pub fn chat_socket_send(&self, frame: &serde_json::Value) -> Result<(), ShellError> {
+        match self.chat_socket.lock().unwrap().as_ref() {
+            Some(h) => h.send(frame),
+            None => Ok(()),
+        }
+    }
+
+    pub fn close_chat_socket(&self) {
+        if let Some(h) = self.chat_socket.lock().unwrap().take() {
+            h.close();
+        }
     }
 
     pub fn close_room(&self, room: &str) {

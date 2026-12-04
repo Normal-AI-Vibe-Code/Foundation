@@ -31,7 +31,8 @@ export interface SidebarProps {
   mentions?: { unseen: number };
   /** the server has no list of my threads (a chat server of its own): the row is left out */
   noThreads?: boolean;
-  onNew(kind: "channel" | "direct"): void;
+  /** absent: this server can't start a conversation from here (nothing offered) */
+  onNew?(kind: "channel" | "direct"): void;
   /** channels someone is typing in */
   typing?: Set<string>;
   /** rows can be pulled out into the side menu, and kept there from their menu (the live place; not the design page) */
@@ -122,7 +123,7 @@ export function Sidebar(p: SidebarProps) {
             {starred.map((c) => row(c, "s"))}
           </Section>
         )}
-        <Section id="channels" name="Channels" folded={folded("channels")} onFold={fold} onAdd={() => p.onNew("channel")} addTip="New channel">
+        <Section id="channels" name="Channels" folded={folded("channels")} onFold={fold} onAdd={p.onNew ? () => p.onNew?.("channel") : undefined} addTip="New channel">
           {channels.map((c) => row(c, "c"))}
           <button type="button" className={`chat-side-row is-quiet${p.view === "browse" ? " is-current" : ""}`} onClick={() => p.onView("browse")} data-side-browse data-tip={icons ? "Browse channels" : undefined}>
             <span className="chat-side-mark">
@@ -131,7 +132,7 @@ export function Sidebar(p: SidebarProps) {
             <span className="chat-side-name">Browse channels</span>
           </button>
         </Section>
-        <Section id="direct" name="Direct messages" folded={folded("direct")} onFold={fold} onAdd={() => p.onNew("direct")} addTip="New message">
+        <Section id="direct" name="Direct messages" folded={folded("direct")} onFold={fold} onAdd={p.onNew ? () => p.onNew?.("direct") : undefined} addTip="New message">
           {direct.map((c) => row(c, "d"))}
           {!direct.length && <p className="chat-side-empty">Start one with ＋: a person, or a few people.</p>}
         </Section>

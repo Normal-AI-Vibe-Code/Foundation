@@ -66,7 +66,8 @@ import { RoomPlaceholder } from "../backend/RoomPlaceholder";
 
 /** M1: these places and panes have no flowform-server backend yet; they come back as theirs land */
 const TODAY_LIVE = false;
-const CHAT_LIVE = false;
+/** ChatForm is on flowform-server (src/backend/chat): read-only preview first (CHAT_WRITES) */
+const CHAT_LIVE = true;
 const PANES_LIVE = false;
 
 function typing(e: KeyboardEvent) {

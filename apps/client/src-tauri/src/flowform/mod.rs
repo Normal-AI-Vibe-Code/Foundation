@@ -10,6 +10,7 @@
 //! - [`service`]: the signed-in shell: sign-in, session restore, `/auth/me`,
 //!   `GET /rooms`, sign-out, rooms; shared by the Tauri commands and the e2e harness.
 //! - [`room`]: one room socket: handshake, live updates, ping, reconnect.
+//! - [`chat`]: messages (ChatForm): the allow-listed `/me/*` messaging calls and `/ws/me`.
 //! - [`backoff`]: reconnect pacing.
 //! - [`commands`]: the Tauri commands (thin wrappers over [`service`]).
 //!
@@ -21,6 +22,7 @@
 
 pub mod auth;
 pub mod backoff;
+pub mod chat;
 pub mod commands;
 pub mod http;
 pub mod keychain;

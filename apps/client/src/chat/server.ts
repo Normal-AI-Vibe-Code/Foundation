@@ -15,6 +15,9 @@
  */
 
 import { ApiError, api, authHeaders, openSocket, serverUrl, SERVER } from "../lib/api";
+import { chatRequest, openFlowformChatSocket, probeFeatures } from "../backend/chat";
+import { inDesktopApp } from "../backend/native";
+import { currentServer, originOf } from "../backend/targets";
 import { builtChatServer, chatServerName, chatServerOrigin, isRemoteChat, KNOWN_CHAT_SERVERS, readUsedChatServers, rememberChatServer, rememberedChatServers, type KnownChatServer } from "./serverLogic";
 
 const KEY = "chatform-server";
@@ -39,9 +42,24 @@ const foundationOrigin = (() => {
   }
 })();
 
+/**
+ * In the desktop app ChatForm is on **flowform-server**, the one server the app talks to (TODO-tauri-client.md): its
+ * adapter (src/backend/chat) answers ChatForm's routes and socket from Rust, with the shell's own sign-in. ChatForm
+ * sees it as a chat server of its own that says what it has, so what flowform-server can't do yet is grayed out.
+ * No chat server is chosen or signed in to separately, and no session is kept on the page.
+ */
+export const CHAT_FLOWFORM = (() => {
+  try {
+    return inDesktopApp();
+  } catch {
+    return false;
+  }
+})();
+
 const picked = chosen();
 /** the chat server's origin, or "" when ChatForm is on the Foundation server (an empty choice overrides the build's) */
 export const CHAT_SERVER = (() => {
+  if (CHAT_FLOWFORM) return originOf(currentServer()) ?? currentServer();
   const raw = picked ?? BUILT_CHAT_SERVER;
   return raw && isRemoteChat(raw, foundationOrigin) ? (chatServerOrigin(raw) ?? "") : "";
 })();
@@ -83,6 +101,8 @@ export function chooseChatServer(input: string) {
 const BEARER_KEY = `chatform-bearer:${CHAT_SERVER}`;
 
 export function chatBearer(): string | null {
+  // flowform-server: the session is the shell's, in Rust; this says only that ChatForm may start
+  if (CHAT_FLOWFORM) return "flowform";
   if (!CHAT_REMOTE) return null;
   try {
     return localStorage.getItem(BEARER_KEY);
@@ -92,6 +112,7 @@ export function chatBearer(): string | null {
 }
 
 function keepChatBearer(session: string | null | undefined) {
+  if (CHAT_FLOWFORM) return;
   try {
     if (session) localStorage.setItem(BEARER_KEY, session);
     else localStorage.removeItem(BEARER_KEY);
@@ -100,7 +121,7 @@ function keepChatBearer(session: string | null | undefined) {
 
 /** the Authorization header for whichever server ChatForm is on */
 export function chatAuthHeaders(): Record<string, string> {
-  if (!CHAT_REMOTE) return authHeaders();
+  if (CHAT_FLOWFORM || !CHAT_REMOTE) return authHeaders();
   const t = chatBearer();
   return t ? { authorization: `Bearer ${t}` } : {};
 }
@@ -138,11 +159,13 @@ async function remote<T>(path: string, init: RequestInit & { json?: unknown } = 
 
 /** ChatForm's door to its server: Foundation's (lib/api) unless this device points ChatForm at a chat server */
 export function chatApi<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  if (CHAT_FLOWFORM) return chatRequest<T>(path, { method: init.method, json: init.json });
   return CHAT_REMOTE ? remote<T>(path, init) : api<T>(path, init);
 }
 
 /** the chat socket: on a chat server, by a one-time ticket for exactly this path (the bearer can't ride a socket) */
 export async function openChatSocket(path: string): Promise<WebSocket> {
+  if (CHAT_FLOWFORM) return openFlowformChatSocket();
   if (!CHAT_REMOTE) return openSocket(path);
   const { ticket } = await remote<{ ticket: string }>("/api/ws-ticket", { method: "POST", json: { path } });
   return new WebSocket(`${CHAT_SERVER.replace(/^http/, "ws")}${path}?ticket=${encodeURIComponent(ticket)}`);
@@ -169,8 +192,9 @@ export interface ChatServerConfig {
   version?: string;
 }
 
-export const chatConfig = () => remote<ChatServerConfig>("/auth/config", {}, {});
-export const chatWho = () => remote<{ user: ChatAccount }>("/api/me");
+export const chatConfig = (): Promise<ChatServerConfig> =>
+  CHAT_FLOWFORM ? probeFeatures().then((features) => ({ google: false, devLogin: false, app: false, features, server: CHAT_SERVER })) : remote<ChatServerConfig>("/auth/config", {}, {});
+export const chatWho = () => (CHAT_FLOWFORM ? chatRequest<{ user: ChatAccount }>("/api/me") : remote<{ user: ChatAccount }>("/api/me"));
 
 /** begin: Google's address for the system browser, a poll secret only this window holds, and the code to show */
 export const chatBegin = () => remote<{ url: string; poll: string; code: string; expiresIn: number }>("/auth/app/begin", { method: "POST" }, {});
@@ -199,7 +223,7 @@ export async function chatDevLogin(email: string, name: string) {
  * sign-in is what there is, unchanged.
  */
 export async function claimChatSession(): Promise<ChatAccount | null> {
-  if (!CHAT_REMOTE) return null;
+  if (CHAT_FLOWFORM || !CHAT_REMOTE) return null;
   try {
     const r = await api<{ server?: string; session?: string | null; user?: ChatAccount }>("/api/chat-session", { method: "POST", json: { server: CHAT_SERVER } });
     if (r.server !== CHAT_SERVER || !r.session || !r.user?.id) return null;
@@ -212,6 +236,7 @@ export async function claimChatSession(): Promise<ChatAccount | null> {
 
 /** sign out of the chat server: it forgets the session first (it needs the bearer to know which), then this device does */
 export async function chatSignOut() {
+  if (CHAT_FLOWFORM) return;
   try {
     if (chatBearer()) await remote("/auth/logout", { method: "POST" });
   } catch { /* unreachable: this device forgets it all the same */ }

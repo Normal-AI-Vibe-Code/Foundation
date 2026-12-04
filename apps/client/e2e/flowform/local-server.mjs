@@ -6,16 +6,19 @@
  * on, then the server in the foreground. Everything it made is removed when it stops.
  *
  *   FLOWFORM_SERVER_BIN=<flowform-server checkout>/target/debug/flowform-server \
- *     node local-server.mjs [--port 18734] [--min-client 99.0.0]
+ *     node local-server.mjs [--port 18734] [--min-client 99.0.0] [--keep <folder>]
  *
  * The binary is a debug build of flowform-server's `feat/local-dev-server` (dev sign-in refuses
  * release builds). `--min-client` sets FLOWFORM_MIN_CLIENT_VERSION, to see the 426 gate.
+ * `--keep <folder>` keeps the data and the messaging key in that folder instead, across stops:
+ * stop and start it again and the accounts, sessions and messages are still there (seeded once).
+ * `FLOWFORM_ALLOWLIST_SEED=@flowform.test` lets dev sign-in in for any address there (a second person).
  */
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -29,6 +32,7 @@ if (!bin) {
 }
 const port = opt("port", "18734");
 const minClient = opt("min-client", null);
+const keep = opt("keep", null);
 
 // A run Playwright stopped hard (SIGKILL) can't clean up after itself: sweep the folders of runs
 // whose process is gone before making ours.
@@ -51,12 +55,14 @@ for (const name of readdirSync(tmpdir())) {
   if (!pid || !alive(pid)) rmSync(join(tmpdir(), name), { recursive: true, force: true });
 }
 
-const home = mkdtempSync(join(tmpdir(), "foundation-ff-e2e-"));
+const home = keep ? resolve(keep) : mkdtempSync(join(tmpdir(), "foundation-ff-e2e-"));
+if (keep) mkdirSync(home, { recursive: true });
 const data = join(home, "data");
-const keyDir = mkdtempSync(join(tmpdir(), "foundation-ff-key-"));
+const keyDir = keep ? home : mkdtempSync(join(tmpdir(), "foundation-ff-key-"));
 const key = join(keyDir, "messaging.key");
-writeFileSync(key, randomBytes(32).toString("base64"));
-for (const dir of [home, keyDir]) writeFileSync(join(dir, "owner.pid"), String(process.pid));
+const fresh = !existsSync(key);
+if (fresh) writeFileSync(key, randomBytes(32).toString("base64"));
+if (!keep) for (const dir of [home, keyDir]) writeFileSync(join(dir, "owner.pid"), String(process.pid));
 chmodSync(key, 0o600);
 
 const env = {
@@ -76,17 +82,20 @@ const env = {
 };
 
 const cleanup = () => {
+  if (keep) return;
   rmSync(home, { recursive: true, force: true });
   rmSync(keyDir, { recursive: true, force: true });
 };
 
-const seed = spawnSync(bin, ["seed-dev"], { env, cwd: home, encoding: "utf8" });
-if (seed.status !== 0) {
-  console.error(seed.stderr || seed.stdout);
-  cleanup();
-  process.exit(seed.status ?? 1);
-}
-console.log(`seeded: ${seed.stdout.trim().split("\n").pop()?.slice(0, 120)}…`);
+if (fresh) {
+  const seed = spawnSync(bin, ["seed-dev"], { env, cwd: home, encoding: "utf8" });
+  if (seed.status !== 0) {
+    console.error(seed.stderr || seed.stdout);
+    cleanup();
+    process.exit(seed.status ?? 1);
+  }
+  console.log(`seeded: ${seed.stdout.trim().split("\n").pop()?.slice(0, 120)}…`);
+} else console.log(`kept: ${home}`);
 
 const server = spawn(bin, [], { env, cwd: home, stdio: "inherit" });
 const stop = () => server.kill("SIGTERM");

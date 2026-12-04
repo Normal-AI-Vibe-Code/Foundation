@@ -16,9 +16,24 @@ const EDGE = 8; // kept from the column's edges
  * and the composer would cover it. It opens under the button, or over it when there is no room below, and is held
  * inside the conversation's column (the thread, or the channel with its composer), following the button as it scrolls.
  */
-export function EmojiPicker({ onPick, onClose, className = "", anchor }: { onPick(char: string): void; onClose(): void; className?: string; anchor?: HTMLElement | null }) {
+/**
+ * `only`: the emoji a server takes (flowform-server's 100 reactions): the picker offers just those, in its groups, and
+ * any of them the curated set lacks under "More".
+ */
+export function EmojiPicker({ onPick, onClose, className = "", anchor, only }: { onPick(char: string): void; onClose(): void; className?: string; anchor?: HTMLElement | null; only?: readonly string[] }) {
   const [q, setQ] = useState("");
-  const [recent] = useState(loadRecents);
+  const bare = (c: string) => c.replace(/\uFE0F/g, "");
+  const allowed = useMemo(() => (only ? new Set(only.map(bare)) : null), [only]);
+  const ok = (c: string) => !allowed || allowed.has(bare(c));
+  const groups = useMemo(() => {
+    if (!only) return EMOJI_GROUPS;
+    const seen = new Set<string>();
+    const out = EMOJI_GROUPS.map((g) => ({ ...g, emoji: g.emoji.filter((e) => ok(e.char) && !seen.has(bare(e.char)) && (seen.add(bare(e.char)), true)) })).filter((g) => g.emoji.length);
+    const more = only.filter((c) => !seen.has(bare(c))).map((c) => ({ char: c, names: [c] }));
+    return more.length ? [...out, { id: "more", name: "More", emoji: more }] : out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [only]);
+  const [recent] = useState(() => loadRecents().filter(ok));
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -77,7 +92,7 @@ export function EmojiPicker({ onPick, onClose, className = "", anchor }: { onPic
       window.removeEventListener("keydown", key, true);
     };
   }, [onClose, anchor]);
-  const found = useMemo(() => (q.trim() ? matchEmoji(q.trim(), 40) : null), [q]);
+  const found = useMemo(() => (q.trim() ? matchEmoji(q.trim(), 40).filter((e) => ok(e.char)) : null), [q, allowed]);
   const pick = (char: string) => {
     saveRecent(char);
     onPick(char);
@@ -122,7 +137,7 @@ export function EmojiPicker({ onPick, onClose, className = "", anchor }: { onPic
                 <div className="chat-emoji-grid">{recent.map((c) => cell({ char: c, names: [EMOJI_GROUPS.flatMap((g) => g.emoji).find((x) => x.char === c)?.names[0] ?? c] }))}</div>
               </section>
             )}
-            {EMOJI_GROUPS.map((g) => (
+            {groups.map((g) => (
               <section key={g.id}>
                 <h4>{g.name}</h4>
                 <div className="chat-emoji-grid">{g.emoji.map(cell)}</div>

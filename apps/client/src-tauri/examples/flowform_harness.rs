@@ -12,20 +12,66 @@
 //! wrapper has its own unit tests). Listens on 127.0.0.1 only; prints
 //! `HARNESS_READY http://127.0.0.1:<port>` once it does.
 //!
+//! Channels (the messages socket, `flowform_chat_open`) are served by long-poll: the page shim
+//! passes the channel as Tauri serializes it (`"__CHANNEL__:<id>"`), and polls
+//! `GET /channel?id=<id>` for what the Rust side sent it, in order.
+//!
 //! ```text
 //! FLOWFORM_HARNESS_PORT=0 cargo run --example flowform_harness
 //! ```
 
-use std::sync::Arc;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
+use tauri_app_lib::flowform::chat::ChatCall;
 use tauri_app_lib::flowform::keychain::{MemoryStore, SessionKeychain};
 use tauri_app_lib::flowform::parse_server;
 use tauri_app_lib::flowform::service::{FlowformService, ShellError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
 
-const MAX_BODY: usize = 64 * 1024;
+const MAX_BODY: usize = 256 * 1024;
+
+/// What the Rust side sent each channel, waiting for the page to poll it.
+#[derive(Default)]
+struct Channels {
+    queues: Mutex<HashMap<String, VecDeque<String>>>,
+    ready: Notify,
+}
+
+impl Channels {
+    fn push(&self, id: &str, frame: String) {
+        self.queues
+            .lock()
+            .unwrap()
+            .entry(id.to_owned())
+            .or_default()
+            .push_back(frame);
+        self.ready.notify_waiters();
+    }
+
+    /// Everything queued for `id`, waiting up to 20 s for the first.
+    async fn take(&self, id: &str) -> Vec<String> {
+        let until = tokio::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let notified = self.ready.notified();
+            {
+                let mut q = self.queues.lock().unwrap();
+                if let Some(queue) = q.get_mut(id) {
+                    if !queue.is_empty() {
+                        return queue.drain(..).collect();
+                    }
+                }
+            }
+            if tokio::time::timeout_at(until, notified).await.is_err() {
+                return Vec::new();
+            }
+        }
+    }
+}
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
@@ -39,16 +85,22 @@ async fn main() -> std::io::Result<()> {
     let service = Arc::new(FlowformService::new(SessionKeychain::new(Arc::new(
         MemoryStore::default(),
     ))));
+    let channels = Arc::new(Channels::default());
     loop {
         let (stream, _) = listener.accept().await?;
         let service = service.clone();
+        let channels = channels.clone();
         tokio::spawn(async move {
-            let _ = serve(stream, service).await;
+            let _ = serve(stream, service, channels).await;
         });
     }
 }
 
-async fn serve(mut stream: TcpStream, service: Arc<FlowformService>) -> std::io::Result<()> {
+async fn serve(
+    mut stream: TcpStream,
+    service: Arc<FlowformService>,
+    channels: Arc<Channels>,
+) -> std::io::Result<()> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let head_end = loop {
@@ -84,6 +136,11 @@ async fn serve(mut stream: TcpStream, service: Arc<FlowformService>) -> std::io:
     if request_line.starts_with("GET /health ") {
         return respond(&mut stream, 200, &json!({"ok": true})).await;
     }
+    if let Some(rest) = request_line.strip_prefix("GET /channel?id=") {
+        let id = rest.split(' ').next().unwrap_or("").to_owned();
+        let frames = channels.take(&id).await;
+        return respond(&mut stream, 200, &json!({ "frames": frames })).await;
+    }
     if !request_line.starts_with("POST /invoke ") {
         return respond(&mut stream, 404, &json!({"error": "not found"})).await;
     }
@@ -91,7 +148,7 @@ async fn serve(mut stream: TcpStream, service: Arc<FlowformService>) -> std::io:
         serde_json::from_slice(&buf[head_end..head_end + length]).unwrap_or(Value::Null);
     let cmd = body["cmd"].as_str().unwrap_or("").to_owned();
     let args = body["args"].clone();
-    let answer = match invoke(&service, &cmd, &args).await {
+    let answer = match invoke(&service, &channels, &cmd, &args).await {
         Ok(v) => json!({ "ok": v }),
         Err(e) => json!({ "err": e }),
     };
@@ -105,7 +162,12 @@ fn arg(args: &Value, camel: &str, snake: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-async fn invoke(service: &FlowformService, cmd: &str, args: &Value) -> Result<Value, ShellError> {
+async fn invoke(
+    service: &FlowformService,
+    channels: &Arc<Channels>,
+    cmd: &str,
+    args: &Value,
+) -> Result<Value, ShellError> {
     let server = || {
         let raw = arg(args, "server", "server").unwrap_or_default();
         parse_server(&raw).map_err(|message| ShellError::Invalid { message })
@@ -126,6 +188,34 @@ async fn invoke(service: &FlowformService, cmd: &str, args: &Value) -> Result<Va
         "flowform_session" => json!(service.session(&server()?).await?),
         "flowform_list_rooms" => json!(service.rooms(&server()?).await?),
         "flowform_sign_out" => json!(service.sign_out(&server()?).await?),
+        "flowform_chat_call" => {
+            let call: ChatCall =
+                serde_json::from_value(args["call"].clone()).map_err(|e| ShellError::Invalid {
+                    message: e.to_string(),
+                })?;
+            json!(service.chat_call(&server()?, &call).await?)
+        }
+        "flowform_chat_open" => {
+            let id = arg(args, "channel", "channel")
+                .and_then(|c| c.strip_prefix("__CHANNEL__:").map(str::to_owned))
+                .ok_or_else(|| ShellError::Invalid {
+                    message: "no channel".into(),
+                })?;
+            let channels = channels.clone();
+            service.open_chat_socket(&server()?, move |frame| {
+                channels.push(&id, frame);
+                true
+            })?;
+            Value::Null
+        }
+        "flowform_chat_send" => {
+            service.chat_socket_send(&args["frame"])?;
+            Value::Null
+        }
+        "flowform_chat_close" => {
+            service.close_chat_socket();
+            Value::Null
+        }
         "flowform_close_room" => {
             service.close_room(&arg(args, "room", "room").unwrap_or_default());
             Value::Null
