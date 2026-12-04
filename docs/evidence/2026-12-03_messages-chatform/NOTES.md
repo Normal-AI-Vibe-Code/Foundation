@@ -19,7 +19,7 @@ Two builds of the same code:
 | check | how | result |
 |---|---|---|
 | adapter: shapes, rich text ⇄ markdown, mentions, reactions, routes, read-only refusals, `/ws/me` events, capabilities (edit `PATCH`, delete tombstone, `after=` catch-up), older servers' shapes, unknown kinds, no contact list, a non-list answer, log lines without content | `apps/client/test/chat-flowform.test.ts` (24) | pass |
-| Rust: allow-list, typing-only frames, status frames, gates, a fake `/ws/me` that drops and reconnects; `chat.log` routes and shapes carry no content; a server switch closes the last server's socket (even when the new open fails); a socket nobody listens to closes | `cargo test` (33), clippy clean | pass |
+| Rust: allow-list, typing-only frames, status frames, gates, a fake `/ws/me` that drops and reconnects; `chat.log` routes and shapes carry no content; a server switch closes the last server's socket (even when the new open fails); a socket nobody listens to closes | `cargo test` (34, with every command granted), clippy clean | pass |
 | what this app writes, Electron's own `message-body.ts` reads as meant and re-encodes identically; what Electron writes, this app sends back unchanged (bold, italic, bold-italic, underline, strike, code, links, quotes, lists, code blocks, unicode) | `e2e/flowform/electron-compat.ts` (manual; needs a flowform-monorepo checkout) | 15 pass; found and fixed bold-italic |
 | real Rust backend + local flowform-server, two people: read (Electron's rich text drawn), live, socket dropped and reconnected, send (rich and plain, one message per send), thread reply, reactions both ways, read mark (Electron's unread goes to 0) | `e2e/flowform/messages.spec.ts` | pass |
 | edit and delete both ways (on the server worker's `feat/messages-server-gaps` build, `f638555`); skipped on a server without `/me/messaging/capabilities` | `messages.spec.ts` | pass |
@@ -43,13 +43,23 @@ Run the e2e (from `apps/client`):
 
 ## The preview on production (Aron, 2026-12-03)
 
-Signed in to `server.formresearch.ai`, the first preview showed an empty ChatForm with no error. Not reproduced
-here (no production access, by rule). What was fixed, from reading flowform-desktop's wire schemas: the adapter
-assumed fields production may leave out (a missing `joined` read as "not a member" and hid the conversation; a
-missing `members` threw), a failed list showed as an empty one, and after a server switch the last server's socket
-outlived a failed open. Which of these production actually hit isn't known yet: the rebuilt preview writes
-`~/Library/Logs/co.normallab.foundation.preview/chat.log` (routes, statuses, answer shapes, counts after mapping;
-no content), which will say.
+Signed in to `server.formresearch.ai`, the first preview showed an empty ChatForm with no error. A first round of
+fixes came from reading flowform-desktop's wire schemas: Electron's defaults for missing fields, a failed list said on
+the page, a socket closed on a server switch, and `chat.log`. The second build then said why on the page:
+**"flowform_chat_call not allowed. Command not found"**. `build.rs`'s app manifest and the window's capability
+listed M1's commands only, so Tauri refused every chat command in the real app. The e2e harness calls the Rust
+service directly and never meets that list, so every test passed. (No `chat.log` appeared because the logging
+command was refused too.)
+
+Fixed in `93695dd`: the five chat commands are in the manifest and granted, and a `lib.rs` test checks every
+command in the handler list is both (it fails on the old files). `flowform_chat_open` is now async: a sync command
+runs on the main thread, where the socket's `tokio::spawn` panics.
+
+Checked with the installed `~/Applications/Foundation Preview.app` (rebuilt from `preview/aron` `86e8424`). On
+launch it resumed its saved server, production, before it could be switched to the local one. `chat.log`: contacts 200
+(25), capabilities 404 (edit and delete stay off), `kind=dm` 200 (7), `kind=channel` 200 (2) → 9 shown, socket live,
+one conversation's messages 200. GETs only: no writes, no read marks. The app was quit right after; no screenshot of
+production is kept.
 
 ## Not done (and why)
 
