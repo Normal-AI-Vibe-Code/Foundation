@@ -12,8 +12,9 @@ use url::Url;
 
 use super::SessionToken;
 
-/// The keychain service name entries are filed under.
-pub const SERVICE: &str = "co.normallab.foundation.flowform-session";
+/// The keychain service name entries are filed under: Foundation Beta's own (its bundle id), so it never
+/// shares an entry with the Electron app (`co.normallab.flowform.desktop`) or another Foundation build.
+pub const SERVICE: &str = "co.normallab.foundation.beta.flowform-session";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("keychain: {0}")]

@@ -1,52 +1,42 @@
-# Foundation's desktop releases build themselves (SPEC §3 "Desktop updates", 2026-11-13).
+# Foundation Beta: the desktop builds (Normal-AI-Vibe-Code/Foundation, 2026-12-04).
 #
-# Every push to main that passes the tests and typecheck becomes a signed release for Windows and for
-# macOS on Apple silicon (2026-11-20), v<major>.<minor>.<patch + run number>. Each platform builds on its
-# own runner (scripts/release.mjs ci build), then one job publishes them together with a single latest.json
-# (ci publish). That latest.json is the feed every installed Foundation reads; each one offers the update
-# within a launch (or six hours) and installs it when a person presses Update and restart. If either build
-# fails, nothing is published.
+# Foundation Beta (co.normallab.foundation.beta) installs next to the Electron "Foundation"
+# (co.normallab.flowform.desktop). Its updater is off (src/update/updater.ts UPDATES_ON), so a build makes
+# no updater artifacts and needs no TAURI_SIGNING_* key; Josh's feed and key are never used.
 #
-# Both builds need two Actions secrets on this repo: TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-# (~/.tauri/foundation-updater.key and .password on Josh's PC), and HYPERFORM_CARGO_TOKEN for the Form
-# Industries Cargo registry (flowform-protocol). Never replace them with a new key:
-# installed copies only accept updates signed by the key whose public half is in tauri.conf.json.
+# Run by hand only (Actions → Desktop release → Run workflow). Nothing here publishes:
+#   - windows: the NSIS installer and the MSI, unsigned (as the Electron Windows installer is today)
+#   - macos:   the unsigned Foundation Beta.app (Apple silicon), zipped with ditto. It is signed with the
+#              Developer ID, notarized and stapled by Normal-Flowform/flowform-desktop's
+#              "Sign Foundation Beta (macOS)" workflow, which downloads this artifact by run id.
+# A person attaches the signed files to the GitHub release v<version> on this repo.
 
 name: Desktop release
 
 on:
-  push:
-    branches: [main]
-    # not for a push that only moves plan cards, evidence or prose (later lines win; release notes count)
-    paths:
-      - "**"
-      - "!docs/evidence/**"
-      - "!docs/plan.json"
-      - "!**/*.md"
-      - "!.github/ISSUE_TEMPLATE/**"
-      - "docs/blog/**"
   workflow_dispatch:
 
-# one release at a time, oldest first: each run's number is its version, so none may be skipped mid-publish
 concurrency:
   group: desktop-release
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
             name: windows
-            tests: true # the tests and typecheck run once, here; they gate the release through publish's needs
+            tests: true # the tests and typecheck run once, here
+            bundles: nsis,msi
           - os: macos-latest # Apple silicon
             name: macos
             tests: false
+            bundles: app
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     # flowform-protocol (apps/client/src-tauri) comes from the Form Industries Cargo registry
@@ -56,8 +46,6 @@ jobs:
       CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: cargo:token
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0 # the tags, for "the commits since the last release"
 
       - uses: actions/setup-node@v5
         with:
@@ -66,8 +54,6 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # Rune (apps/rune) builds to wasm with its own pinned toolchain (rust-toolchain.toml, which rustup
-      # installs on first use) and the wasm-bindgen CLI at the version apps/rune/Cargo.toml pins
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.129
@@ -82,43 +68,38 @@ jobs:
 
       - name: Tests
         if: matrix.tests
-        timeout-minutes: 15 # two minutes when well; a test that never ends must not hold the release for the whole job
-        run: npm test
+        timeout-minutes: 15
+        run: npm test -w @foundation/client
 
       - name: Typecheck
         if: matrix.tests
         run: npm run typecheck
 
-      - name: Build and sign
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: node scripts/release.mjs ci build ${{ github.run_number }}
+      - name: Build (unsigned, no updater artifacts)
+        run: npm run tauri -w @foundation/client -- build --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundles }}
+
+      - name: Collect (windows)
+        if: matrix.name == 'windows'
+        shell: bash
+        run: |
+          mkdir -p out
+          cp apps/client/src-tauri/target/release/bundle/nsis/*-setup.exe out/
+          cp apps/client/src-tauri/target/release/bundle/msi/*.msi out/
+          ls -l out
+
+      - name: Collect (macos)
+        if: matrix.name == 'macos'
+        run: |
+          mkdir -p out
+          APP="apps/client/src-tauri/target/release/bundle/macos/Foundation Beta.app"
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "out/Foundation Beta-unsigned-mac-arm64.zip"
+          ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.name }}
-          path: dist/release/
+          name: foundation-beta-${{ matrix.name }}
+          path: out/
           if-no-files-found: error
-          retention-days: 7
-
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "22"
-
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist/ci # dist/ci/release-windows/, dist/ci/release-macos/
-
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        # Windows first: its notes are the release's
-        run: node scripts/release.mjs ci publish ${{ github.run_number }} dist/ci/release-windows dist/ci/release-macos
+          retention-days: 14
