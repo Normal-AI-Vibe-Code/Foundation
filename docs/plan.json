@@ -1,7 +1,7 @@
 {
   "about": "Foundation's plan as a kanban. GitHub issues are where the team moves cards; this file is the local copy the app shows in Settings → Plan. `npm run plan:push` writes it to GitHub, `npm run plan:pull` reads the issues back. Columns: needs-you (waits on a person: a key, an install, a decision), backlog, next, doing, review (built, waiting to merge or to be checked by a person), done.",
   "repo": "joshleong/Foundation",
-  "syncedAt": "2026-12-03T01:24:18.467Z",
+  "syncedAt": "2026-12-04T22:44:26.010Z",
   "columns": [
     {
       "id": "needs-you",
@@ -2809,7 +2809,8 @@
       "milestone": "polish",
       "area": "grid",
       "status": "review",
-      "body": "Josh, 2026-12-04: \"Panning on mac should be smoother with the touch pad, I see using two finger pan gets caught by primitives … the section size changer should be visualized better, highlighting the whole section line that gets affected … select all the vertical or horizontal section lines with ctrl + space + selecting a selection line to make it easier to resize everything.\" Built: lib/wheel.ts (a wheel stream is one gesture: its first event fixes pan or zoom and whose it is; cards inert while the grid has it; one camera write a frame); components/GridGutters.tsx (the whole boundary lights under the pointer and in a drag; click picks a line, Shift adds, ⌃/⌘(+Space)-click picks the axis, dragging moves the picked evenly with the line under the pointer, arrows resize 10/50 px, ⌃/⌘+arrow picks the next, Esc lets go); lib/gridLines.ts dragLines/clickPick/extendPick; store resizeTracks. Checked: test/grid-lines-pick.test.ts (8); in the browser on a data copy, synthetic trackpad stream, hover, picks, drag and keys measured (SPEC §0.32), evidence docs/evidence/2026-12-04_section-lines-trackpad/. A person checks: the feel on a real Mac trackpad and in the desktop app; ⌃+Space / ⌃+arrows may be macOS's (⌘ works the same)."
+      "body": "Josh, 2026-12-04: \"Panning on mac should be smoother with the touch pad, I see using two finger pan gets caught by primitives … the section size changer should be visualized better, highlighting the whole section line that gets affected … select all the vertical or horizontal section lines with ctrl + space + selecting a selection line to make it easier to resize everything.\" Built: lib/wheel.ts (a wheel stream is one gesture: its first event fixes pan or zoom and whose it is; cards inert while the grid has it; one camera write a frame); components/GridGutters.tsx (the whole boundary lights under the pointer and in a drag; click picks a line, Shift adds, ⌃/⌘(+Space)-click picks the axis, dragging moves the picked evenly with the line under the pointer, arrows resize 10/50 px, ⌃/⌘+arrow picks the next, Esc lets go); lib/gridLines.ts dragLines/clickPick/extendPick; store resizeTracks. Checked: test/grid-lines-pick.test.ts (8); in the browser on a data copy, synthetic trackpad stream, hover, picks, drag and keys measured (SPEC §0.32), evidence docs/evidence/2026-12-04_section-lines-trackpad/. A person checks: the feel on a real Mac trackpad and in the desktop app; ⌃+Space / ⌃+arrows may be macOS's (⌘ works the same).",
+      "issue": 283
     },
     {
       "id": "note-mac-keys",
