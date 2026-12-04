@@ -16,6 +16,8 @@
  * shell keep their own. Viewers copy; they don't cut or paste.
  */
 
+import { parseYouTube } from "./youtube";
+import { openUrlAsPanel } from "../shell/CommandBar";
 import { activeBoard } from "../sync/board";
 import { getObject, getState, leafSection, putCards, sectionAtWorld, sectionById, sectionCardRect, sectionFit, uid, CONTENT_PAD, SECTION_HEADER, type AnyObject } from "../state/store";
 import { getUi, toast } from "../state/ui";
@@ -200,7 +202,15 @@ export function installCardClipboard(onGrid: () => boolean): () => void {
     if (cd.files.length || [...cd.items].some((i) => i.kind === "file")) return;
     const n = parseMarker(cd.getData("text/plain"));
     const clip = n === null ? null : clipFor(n);
-    if (!clip) return;
+    if (!clip) {
+      // a YouTube link pasted on the grid is its video, in the section in use (components/YouTubeCard.tsx)
+      const text = cd.getData("text/plain").trim();
+      if (!words && !/\s/.test(text) && parseYouTube(text) && getUi().role !== "viewer") {
+        e.preventDefault();
+        void openUrlAsPanel(text, "link");
+      }
+      return;
+    }
     e.preventDefault();
     paste(clip);
   };

@@ -34,6 +34,7 @@ import {
 } from "../lib/imageLod";
 import "./progressive-image.css";
 import { VideoNoteCard, VoiceNoteCard } from "../notes/NoteCards";
+import { YouTubeCard } from "./YouTubeCard";
 
 /** Off-screen grace period before an image card sheds its GPU texture down to its tiny 64/256 tier. */
 const VRAM_SHED_MS = 2500;
@@ -55,6 +56,7 @@ interface Props {
 export const MediaView = memo(function MediaView(props: Props) {
   if (props.item.media === "audio") return <VoiceNoteCard {...props} />;
   if (props.item.note) return <VideoNoteCard {...props} />;
+  if (props.item.embed?.site === "youtube") return <YouTubeCard {...props} />;
   return <PictureView {...props} />;
 });
 
