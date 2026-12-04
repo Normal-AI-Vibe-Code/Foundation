@@ -263,7 +263,7 @@
   grid-column: 2;
   grid-row: 1;
   position: relative;
-  padding: var(--space-6) var(--space-6) var(--space-7) var(--space-5);
+  padding: var(--space-5) var(--space-5) var(--space-6) var(--space-4);
   overflow: auto;
   overscroll-behavior: contain;
   scroll-padding-block-start: var(--space-5);
@@ -286,8 +286,8 @@
 }
 .today-panel-title {
   margin: 0;
-  font: 300 var(--text-32) / 1.1 var(--font-display);
-  letter-spacing: -0.02em;
+  font: 600 var(--text-14) / 1.2 var(--font-sans);
+  letter-spacing: 0;
   text-wrap: balance;
 }
 .today-app {
@@ -827,43 +827,45 @@ a.today-chip:not(:disabled):active {
   color: var(--color-over-room);
 }
 
-/* the Today panel: larger and easier to read */
+/* the Today panel (2026-12-04, Josh): a tight side panel on the right, tucked under the top bar's tools and on their
+   right edge (they end --space-3 from the window's edge) */
 .today .today-state {
-  gap: var(--space-7);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-5);
 }
 .today {
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 460px);
+  grid-template-columns: minmax(0, 1fr) 288px;
 }
 .today-state .f-eyebrow {
-  font-size: var(--text-12);
+  font-size: var(--text-11);
 }
 .today-state .today-row,
 .today-state .today-goal {
-  padding: var(--space-4) var(--space-3);
+  padding: var(--space-3) var(--space-2);
 }
 .today-state .today-row-title,
 .today-state .today-goal-title {
-  font: 600 var(--text-16) / 1.35 var(--font-sans);
+  font: 600 var(--text-14) / 1.3 var(--font-sans);
 }
 .today-state .today-row-why,
 .today-state .today-goal-detail {
-  font-size: var(--text-13);
+  font-size: var(--text-12);
 }
 .today-state .today-glyph {
-  width: 32px;
-  height: 32px;
-  font-size: var(--text-14);
+  width: 24px;
+  height: 24px;
+  font-size: var(--text-12);
 }
 .today-state .today-row {
-  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
 }
 .today-state .today-row-board {
-  font-size: var(--text-12);
+  font-size: var(--text-11);
   line-height: 1.83;
 }
 .today-state .today-empty,
 .today-state .today-source {
-  font-size: var(--text-13);
+  font-size: var(--text-12);
 }
 /* Add a todo: white */
 .today .today-add input {
@@ -1154,12 +1156,12 @@ a.today-chip:not(:disabled):active {
 .today-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
   min-width: 0;
 }
 .today-tabs {
   display: flex;
-  gap: var(--space-1);
+  gap: 0;
   margin: 0 calc(var(--space-2) * -1);
   padding: 0 var(--space-2) var(--space-1);
   overflow-x: auto;
@@ -1177,12 +1179,12 @@ a.today-chip:not(:disabled):active {
   align-items: center;
   gap: var(--space-2);
   height: var(--h-pill);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
   color: var(--color-mist);
-  font: 500 var(--text-13) / 1 var(--font-sans);
+  font: 500 var(--text-11) / 1 var(--font-sans);
   cursor: pointer;
 }
 @media (hover: hover) {
@@ -1203,8 +1205,8 @@ a.today-chip:not(:disabled):active {
 .today-tab[aria-selected="true"]::after {
   content: "";
   position: absolute;
-  left: var(--space-3);
-  right: var(--space-3);
+  left: var(--space-2);
+  right: var(--space-2);
   bottom: calc(var(--space-1) * -1 - 1px);
   height: 2px;
   border-radius: var(--radius-pill);
@@ -1222,7 +1224,7 @@ a.today-chip:not(:disabled):active {
 .today-tabpanel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
   animation: today-tab-in var(--dur-quick) var(--ease-out-soft);
 }
 @keyframes today-tab-in {
@@ -1236,7 +1238,7 @@ a.today-chip:not(:disabled):active {
 .today-overview {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-3);
 }
 .today-card {
   display: flex;
@@ -1247,8 +1249,8 @@ a.today-chip:not(:disabled):active {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  margin: 0 calc(var(--space-3) * -1);
-  padding: var(--space-2) var(--space-3);
+  margin: 0 calc(var(--space-2) * -1);
+  padding: var(--space-2);
   border: 0;
   border-radius: var(--radius-card);
   background: transparent;
@@ -1257,7 +1259,7 @@ a.today-chip:not(:disabled):active {
   cursor: pointer;
 }
 .today-card-head .f-eyebrow {
-  font-size: var(--text-12);
+  font-size: var(--text-11);
 }
 .today-card-more {
   margin-left: auto;
@@ -1285,27 +1287,28 @@ a.today-chip:not(:disabled):active {
   padding: 0 0 var(--space-2);
 }
 .today-state .today-goal[data-compact] {
-  padding: var(--space-3);
+  padding: var(--space-2);
 }
 .today-state .today-goal[data-compact] .today-goal-title {
-  font-size: var(--text-14);
+  font-size: var(--text-13);
 }
 .today-goal[data-todo] {
   align-items: center;
 }
 
-/* an app on the overview: its mark (its status on the corner) over its name */
+/* an app on the overview: its mark (its status on the corner) with its name beside it, two to a row */
 .today-app-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-2);
+  margin: 0 calc(var(--space-2) * -1);
 }
 .today-app-tile {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-2);
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2);
   border-radius: var(--radius-card);
   color: inherit;
   text-decoration: none;
@@ -1324,11 +1327,11 @@ a.today-chip:not(:disabled):active {
   cursor: help;
 }
 .today-app-tile-name {
-  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 var(--text-12) / 1.3 var(--font-sans);
+  font: 500 var(--text-13) / 1.3 var(--font-sans);
 }
 
 /* a status on a mark: a dot on its top-right corner, ringed so it reads on any mark */

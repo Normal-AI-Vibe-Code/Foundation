@@ -21,12 +21,13 @@ import { goToPlace, plainPress } from "../lib/goPlace";
 import { placeHref } from "./noticesLogic";
 
 export type TodayTab = "today" | "company" | "todos" | "goals" | "notices" | "apps";
-const TABS: Array<{ id: TodayTab; label: string }> = [
+// the panel is a narrow column (2026-12-04), so a long name shows a short word and keeps the name as its own
+const TABS: Array<{ id: TodayTab; label: string; short?: string }> = [
   { id: "today", label: "Overview" },
   { id: "company", label: "Company" },
   { id: "todos", label: "Todos" },
-  { id: "goals", label: "My goals" },
-  { id: "notices", label: "Notifications" },
+  { id: "goals", label: "My goals", short: "Goals" },
+  { id: "notices", label: "Notifications", short: "Inbox" },
   { id: "apps", label: "Apps" },
 ];
 const TAB_KEY = "foundation.today.tab";
@@ -83,8 +84,8 @@ export function TodayPanel({ data, actions, initialTab }: { data: TodayPanelData
     <div className="today-panel" data-today-tab={tab}>
       <div className="today-tabs" role="tablist" aria-label="Today">
         {TABS.map((x) => (
-          <button key={x.id} type="button" role="tab" id={`today-tab-${x.id}`} aria-selected={tab === x.id} aria-controls="today-tabpanel" className="today-tab" onClick={() => setTab(x.id)} data-today-tab-btn={x.id}>
-            {x.label}
+          <button key={x.id} type="button" role="tab" id={`today-tab-${x.id}`} aria-selected={tab === x.id} aria-controls="today-tabpanel" className="today-tab" onClick={() => setTab(x.id)} data-today-tab-btn={x.id} aria-label={x.short && (counts[x.id] ? `${x.label}, ${counts[x.id]} new` : x.label)} data-tip={x.short && x.label}>
+            {x.short ?? x.label}
             {!!counts[x.id] && <span className="today-tab-n">{counts[x.id]}</span>}
           </button>
         ))}
@@ -170,7 +171,7 @@ function Overview({ data, actions, go, apps }: { data: TodayPanelData; actions: 
   );
 }
 
-/** an app on the dashboard: its mark with its status on it, and its name */
+/** an app on the dashboard: its mark with its status on it, its name beside it */
 function AppTile({ app, status, pointed }: { app: CompanyApp; status?: "ok" | "warn"; pointed?: boolean }) {
   const tone = status ?? (app.deploy ? (app.deploy.lastDeploy === "failed" ? "bad" : app.deploy.lastDeploy === "building" ? "warn" : "ok") : undefined);
   const body = (
