@@ -2801,6 +2801,15 @@
       "status": "review",
       "body": "Josh, 2026-12-02: \"When I add a section it shouldn't default to a table as the primitive, or if I click and drag I should be able to go through a UI of primitives I can make the default, with roll over text\", and the left panel's Notes: more padding for Pages and On grids and the expansion arrow, better delineation and an expansion arrow for the section title above the notes, a notes icon instead of ¶. Built: lib/sectionStart.ts (empty, table, note, map, app or link; the default per computer, empty until chosen); components/SectionStartPicker.tsx (a press dragged 6 px out of a +, held 420 ms or right-clicked: five illustrated tiles, a strip that says what the tile under the pointer makes, ★ to make it the default; let go on a tile adds that). notes/GridNotesTree.tsx: section names fold with their own caret and a hairline, the note-page glyph, an 8 px gutter. Checked: e2e/section-start.spec.ts (2) in a real browser, day and night evidence in docs/evidence/2026-12-02_section-start/; client typecheck and unit tests. Then (Josh: \"When I deleted the table it merged the top and bottom, it should have returned to its previous state\"): removing a section takes its rows or columns back out and a spanning section shrinks back (removeBand), a neighbour grows into the hole only when both are shared; test/section-remove.test.ts (7) and the spec's third test. A person checks: the feel of the drag on the desktop app; not checked under Rune.",
       "issue": 275
+    },
+    {
+      "id": "trackpad-pan-section-lines",
+      "title": "A trackpad pan the cards can't catch, smoother; section lines light whole and can be picked to resize together",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-12-04: \"Panning on mac should be smoother with the touch pad, I see using two finger pan gets caught by primitives … the section size changer should be visualized better, highlighting the whole section line that gets affected … select all the vertical or horizontal section lines with ctrl + space + selecting a selection line to make it easier to resize everything.\" Built: lib/wheel.ts (a wheel stream is one gesture: its first event fixes pan or zoom and whose it is; cards inert while the grid has it; one camera write a frame); components/GridGutters.tsx (the whole boundary lights under the pointer and in a drag; click picks a line, Shift adds, ⌃/⌘(+Space)-click picks the axis, dragging moves the picked evenly with the line under the pointer, arrows resize 10/50 px, ⌃/⌘+arrow picks the next, Esc lets go); lib/gridLines.ts dragLines/clickPick/extendPick; store resizeTracks. Checked: test/grid-lines-pick.test.ts (8); in the browser on a data copy, synthetic trackpad stream, hover, picks, drag and keys measured (SPEC §0.32), evidence docs/evidence/2026-12-04_section-lines-trackpad/. A person checks: the feel on a real Mac trackpad and in the desktop app; ⌃+Space / ⌃+arrows may be macOS's (⌘ works the same)."
     }
   ]
 }

@@ -1679,6 +1679,19 @@ export function resizeRow(i: number, h: number) {
   set({ grid: { ...state.grid, rows } });
 }
 
+/** several tracks of one axis at once, as one change (picked section lines moved together: lib/gridLines.ts) */
+export function resizeTracks(axis: "col" | "row", sizes: Map<number, number>) {
+  const list = [...(axis === "col" ? state.grid.cols : state.grid.rows)];
+  const [min, max] = axis === "col" ? [MIN_COL_W, 2600] : [MIN_ROW_H, 2400];
+  let changed = false;
+  for (const [i, v] of sizes) {
+    if (i < 0 || i >= list.length) continue;
+    const next = Math.max(min, Math.min(max, Math.round(v)));
+    if (next !== list[i]) (list[i] = next), (changed = true);
+  }
+  if (changed) set({ grid: { ...state.grid, [axis === "col" ? "cols" : "rows"]: list } });
+}
+
 // ---------- float / dock ----------
 
 type ObjKey = "tables" | "maps" | "notes" | "media" | "panels";

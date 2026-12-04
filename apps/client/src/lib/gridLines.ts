@@ -75,3 +75,61 @@ export function gutterSegments(grid: { cols: number[]; rows: number[] }, section
   }
   return out;
 }
+
+/**
+ * The section lines a person has picked to resize together (2026-12-04, Josh: "it should select all the
+ * vertical or horizontal section lines with ctrl + space + selecting a selection line to make it easier to
+ * resize everything"). A line is a track boundary: line `i` of an axis is the far edge of track `i`, so moving
+ * it resizes that track. Lines are picked on one axis at a time.
+ */
+export interface LinePick {
+  axis: "col" | "row";
+  lines: number[];
+}
+
+/** the lines of an axis that can be grabbed: those that divide sections somewhere along their length */
+export function grabbableLines(grid: { cols: number[]; rows: number[] }, sections: Array<{ c0: number; c1: number; r0: number; r1: number }>, axis: "col" | "row"): number[] {
+  const out = new Set<number>();
+  for (const r of gutterRuns(grid, sections)) if (r.axis === axis && !r.interior) out.add(r.index);
+  return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * The tracks' new sizes for a drag of line `index` by `delta` (world px), from their sizes when it began.
+ * Alone, the line's own track takes the whole delta. Picked with others, every picked track grows by the same
+ * amount, chosen so the line under the pointer stays under it: if k picked lines sit at or before it, each
+ * grows by delta / k. A track never goes under `min`.
+ */
+export function dragLines(orig: number[], index: number, delta: number, pick: number[] | null, min: number, max = Infinity): Map<number, number> {
+  const clamp = (v: number) => Math.max(min, Math.min(max, Math.round(v)));
+  const out = new Map<number, number>();
+  if (!pick || pick.length < 2 || !pick.includes(index)) {
+    out.set(index, clamp(orig[index] + delta));
+    return out;
+  }
+  const k = pick.filter((i) => i <= index).length;
+  const each = delta / k;
+  for (const i of pick) if (i >= 0 && i < orig.length) out.set(i, clamp(orig[i] + each));
+  return out;
+}
+
+/** the next grabbable line past the picked ones in a direction (+1 later, −1 earlier), or the pick as it was */
+export function extendPick(pick: LinePick, lines: number[], dir: 1 | -1): LinePick {
+  const have = new Set(pick.lines);
+  const edge = dir > 0 ? Math.max(...pick.lines) : Math.min(...pick.lines);
+  const next = dir > 0 ? lines.find((l) => l > edge && !have.has(l)) : [...lines].reverse().find((l) => l < edge && !have.has(l));
+  if (next === undefined) return pick;
+  return { axis: pick.axis, lines: [...pick.lines, next].sort((a, b) => a - b) };
+}
+
+/** what a click on line `index` makes of the pick: the zoom key takes the whole axis, Shift adds or drops one */
+export function clickPick(pick: LinePick | null, axis: "col" | "row", index: number, mods: { all: boolean; add: boolean }, lines: number[]): LinePick | null {
+  if (mods.all) return { axis, lines: [...lines] };
+  const same = pick && pick.axis === axis ? pick.lines : [];
+  if (mods.add) {
+    const next = same.includes(index) ? same.filter((l) => l !== index) : [...same, index].sort((a, b) => a - b);
+    return next.length ? { axis, lines: next } : null;
+  }
+  if (same.length === 1 && same[0] === index) return null; // a second click on the only picked line lets it go
+  return { axis, lines: [index] };
+}

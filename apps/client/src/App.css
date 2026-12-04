@@ -66,6 +66,12 @@ body.resizing-v {
   cursor: grabbing;
 }
 
+/* a trackpad's stream of wheel events is the grid's from first to last (GridViewport, lib/wheel.ts): what
+   slides under the fingers takes no pointer, lights nothing and catches nothing until the stream ends */
+.grid-viewport.wheeling .world * {
+  pointer-events: none !important;
+}
+
 .gl-bg {
   position: absolute;
   inset: 0;
@@ -940,9 +946,43 @@ body.is-connecting .sec-layout,
 }
 
 .gutter:hover .gutter-line,
-.gutter:active .gutter-line {
+.gutter:active .gutter-line,
+.gutter.is-lit .gutter-line {
   background: color-mix(in srgb, var(--color-pulse) 55%, transparent);
   transform: scale(1.6);
+}
+
+/* The whole line a resize moves (2026-12-04, Josh: "highlighting the whole section line that gets affected"):
+   every stretch of the boundary, through the corners between sections, while it is under the pointer or being
+   dragged; lines picked to move together stay lit in the selection colour (components/GridGutters.tsx) */
+.gutter-trace {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-pulse) 70%, transparent);
+  box-shadow: 0 0 0 var(--w) color-mix(in srgb, var(--color-pulse) 16%, transparent);
+  animation: gutter-trace-in var(--dur-quick) var(--ease-out-soft);
+}
+.gutter-trace-col {
+  width: var(--w);
+  margin-left: calc(var(--w) / -2);
+}
+.gutter-trace-row {
+  height: var(--w);
+  margin-top: calc(var(--w) / -2);
+}
+.gutter-trace.is-picked {
+  background: var(--select);
+  box-shadow: 0 0 0 var(--w) var(--select-soft);
+}
+.gutter-trace.is-picked.is-hot {
+  box-shadow: 0 0 0 calc(var(--w) * 1.7) var(--select-soft);
+}
+@keyframes gutter-trace-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* ============ grid chrome: frame, lines, labels, empty cells ============ */
