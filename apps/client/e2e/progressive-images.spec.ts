@@ -502,6 +502,7 @@ test("2. Persistent L2 cache across reload (0 network downloads), L1 instant rem
     window.location.hash = "#/settings/general";
   });
   await expect(page.locator(".settings-space")).toBeVisible();
+  await page.locator("[data-me]").click(); // Sign out is in your profile (2026-12-04)
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.locator(".login")).toBeVisible({ timeout: 20_000 });
 

@@ -77,6 +77,8 @@ export default defineConfig({
         FOUNDATION_DATA_DIR: data,
         FOUNDATION_CLIENT_URL: CLIENT,
         FOUNDATION_ADMIN_EMAILS: "admin@normal.dev",
+        // super admins set the company's goals and assign todos (today.ts)
+        FOUNDATION_SUPER_ADMIN_EMAILS: "gale@normal.dev,admin@normal.dev,kai@normal.dev",
         FOUNDATION_DEV_LOGIN: "1",
         // the Browser tool opens on an empty tab here: a check never opens the real HyperForm
         FOUNDATION_BROWSER_HOME: "about:blank",

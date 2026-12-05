@@ -56,8 +56,9 @@ import {
 } from "./model";
 import { chatApi, CHAT_SERVER_NAME } from "./server";
 import { openPlace } from "../lib/openPlace";
-import { openNotice, refreshNotices, seeAllNotices, useNotices } from "./notify";
-import { unseenCount } from "./notifyLogic";
+import { openNotice, refreshNotices, seeAllNotices, useNotices, useTell } from "./notify";
+import { asksToTell, unseenCount } from "./notifyLogic";
+import { TellNudge } from "./TellSetting";
 import { layoutTimeline, parseRest, restOf, type ChatRest } from "./logic";
 import { Sidebar } from "./Sidebar";
 import { setListFolded, usePins } from "./pins";
@@ -92,6 +93,8 @@ export function ChatForm({ user, place }: { user: UserInfo; place: Extract<Place
   const insets = floorInsets(ui);
   const s = useChat();
   const [switcher, setSwitcher] = useState(false);
+  // first run on this device: ask about desktop notifications before anything else in the corner
+  const askTell = asksToTell(useTell()) && !!s.me && place.tab === "chat";
   const route = useMemo(() => parseRest(place.rest), [place.rest]);
   const [q, setQ] = useState(route.view === "search" ? route.q : "");
   useEffect(() => {
@@ -168,7 +171,7 @@ export function ChatForm({ user, place }: { user: UserInfo; place: Extract<Place
           </Suspense>
         )}
       </div>
-      {!s.remote && <SlackNudge user={user} tab={place.tab} />}
+      {askTell ? <TellNudge /> : !s.remote && <SlackNudge user={user} tab={place.tab} />}
       <AnimatePresence>
         {switcher && (
           <QuickSwitcher

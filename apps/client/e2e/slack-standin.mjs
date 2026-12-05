@@ -114,6 +114,26 @@ createServer((req, res) => {
         `addEventListener("keydown", (e) => { if (e.target === document.body) keys.textContent += e.key + " "; });addEventListener("wheel", () => (document.title = "DeployForm (stand-in) scrolled"), { once: true })</script></main>`,
     );
   }
+  // a stand-in for PartForm's parts list (neuron.spec.ts): a table whose cells hold pictures and links to files
+  if (url.pathname === "/e2e/parts.html") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(
+      `<!doctype html><meta charset="utf-8"><title>PartForm (stand-in)</title><style>body{margin:0;font:16px system-ui;background:#f4f1ea;color:#1c2330}main{padding:28px}td,th{padding:8px 18px 8px 0;text-align:left}img{width:48px;height:48px}</style>` +
+        `<main><h1>Parts</h1><table><tr><th>Part</th><th>Picture</th><th>Drawing</th><th>Qty</th></tr>` +
+        `<tr><td>Expansion valve</td><td><img src="/e2e/part-1.png" alt="valve"></td><td><a href="/e2e/files/valve.step">valve.step</a></td><td>2</td></tr>` +
+        `<tr><td>Fan hub</td><td><img src="/e2e/part-2.png" alt="fan hub"></td><td><a href="/e2e/files/fan-hub.pdf">Fan hub drawing</a></td><td>1</td></tr>` +
+        `</table></main>`,
+    );
+  }
+  if (/^\/e2e\/part-\d\.png$/.test(url.pathname)) {
+    const [a, b] = TINTS[Number(url.pathname.match(/\d/)[0]) % TINTS.length];
+    res.writeHead(200, { "content-type": "image/png" });
+    return res.end(png(96, 96, a, b));
+  }
+  if (url.pathname.startsWith("/e2e/files/")) {
+    res.writeHead(200, { "content-type": "application/octet-stream" });
+    return res.end("ISO-10303-21;");
+  }
   // the stand-in's own door, for checks: someone says something in a channel
   if (url.pathname === "/_post") {
     const ch = CHANNELS.find((c) => c.id === url.searchParams.get("channel") || c.name === url.searchParams.get("channel"));

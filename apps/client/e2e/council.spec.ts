@@ -28,6 +28,8 @@ const NEW = "../../docs/evidence/2026-11-24_council-harness";
 const TRACE = "../../docs/evidence/2026-11-25_council-trace-cad";
 // the card at rest and waking (2026-11-25)
 const PERF = "../../docs/evidence/2026-11-25_character-grid-perf";
+/** 2026-12-02: the pill on the figure's top-left corner, roomier, and opening into the line when pressed */
+const PILL = "../../docs/evidence/2026-12-02_council-pill-vendors";
 const MESHY = `http://127.0.0.1:${process.env.E2E_MESHY_PORT ?? "4445"}`;
 let ada: Page;
 let ctx: BrowserContext;
@@ -141,23 +143,34 @@ async function oneBar(seat: Locator) {
     const bars = el.querySelectorAll(".council-bar");
     const bar = bars[0]?.getBoundingClientRect();
     const crop = el.querySelector(".council-crop")!.getBoundingClientRect();
+    const say = el.querySelector("[data-council-say]")?.getBoundingClientRect();
     return {
       bars: bars.length,
-      off: bar ? Math.abs(bar.left + bar.width / 2 - (crop.left + crop.width / 2)) : 99,
+      // 2026-12-02 (Josh: "closer to the top left of the agent"): the bar stands on the figure's top-left corner
+      off: bar ? Math.abs(bar.left - crop.left) : 99,
       says: el.querySelectorAll("[data-council-say]").length,
       saysInBar: el.querySelectorAll(".council-bar [data-council-say]").length,
-      // the line is a pill of its own right under the bar (2026-11-26), with no box around the two
+      // at work, the line is a pill of its own right under the bar (2026-11-26), with no box around the two
       sayUnderBar: (() => {
-        const say = el.querySelector("[data-council-say]")?.getBoundingClientRect();
         return !!bar && !!say && say.top >= bar.bottom - 1 && say.top - bar.bottom <= 12;
       })(),
+      // at rest, the pill itself became the line (2026-12-02): the bar is gone, the line stands where it stood
+      morph: !!el.querySelector('[data-council-say-box="morph"]'),
+      // on the head's top edge, from the figure's left (or stepped left, to stay clear of a pane on the right)
+      sayOnHead: !!say && say.left <= crop.left + 2 && say.bottom <= crop.top + 6 && say.bottom >= crop.top - 12,
       boxed: (() => {
         const wrap = el.querySelector(".council-bar-wrap");
         if (!wrap) return true;
         const cs = getComputedStyle(wrap);
         return cs.boxShadow !== "none" || cs.backgroundColor !== "rgba(0, 0, 0, 0)";
       })(),
-      barAboveHead: bar ? bar.bottom <= crop.top + 1 : false,
+      // on the figure's top edge, tucked a little over it
+      barAboveHead: bar ? bar.bottom <= crop.top + 6 : false,
+      tuck: bar ? Math.round(bar.bottom - crop.top) : null,
+      figTop: (() => {
+        const f = el.querySelector(".council-figure")?.getBoundingClientRect();
+        return f ? Math.round(f.top - crop.top) : null;
+      })(),
     };
   });
 }
@@ -426,6 +439,18 @@ test("the grid's council stands on the window's bottom edge, no panel; with nobo
   const add = ada.locator("[data-add-agent]");
   await expect(add.locator('[data-add-kind="claude"]')).toContainText("ready");
   await expect(add.locator('[data-add-step="2"]')).toHaveAttribute("data-add-state", "wait");
+  // 2026-12-02: ChatGPT, Gemini, Kimi and Amazon are kinds of their own, by API, beside Claude; T3 is its own harness, last
+  await expect(add.locator("[data-add-kind]")).toHaveCount(6);
+  expect(await add.locator("[data-add-kind]").evaluateAll((els) => els.map((e) => e.getAttribute("data-add-kind")))).toEqual(["claude", "openai", "gemini", "kimi", "amazon", "t3"]);
+  // (this server runs the scripted stand-in, which answers for every kind: ready, with no key)
+  await expect(add.locator('[data-add-kind="gemini"]')).toContainText("ready");
+  await add.locator('[data-add-kind="gemini"]').click();
+  // its steps: the key's page, the key (stored here by an admin), then the seat's model once there's a key
+  await expect(add.locator('[data-add-vendor="gemini"] [data-way-step]')).toHaveCount(3);
+  await expect(add.locator('[data-add-vendor="gemini"] [data-setup-key]')).toBeVisible();
+  await settle(ada, 300);
+  await ada.screenshot({ path: `${PILL}/04_add-gemini-by-api-day.png` });
+  await add.locator('[data-add-step="1"] .add-link').click();
   await add.locator('[data-add-kind="claude"]').click();
   // Claude has three ways to be connected (2026-11-24: account, API key, federated; T3 is a kind of its own); the one that already is, is the one open
   await expect(add.locator("[data-add-way]")).toHaveCount(3);
@@ -463,30 +488,42 @@ test("the grid's council stands on the window's bottom edge, no panel; with nobo
   // nothing to type into until it's pressed: rolling over only lifts it
   await seat.locator(".council-crop").hover();
   await expect(seat.locator("[data-council-say]")).toHaveCount(0);
-  // pressed: the line to it shows under the bar over its head, with the mic and ✕, above the head (not under the figure)
+  // at rest: the pill on its figure's top-left corner, with room around its mark and name (2026-12-02), once it has come in
+  await settle(ada, 700);
+  const restPill = await oneBar(seat);
+  expect(restPill, JSON.stringify(restPill)).toMatchObject({ bars: 1, says: 0, barAboveHead: true });
+  expect(restPill.off).toBeLessThanOrEqual(2);
+  expect((await headBar.boundingBox())!.height).toBeGreaterThanOrEqual(33);
+  await settle(ada, 300);
+  await ada.screenshot({ path: `${PILL}/01_pill-top-left-day.png` });
+  // pressed: the pill opens into the line to it (a clip from the pill's outline to the box's, on the spring), with the mic and ✕, above the head
   await seat.locator(".council-figure").click({ position: { x: 40, y: 40 } });
+  const opening = await seat.locator("[data-council-say-box]").evaluate((el) => el.getAnimations().map((x) => String((x.effect as KeyframeEffect).getKeyframes()[0]?.clipPath ?? "")));
+  expect(opening.some((c) => c.startsWith("inset(")), JSON.stringify(opening)).toBe(true);
+  await ada.screenshot({ path: `${PILL}/02_pill-opening-day.png` });
   await expect(seat.locator("[data-council-say] input")).toBeFocused();
+  await settle(ada, 500);
+  await ada.screenshot({ path: `${PILL}/03_pill-opened-day.png` });
   await expect(seat.locator("[data-council-mic]")).toBeVisible();
   await expect(seat.locator("[data-council-say-close]")).toBeVisible();
   await settle(ada, 400);
-  // one bar, its name and marks still there, and the line a pill of its own under it: no box around the two (2026-11-26)
+  // at rest, the pill opened into the line (2026-12-02): no bar beside it, the line on the figure's top-left corner,
+  // the agent's mark kept at its left; no box around it
   const pressed = await oneBar(seat);
-  expect(pressed, JSON.stringify(pressed)).toMatchObject({ bars: 1, says: 1, saysInBar: 0, sayUnderBar: true, boxed: false, barAboveHead: true });
+  expect(pressed, JSON.stringify(pressed)).toMatchObject({ bars: 0, says: 1, morph: true, sayOnHead: true, boxed: false });
   // and no other line to type into anywhere on the council (the line to all of them is put away)
   await expect(council.locator("[data-council-say]")).toHaveCount(1);
-  expect(pressed.off).toBeLessThanOrEqual(2);
-  await expect(seat.locator("[data-council-bar] [data-council-name]")).toBeVisible();
-  await expect(seat.locator('[data-council-bar] [data-council-where="cloud"]')).toBeVisible();
+  await expect(seat.locator('[data-council-say] .council-say-lead .provider-mark[data-provider="claude"]')).toBeVisible();
   const line = (await seat.locator("[data-council-say]").boundingBox())!;
   const crop = (await seat.locator(".council-crop").boundingBox())!;
-  expect(line.y + line.height).toBeLessThanOrEqual(crop.y + 1);
+  // on the head's top edge, tucked over it as the pill was (2026-12-02), never down over the figure
+  expect(line.y + line.height).toBeLessThanOrEqual(crop.y + 6);
   // focused and empty, then typing, then held: opaque and on top of the stage and every figure, each time
   await look(ada, false);
   await seat.locator("[data-council-say] input").focus();
   await expectLineOnTop(seat, "grid, day, focused and empty");
   await ada.keyboard.type("how many parts are short?");
   await expectLineOnTop(seat, "grid, day, typing");
-  await expect(seat.locator("[data-council-bar] [data-council-name]")).toBeVisible();
   await ada.screenshot({ path: `${NEW}/02_grid-say-typing-day.png` });
   await ada.mouse.click(10, 300);
   await expect(seat.locator("[data-council-say] input")).toHaveValue("how many parts are short?");
@@ -512,7 +549,7 @@ test("the grid's council stands on the window's bottom edge, no panel; with nobo
   await seat.locator("[data-council-say-close]").click();
   await expect(seat.locator("[data-council-say]")).toHaveCount(0);
   await ada.locator(".agent-info button[aria-label='Close agent details']").click();
-  // at rest, too, the bar is centred on its figure
+  // at rest, the bar is back on its figure's top-left corner
   const rest = await oneBar(seat);
   expect(rest, JSON.stringify(rest)).toMatchObject({ bars: 1, says: 0 });
   expect(rest.off).toBeLessThanOrEqual(2);
@@ -828,10 +865,9 @@ await council.locator("[data-council-all]").click();
   const fit = await figuresFit(council);
   expect(fit.bad, JSON.stringify(fit.figs)).toEqual([]);
   const sectionBar = await oneBar(seat);
-  expect(sectionBar, JSON.stringify(sectionBar)).toMatchObject({ bars: 1, says: 1, saysInBar: 0, sayUnderBar: true, boxed: false, barAboveHead: true });
+  expect(sectionBar, JSON.stringify(sectionBar)).toMatchObject({ bars: 0, says: 1, morph: true, sayOnHead: true, boxed: false });
   // and no other line to type into anywhere on the council (the line to all of them is put away)
   await expect(council.locator("[data-council-say]")).toHaveCount(1);
-  expect(sectionBar.off).toBeLessThanOrEqual(2);
   await ada.screenshot({ path: `${NEW}/07_section-say-typing-day.png` });
   await look(ada, true);
   await seat.locator("[data-council-say] input").focus();
@@ -888,11 +924,11 @@ test("#/design shows the council and the agent's pane, day and night", async ({ 
     await demo.locator("[data-design-council-say]").scrollIntoViewIfNeeded();
     await settle(p, 300);
     await expectLineOnTop(demo.locator("[data-design-council-say] .council-seat").first(), `design, ${scheme}`);
-    // the pressed demo: one bar, its name and marks over the line
+    // the pressed demo: the pill opened into the line, the agent's mark at its left
     const hotSeat = demo.locator("[data-design-council-say] .council-seat").first();
-    expect(await oneBar(hotSeat)).toMatchObject({ bars: 1, says: 1, saysInBar: 0, sayUnderBar: true, boxed: false });
+    expect(await oneBar(hotSeat)).toMatchObject({ bars: 0, says: 1, morph: true, boxed: false });
     await expect(demo.locator("[data-design-council-say] [data-council-eye]")).toHaveCount(2);
-    await expect(hotSeat.locator("[data-council-bar] [data-council-name]")).toBeVisible();
+    await expect(hotSeat.locator("[data-council-say] .council-say-lead .provider-mark")).toBeVisible();
     // each part in view on its own (an element taller than the window isn't painted past it): nothing clipped
     const when = scheme === "light" ? "day" : "night";
     await demo.screenshot({ path: `${SHOTS}/15_design-${when}.png` });

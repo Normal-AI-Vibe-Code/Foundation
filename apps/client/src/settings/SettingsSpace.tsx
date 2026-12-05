@@ -32,6 +32,8 @@ import { T3Block } from "../shell/AgentsPane";
 import { useClaude } from "../lib/claudeAgents";
 import { CLAUDE_WAYS, claudeAgentFor } from "../shell/AddAgent";
 import { ClaudeKey, ClaudeModelPicker, Federation, McpConnect, Readiness, wayState } from "../shell/AgentSetup";
+import { VendorKey, VendorModelPicker } from "../shell/VendorSetup";
+import { setVendorModel, useVendors } from "../lib/vendorAgents";
 import { useAvailable } from "../lib/agentsAvailable";
 import { FLOORPLAN_URL } from "../shell/SidePane";
 import { initials } from "../shell/Presence";
@@ -344,14 +346,16 @@ function AgentsTab({ user }: { user: UserInfo }) {
         )}
       </section>
 
+      <VendorsGroup admin={admin} />
+
       <section className="set-group setup-claude" data-settings-mcp>
         <McpConnect viewer={user.role === "viewer"} />
       </section>
 
       <section className="set-group">
         <div className="set-group-head">
-          <h2>A T3 session's agents</h2>
-          <p>T3 Code, a program on this computer, runs Claude, Codex, Gemini, Kimi, DeepSeek or a local model in sessions Foundation starts, each on its own sign-in or key kept in T3. Assign any of them to a section from that section's council.</p>
+          <h2>T3, a harness of its own</h2>
+          <p>T3 Code, a program on this computer, runs agent programs (Claude Code, Codex, Antigravity, or Kimi, DeepSeek and local models on keys T3 keeps) in sessions Foundation starts, each on its own sign-in or key. Assign any of them to a section from that section's council.</p>
         </div>
         {!caps.local.t3 ? (
           <div className="set-rows">
@@ -364,6 +368,35 @@ function AgentsTab({ user }: { user: UserInfo }) {
         )}
       </section>
     </div>
+  );
+}
+
+/** models from other labs, run by Foundation on their APIs (2026-12-02, server vendors.ts): a key and a default model each */
+function VendorsGroup({ admin }: { admin: boolean }) {
+  const vendors = useVendors();
+  const toastErr = (e: Error) => toast(e.message, "bad");
+  if (vendors.older) return null;
+  return (
+    <section className="set-group setup-claude" data-settings-vendors>
+      <div className="set-group-head">
+        <h2>Models from other labs, by API</h2>
+        <p>ChatGPT, Gemini, Kimi and Amazon's open-weight models, run by Foundation itself on each vendor's API with the same board tools as Claude. A key an admin stores here pays; nothing goes through T3.</p>
+      </div>
+      <div className="set-rows">
+        {vendors.list.map((v) => (
+          <div key={v.vendor} className="set-row setup-way" data-settings-vendor={v.vendor}>
+            <div className="set-row-text">
+              <span className="set-row-name">
+                <ProviderMark provider={v.vendor === "openai" ? "chatgpt" : v.vendor} size={20} /> {v.label} <span className="set-row-detail">· {v.company}</span>
+              </span>
+              <Readiness ok={v.configured} warn={!v.configured} words={v.configured ? `Ready, on ${v.model || "its default model"}` : "No key yet"} attr={`vendor-${v.vendor}`} />
+              <VendorKey vendor={v} admin={admin} />
+              {v.configured && admin && <VendorModelPicker vendor={v} value={null} onPick={(m) => void setVendorModel(v.vendor, m).catch(toastErr)} />}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { boardMaps, tableCellsOf, toCsv, type FlowRecord, type Outlet, type TimelineEvent, type TimelineSlice } from "@foundation/protocol";
+import { boardMaps, TABLE_PORT, tableCellsOf, toCsv, type FlowRecord, type Outlet, type TimelineEvent, type TimelineSlice } from "@foundation/protocol";
 import { api, SERVER } from "../lib/api";
 import { useFileSrc } from "../lib/fileSrc";
 import { closeCouncil, placeOf, answersBySeat, useCouncilLines, selectSeat, type CouncilScope } from "../lib/councilOpen";
@@ -22,12 +22,19 @@ import { useRoster, type RosterCharacter } from "../characters/roster";
 import { allowPagesLive } from "../panels/HostPage";
 import { mcpCommand, mintAgentToken } from "../lib/claudeAgents";
 import { flowWork } from "../shell/flowWork";
-import { getState, putLink, removeLink, requestSnap, setActiveObject, subscribe, type AnyObject } from "../state/store";
+import { addLink, addSectionAdjacent, createTable, getState, putLink, removeLink, renameTable, requestSnap, setActiveObject, subscribe, type AnyObject } from "../state/store";
+import { useCapabilities } from "../lib/capabilities";
+import { toneOf } from "../shell/ports";
 import { floorInsets, setUi, toast, toggleTool, useUi } from "../state/ui";
 import { activeBoard } from "../sync/board";
 import { revertTo, wireHistory, type WireEntry, type WireStep } from "./history";
 import { buildNeuron, mcpAddress, sectionTree, subjectKey, type NeuronLane, type NeuronObject, type NeuronSnapshot, type NeuronSubject } from "./model";
-import { NeuronFrame, type ConsoleLine, type NeuronCrumb, type OutletsState, type SourceState, type SourceView } from "./NeuronFrame";
+import { NeuronFrame, type ConsoleLine, type NeuronCrumb, type NeuronTap, type OutletsState, type SourceState, type SourceView } from "./NeuronFrame";
+import { NeuronTerminal } from "./NeuronTerminal";
+import { sheetChannelLinks } from "../shell/channels";
+import { workbook } from "../engine/workbook";
+import { Place, type PlaceWhere } from "./Place";
+import { NodePreview, previewCard } from "./NodePreview";
 import { closeNeuron, finishClose, openNeuron, useNeuronState } from "./open";
 import { useNeuronZoom } from "./zoom";
 
@@ -44,13 +51,25 @@ function snapshot(): NeuronSnapshot {
     board: activeBoard()?.boardId ?? "",
     sections: st.allSections,
     objects: [...Object.values(st.tables).map(as("table")), ...Object.values(st.maps).map(as("map")), ...Object.values(st.notes).map(as("note")), ...Object.values(st.media).map(as("media")), ...Object.values(st.panels).map(as("panel"))],
-    links: Object.values(st.links),
+    // wires, and the channels that aren't wires (a formula's, a map's rows): one list of what flows (shell/channels.ts)
+    links: [...Object.values(st.links), ...sheetChannelLinks()],
   };
 }
 
 /** changes when the board's sections, cards or wires do (the store keeps each map's identity until it changes) */
 function useBoardTick(): unknown {
   return useSyncExternalStore(subscribe, getState);
+}
+
+/** changes when a formula starts or stops reading another table, a note, a card or a section (cells aren't in the store) */
+function useChannelsTick(): string {
+  return useSyncExternalStore(
+    (fn) => workbook.subscribeAll(fn),
+    () =>
+      sheetChannelLinks()
+        .map((l) => l.id)
+        .join(","),
+  );
 }
 
 const tool = <T,>(board: string, name: string, input: Record<string, unknown>) => api<{ result: T }>(`/api/boards/${encodeURIComponent(board)}/tools/${name}`, { method: "POST", json: input }).then((r) => r.result);
@@ -81,11 +100,13 @@ export function NeuronLayer() {
 function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: "grid" | "view"; leaving: boolean }) {
   const ui = useUi();
   const tick = useBoardTick();
+  const channels = useChannelsTick();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const snap = useMemo(snapshot, [tick]);
+  const snap = useMemo(snapshot, [tick, channels]);
   const model = useMemo(() => buildNeuron(snap, subject), [snap, subject]);
   const board = snap.board;
   const canWrite = ui.role !== "viewer";
+  const caps = useCapabilities();
 
   // the grid's own council steps aside: this view shows the place's council itself
   useEffect(() => closeCouncil(), []);
@@ -154,11 +175,12 @@ function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: 
     requestSnap({ kind: "object", id });
   }, []);
 
-  const pull = async (card: string, outlet: Outlet) => {
+  const pull = async (card: string, outlet: Outlet, where?: PlaceWhere) => {
     const key = `${card}:${outlet.id}`;
     setBusy(key);
     try {
-      const r = await tool<{ table: string; rows: number; already?: boolean }>(board, "pull_outlet", { card, outlet: outlet.id, request_id: `pull_${Date.now().toString(36)}` });
+      const at = where && "section" in where ? { section: where.section } : where && "beside" in where ? { beside: where.beside } : {};
+      const r = await tool<{ table: string; rows: number; already?: boolean }>(board, "pull_outlet", { card, outlet: outlet.id, ...at, request_id: `pull_${Date.now().toString(36)}` });
       if (r.already) return go(r.table);
       toast(`${outlet.name}: ${r.rows} row${r.rows === 1 ? "" : "s"} pulled into a table, wired from ${model.systems.find((s) => s.card.id === card)?.card.name ?? "its card"}`, "ok");
       void look(card);
@@ -212,6 +234,45 @@ function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: 
       await giveCsv(toCsv(recs, head), t.name, how);
     } catch (e) {
       toast((e as Error).message, "bad");
+    }
+  };
+
+  // ---- a tap pulled out of the node: a list (pulled into a table) or an open port (a table wired from it), placed first
+  const [placing, setPlacing] = useState<NeuronTap | null>(null);
+  const [placingBusy, setPlacingBusy] = useState(false);
+  const onTap = (t: NeuronTap) => {
+    if (!canWrite) return;
+    // pulled before: its table is there already, and pulling it again goes to it
+    if (t.kind === "outlet" && t.card && t.outlet?.port) return void pull(t.card, t.outlet);
+    if (t.kind === "outlet" || t.kind === "port") setPlacing(t);
+  };
+  const place = async (where: PlaceWhere) => {
+    const t = placing;
+    if (!t?.card) return;
+    setPlacingBusy(true);
+    try {
+      if (t.kind === "outlet" && t.outlet) await pull(t.card, t.outlet, where);
+      else if (t.kind === "port" && t.port) {
+        // a live table wired from the open port, made here as a person's own change
+        const own = getState().allSections[snap.objects.find((o) => o.id === t.card)?.sectionId ?? ""];
+        let sec = "section" in where ? where.section : own?.id;
+        if ("beside" in where || ("auto" in where && own)) {
+          const by = "beside" in where ? where.beside : own!.id;
+          addSectionAdjacent(getState().sections[by] ? by : (Object.values(getState().sections)[0]?.id ?? by), "right");
+          sec = getState().activeSectionId ?? sec;
+        }
+        if (!sec) throw new Error("There's no section to put it in.");
+        const table = createTable(sec);
+        renameTable(table.id, t.name.slice(0, 120));
+        addLink({ from: { panel: t.card, port: t.port.id }, to: { panel: table.id, port: TABLE_PORT }, label: t.port.name.slice(0, 80) });
+        toast(`${t.name}: a live table, wired from it`, "ok");
+        reread();
+      }
+      setPlacing(null);
+    } catch (e) {
+      toast((e as Error).message, "bad");
+    } finally {
+      setPlacingBusy(false);
     }
   };
 
@@ -361,6 +422,9 @@ function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: 
     return undefined;
   }, [model.systems, subject, snap.sections]);
   const seenAt = pageCard ? (getState().panels[pageCard]?.seenAt ?? 0) : 0;
+  // else its live view: an app's page in a frame, or FactoryForm's twin (NodePreview.tsx)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const live = useMemo(() => previewCard(subject), [subject, tick]);
   const picture = useFileSrc(pageCard && seenAt ? `/api/boards/${encodeURIComponent(board)}/pages/${encodeURIComponent(pageCard)}/picture?at=${seenAt}` : null, true);
 
   const f = floorInsets(ui);
@@ -391,7 +455,7 @@ function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: 
             panelOpen={ui.agents && ui.agentsTab === "council"}
           />
         }
-        portrait={picture ? <img src={picture} alt={`${model.title}, as last seen`} draggable={false} /> : undefined}
+        portrait={picture ? <img src={picture} alt={`${model.title}, as last seen`} draggable={false} /> : live ? <NodePreview panel={live} /> : undefined}
         outlets={outlets}
         work={work}
         console={events}
@@ -427,6 +491,45 @@ function NeuronLive({ subject, from, leaving }: { subject: NeuronSubject; from: 
         onRedoWire={() => {
           if (activeBoard()?.redoWire()) reread();
         }}
+        onTap={onTap}
+        terminal={
+          <NeuronTerminal
+            node={model.title}
+            seats={seats.map((s) => ({ id: s.id, name: s.name }))}
+            canAsk={canWrite}
+            canShell={ui.role === "admin" && caps.local.terminal}
+            onSay={(text, seat) => {
+              const to = seat ? seats.filter((s) => s.id === seat.id) : [];
+              return sayToCouncil(scope, text, to, false, sec, subject.kind === "grid" ? undefined : subject.id)[0];
+            }}
+          />
+        }
+        placing={
+          placing ? (
+            <Place
+              name={placing.name}
+              tone={toneOf(placing.type)}
+              sections={Object.values(getState().sections).map((x) => ({ id: x.id, name: x.name, c0: x.c0, r0: x.r0, c1: x.c1, r1: x.r1 }))}
+              tracks={getState().grid}
+              here={sec ?? undefined}
+              busy={placingBusy}
+              also={
+                placing.kind === "outlet" && placing.card && placing.outlet ? (
+                  <>
+                    <button type="button" className="f-pill" onClick={() => void csv(placing.card!, placing.outlet!, "copy")} data-neuron-csv="copy" data-tip="Every row, as CSV, on the clipboard: no table">
+                      Copy CSV
+                    </button>
+                    <button type="button" className="f-pill" onClick={() => void csv(placing.card!, placing.outlet!, "download")} data-neuron-csv="download" data-tip="Every row, as a .csv file: no table">
+                      Download CSV
+                    </button>
+                  </>
+                ) : undefined
+              }
+              onPlace={(w) => void place(w)}
+              onCancel={() => setPlacing(null)}
+            />
+          ) : undefined
+        }
       />
     </div>
   );

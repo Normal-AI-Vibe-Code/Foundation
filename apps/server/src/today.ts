@@ -28,6 +28,8 @@ import { boardMaps, COMPANY_APPS, noteTextOf, onHyperForm } from "@foundation/pr
 import { all, db, one, run } from "./db.ts";
 import { editBoard, getBoard, listBoards } from "./boards.ts";
 import { canWrite } from "./roles.ts";
+import { canSeeBoard } from "./members.ts";
+import { audit } from "./audit.ts";
 import { HttpError } from "./http.ts";
 import { logActivity } from "@foundation/protocol";
 import { listApps } from "./apps.ts";
@@ -74,7 +76,22 @@ create table if not exists company_goals (
   updated_at integer not null
 );
 create index if not exists company_goals_status on company_goals(status, updated_at);
+-- super admins (2026-12-03): who sets the company's goals and assigns todos; FOUNDATION_SUPER_ADMIN_EMAILS always are
+create table if not exists super_admins (
+  email text primary key,
+  added_by text,
+  added_at integer not null
+);
 `);
+// a person's list holds two kinds (2026-12-03): 'goal' (their own, on their page, maybe linked to a note) and
+// 'todo' (one they set themself, or one a super admin assigned them: assigned_by)
+for (const col of ["kind text not null default 'goal'", "assigned_by text", "assigned_by_name text"]) {
+  try {
+    db.exec(`alter table goals add column ${col}`);
+  } catch {
+    /* there already */
+  }
+}
 
 // ---------- the company's apps ----------
 
@@ -231,8 +248,13 @@ export interface Goal {
   board: string | null;
   objectId: string | null;
   source: string;
+  /** a goal on their page, or a todo */
+  kind: GoalKind;
+  /** a todo a super admin gave them: who */
+  assignedBy: string | null;
   updatedAt: number;
 }
+export type GoalKind = "goal" | "todo";
 
 interface GoalRow {
   id: string;
@@ -244,15 +266,21 @@ interface GoalRow {
   board_id: string | null;
   object_id: string | null;
   source: string;
+  kind: GoalKind | null;
+  assigned_by_name: string | null;
   updated_at: number;
 }
-const toGoal = (r: GoalRow): Goal => ({ id: r.id, title: r.title, detail: r.detail, status: r.status, progress: r.progress, dueAt: r.due_at, board: r.board_id, objectId: r.object_id, source: r.source, updatedAt: r.updated_at });
+const toGoal = (r: GoalRow): Goal => ({
+  id: r.id, title: r.title, detail: r.detail, status: r.status, progress: r.progress, dueAt: r.due_at, board: r.board_id, objectId: r.object_id, source: r.source,
+  kind: r.kind === "todo" ? "todo" : "goal", assignedBy: r.assigned_by_name ?? null, updatedAt: r.updated_at,
+});
 
-export function listGoals(userId: string, includeClosed = false): Goal[] {
+/** a person's goals (kind 'goal', the default) or todos: active ones, and ones finished in the last three days */
+export function listGoals(userId: string, includeClosed = false, kind: GoalKind = "goal"): Goal[] {
   return all<GoalRow>(
-    `select * from goals where user_id = ? ${includeClosed ? "" : "and (status = 'active' or (status = 'done' and updated_at > ?))"}
+    `select * from goals where user_id = ? and kind = ? ${includeClosed ? "" : "and (status = 'active' or (status = 'done' and updated_at > ?))"}
       order by case status when 'active' then 0 else 1 end, coalesce(due_at, 9e15), created_at`,
-    ...(includeClosed ? [userId] : [userId, Date.now() - 3 * 864e5]),
+    ...(includeClosed ? [userId, kind] : [userId, kind, Date.now() - 3 * 864e5]),
   ).map(toGoal);
 }
 
@@ -265,6 +293,8 @@ export interface GoalInput {
   dueAt?: number | null;
   board?: string | null;
   objectId?: string | null;
+  /** for a new one: a goal (the default) or a todo */
+  kind?: GoalKind;
 }
 
 /** add a goal, or change one of the person's own (an id that isn't theirs is refused) */
@@ -287,11 +317,99 @@ export function saveGoal(userId: string, g: GoalInput): Goal {
   if (!g.title?.trim()) throw new Error("a goal needs a title");
   const id = `goal_${randomBytes(5).toString("hex")}`;
   run(
-    "insert into goals (id, user_id, title, detail, status, progress, due_at, board_id, object_id, source, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'foundation', ?, ?)",
+    "insert into goals (id, user_id, title, detail, status, progress, due_at, board_id, object_id, source, kind, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'foundation', ?, ?, ?)",
     id, userId, g.title.trim().slice(0, 200), (g.detail ?? "").slice(0, 2000), g.status ?? "active", clamp(g.progress ?? 0),
-    g.dueAt ?? null, g.board ?? null, g.objectId ?? null, now, now,
+    g.dueAt ?? null, g.board ?? null, g.objectId ?? null, g.kind === "todo" ? "todo" : "goal", now, now,
   );
   return toGoal(one<GoalRow>("select * from goals where id = ?", id)!);
+}
+
+// ---------- super admins ----------
+
+/** the configured ones (FOUNDATION_SUPER_ADMIN_EMAILS) and the ones a super admin added here */
+export function superAdmins(): Array<{ email: string; fixed: boolean; addedBy: string | null }> {
+  const fixed = config.superAdminEmails.map((email) => ({ email, fixed: true, addedBy: null }));
+  const added = all<{ email: string; added_by: string | null }>("select email, added_by from super_admins order by added_at")
+    .filter((r) => !config.superAdminEmails.includes(r.email))
+    .map((r) => ({ email: r.email, fixed: false, addedBy: r.added_by }));
+  return [...fixed, ...added];
+}
+
+/** a super admin sets the company's goals and assigns todos to anyone; the person's own session decides it, never a request */
+export function isSuperAdmin(user: Pick<UserInfo, "id" | "email">): boolean {
+  if (user.id === "agent" || !user.email) return false;
+  const email = user.email.trim().toLowerCase();
+  return config.superAdminEmails.includes(email) || Boolean(one("select email from super_admins where email = ?", email));
+}
+
+function requireSuperAdmin(user: Pick<UserInfo, "id" | "email" | "name">, action: string) {
+  if (isSuperAdmin(user)) return;
+  audit({ actor_kind: "person", actor_id: user.id, actor_name: user.name, door: "route", action, decision: "refused", reason: "not a super admin" });
+  throw new HttpError(403, "Only a super admin can do that. Ask one.");
+}
+
+/** add (or with remove, take off) a super admin by email; a configured one is changed in the server's settings only */
+export function setSuperAdmin(by: Pick<UserInfo, "id" | "email" | "name">, emailIn: string, remove = false) {
+  requireSuperAdmin(by, remove ? "super_admin.remove" : "super_admin.add");
+  const email = String(emailIn ?? "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "an email address");
+  if (remove) {
+    if (config.superAdminEmails.includes(email)) throw new HttpError(400, "That super admin is set in the server's settings (FOUNDATION_SUPER_ADMIN_EMAILS): change it there.");
+    if (email === by.email.trim().toLowerCase()) throw new HttpError(400, "Another super admin has to take you off.");
+    run("delete from super_admins where email = ?", email);
+  } else run("insert into super_admins (email, added_by, added_at) values (?, ?, ?) on conflict(email) do nothing", email, by.name, Date.now());
+  // the audit row names the domain only (no email beyond the actor's own)
+  audit({ actor_kind: "person", actor_id: by.id, actor_name: by.name, door: "route", action: remove ? "super_admin.remove" : "super_admin.add", target: email.split("@")[1] ?? "", decision: "allowed", approved_by: by.id, result: "ok" });
+  return superAdmins();
+}
+
+/** who a super admin can give a todo to: everyone who has signed in here */
+export function peopleToAssign(): Array<{ id: string; name: string; email: string }> {
+  return all<{ id: string; name: string; email: string }>("select id, name, email from users where id != 'agent' order by name collate nocase");
+}
+
+/** a super admin gives someone a todo: it's theirs (they tick it off), and it says who gave it */
+export function assignTodo(by: Pick<UserInfo, "id" | "email" | "name">, toUserId: string, g: { title?: string; detail?: string; dueAt?: number | null }): Goal {
+  requireSuperAdmin(by, "todo.assign");
+  if (!one("select id from users where id = ?", toUserId)) throw new HttpError(404, "no such person");
+  if (!g.title?.trim()) throw new HttpError(400, "a todo needs a title");
+  const now = Date.now();
+  const id = `goal_${randomBytes(5).toString("hex")}`;
+  run(
+    "insert into goals (id, user_id, title, detail, status, progress, due_at, source, kind, assigned_by, assigned_by_name, created_at, updated_at) values (?, ?, ?, ?, 'active', 0, ?, 'foundation', 'todo', ?, ?, ?, ?)",
+    id, toUserId, g.title.trim().slice(0, 200), String(g.detail ?? "").slice(0, 2000), typeof g.dueAt === "number" ? g.dueAt : null, by.id, by.name, now, now,
+  );
+  audit({ actor_kind: "person", actor_id: by.id, actor_name: by.name, door: "route", action: "todo.assign", target: id, decision: "allowed", approved_by: by.id, result: "ok" });
+  return toGoal(one<GoalRow>("select * from goals where id = ?", id)!);
+}
+
+/** the todos this super admin gave others (open, or done in the last three days), with whose each is */
+export function todosAssignedBy(userId: string): Array<Goal & { to: string }> {
+  return all<GoalRow & { to_name: string }>(
+    `select g.*, u.name as to_name from goals g join users u on u.id = g.user_id
+      where g.assigned_by = ? and g.kind = 'todo' and (g.status = 'active' or (g.status = 'done' and g.updated_at > ?))
+      order by case g.status when 'active' then 0 else 1 end, g.created_at desc limit 60`,
+    userId, Date.now() - 3 * 864e5,
+  ).map((r) => ({ ...toGoal(r), to: r.to_name }));
+}
+
+/** notes this person can see whose words (or grid's name) match: what a goal can be linked to */
+export function notesToLink(user: UserInfo, q: string, limit = 12): Array<{ board: string; boardName: string; objectId: string; title: string }> {
+  const want = q.trim().toLowerCase();
+  const out: Array<{ board: string; boardName: string; objectId: string; title: string }> = [];
+  for (const b of listBoards()) {
+    if (b.id === "chat" || !canSeeBoard(user, b.id)) continue;
+    const doc = getBoard(b.id).doc;
+    for (const o of boardMaps(doc).objects.values()) {
+      if (o.kind !== "note") continue;
+      const text = noteTextOf(doc, o);
+      if (want && !text.toLowerCase().includes(want) && !b.name.toLowerCase().includes(want)) continue;
+      const title = (text.split("\n").find((l) => l.trim()) ?? "Untitled note").replace(/^#+\s*/, "").trim().slice(0, 120) || "Untitled note";
+      out.push({ board: b.id, boardName: b.name, objectId: o.id, title });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
 }
 
 // ---------- the company's goals ----------
@@ -342,12 +460,12 @@ export interface CompanyGoalInput extends GoalInput {
   owner?: string;
 }
 
-/** whether this person may set the company's goals: whoever can change the company board */
-export const canSetCompanyGoals = (userId: string) => canWrite(userId, COMPANY_BOARD);
+/** whether this person may set the company's goals: a super admin who can change the company board (each change is logged there) */
+export const canSetCompanyGoals = (user: Pick<UserInfo, "id" | "email">) => isSuperAdmin(user) && canWrite(user.id, COMPANY_BOARD);
 
-/** add a company goal, or change one; refused for anyone who can't change the company board */
-export function saveCompanyGoal(user: Pick<UserInfo, "id" | "name">, g: CompanyGoalInput): CompanyGoal {
-  if (!canSetCompanyGoals(user.id)) throw new HttpError(403, "View only: the company's goals are set by people who can change the company board. Ask an admin.");
+/** add a company goal, or change one; refused for anyone but a super admin */
+export function saveCompanyGoal(user: Pick<UserInfo, "id" | "name" | "email">, g: CompanyGoalInput): CompanyGoal {
+  if (!canSetCompanyGoals(user)) throw new HttpError(403, "Only a super admin sets the company's goals. Ask one.");
   const now = Date.now();
   const clamp = (n: number) => Math.max(0, Math.min(1, n));
   let out: CompanyGoal;
@@ -621,7 +739,12 @@ export interface TodayState {
   profile: Profile;
   /** the company's goals, the same for everyone */
   company: { goals: CompanyGoal[]; canSet: boolean };
+  /** their own goals (their page) */
   goals: Goal[];
+  /** their todos: set by them, or assigned by a super admin */
+  todos: Goal[];
+  /** whether they're a super admin (sets the company's goals, assigns todos) */
+  superAdmin: boolean;
   focus: FocusItem[];
   apps: CompanyApp[];
   /** this person's link to HyperForm, and how old its last read is */
@@ -630,12 +753,29 @@ export interface TodayState {
   at: number;
 }
 
+/** a goal linked to a note says which, when the note is still there and on a grid this person can see */
+function withLink(user: UserInfo, g: Goal): Goal & { link: { title: string; boardName: string } | null } {
+  if (!g.board || !g.objectId || !canSeeBoard(user, g.board)) return { ...g, link: null };
+  try {
+    const doc = getBoard(g.board).doc;
+    const o = boardMaps(doc).objects.get(g.objectId);
+    if (!o) return { ...g, link: null };
+    const text = o.kind === "note" ? noteTextOf(doc, o) : ((o as { name?: string }).name ?? "");
+    const title = (text.split("\n").find((l) => l.trim()) ?? "Untitled note").replace(/^#+\s*/, "").trim().slice(0, 120) || "Untitled note";
+    return { ...g, link: { title, boardName: listBoards().find((b) => b.id === g.board)?.name ?? g.board } };
+  } catch {
+    return { ...g, link: null };
+  }
+}
+
 export function todayFor(user: UserInfo): TodayState {
   return {
     person: { name: user.name, email: user.email, first: user.name.trim().split(/\s+/)[0] || user.name },
     profile: getProfile(user.id),
-    company: { goals: listCompanyGoals(), canSet: canSetCompanyGoals(user.id) },
-    goals: listGoals(user.id),
+    company: { goals: listCompanyGoals(), canSet: canSetCompanyGoals(user) },
+    goals: listGoals(user.id).map((g) => withLink(user, g)),
+    todos: listGoals(user.id, false, "todo").map((g) => withLink(user, g)),
+    superAdmin: isSuperAdmin(user),
     focus: focusFor(user),
     apps: companyApps(user.id),
     hyperform: hyperformState(user.id),
@@ -654,11 +794,14 @@ export function todayDigest(t: TodayState) {
     t.profile.focus ? `Their work: ${t.profile.focus}` : "Their work: not described yet (they can tell you; save it with set_profile)",
     `Date: ${new Date(t.at).toDateString()}`,
     "",
-    `Company goals (${t.company.goals.length}${t.company.canSet ? "; this person can set them" : "; this person can read them, not change them"}):`,
+    `Company goals (${t.company.goals.length}${t.company.canSet ? "; this person is a super admin and can set them" : "; only a super admin sets them"}):`,
     ...t.company.goals.map((g) => `- [${g.id}] ${g.title} · ${g.status} · ${Math.round(g.progress * 100)}%${g.owner ? ` · carried by ${g.owner}` : ""}${g.dueAt ? ` · due ${new Date(g.dueAt).toDateString()}` : ""}${g.detail ? ` — ${g.detail.slice(0, 160)}` : ""}`),
     "",
     `Their own goals (${t.goals.length}):`,
     ...t.goals.map((g) => `- [${g.id}] ${g.title} · ${g.status} · ${Math.round(g.progress * 100)}%${g.dueAt ? ` · due ${new Date(g.dueAt).toDateString()}` : ""}${g.detail ? ` — ${g.detail.slice(0, 160)}` : ""}`),
+    "",
+    `Their todos (${t.todos.length}):`,
+    ...t.todos.map((g) => `- [${g.id}] ${g.title} · ${g.status}${g.assignedBy ? ` · assigned by ${g.assignedBy}` : ""}${g.dueAt ? ` · due ${new Date(g.dueAt).toDateString()}` : ""}`),
     "",
     `Focus today (${t.focus.length}):`,
     ...t.focus.map((f) => `- [${f.id}] (${f.kind}) ${f.title} — ${f.why} · board ${f.boardName}`),

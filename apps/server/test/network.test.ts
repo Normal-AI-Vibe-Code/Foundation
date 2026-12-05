@@ -356,6 +356,8 @@ test("this computer only: every LOCAL_ONLY door refuses a signed-in admin over t
     ["POST", "/api/places"],
     ["GET", "/api/places/p1/list"],
     ["POST", "/api/places/p1/bring?board=company"],
+    ["GET", "/api/vision/modelform"],
+    ["POST", "/api/vision/modelform/import"],
     ["POST", "/api/chat/attach/place"],
     ["POST", "/api/server/network"],
     ["GET", "/api/server/invites"],

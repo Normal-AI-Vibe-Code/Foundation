@@ -8,10 +8,16 @@ import {
   useState,
 } from "react";
 import { TableFeed } from "./TableFeed";
+import { ChannelNubs } from "./ChannelNubs";
+import { SheetGlyph } from "../sheets/GridTablesTree";
+import { setUi } from "../state/ui";
+import { activeBoard } from "../sync/board";
 import { AgentPill } from "../characters/AgentPill";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { workbook, parseImageRaw, isLinkRaw, IMG_PREFIX } from "../engine/workbook";
+import { workbook, parseImageRaw, parseFileRaw, isLinkRaw, IMG_PREFIX } from "../engine/workbook";
+import { useFileSrc } from "../lib/fileSrc";
+import { serverUrl } from "../lib/api";
 import { imageFileToDataURL, linkLabel, openExternal } from "../utils/media";
 import { colToName } from "../engine/formula";
 import {
@@ -426,7 +432,8 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
       const isDrop = dropTarget?.col === c && dropTarget?.row === r;
 
       const image = cell ? parseImageRaw(cell.raw) : null;
-      const isLink = cell ? !image && isLinkRaw(cell.raw) : false;
+      const file = cell && !image ? parseFileRaw(cell.raw) : null;
+      const isLink = cell ? !image && !file && isLinkRaw(cell.raw) : false;
       const display = cell ? (cell.error ? cell.error : formatValue(cell.value)) : "";
       const isNum = cell && typeof cell.value === "number" && !cell.error;
 
@@ -444,16 +451,26 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
           />
         );
       } else if (image) {
+        content = <CellPicture src={image.src} name={image.name} />;
+      } else if (file) {
         content = (
-          <motion.img
-            className="cell-img"
-            src={image.src}
-            alt={image.name}
-            draggable={false}
-            initial={{ scale: 0.4, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: "spring", stiffness: 320, damping: 22 }}
-          />
+          <motion.button
+            className="link-chip file-chip"
+            whileHover={{ scale: 1.05, y: -1 }}
+            whileTap={{ scale: 0.92 }}
+            transition={{ type: "spring", stiffness: 500, damping: 24 }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setSel({ col: c, row: r });
+              void openExternal(file.src.startsWith("/files/") ? serverUrl(file.src) : file.src);
+            }}
+            title={`${file.name} — ${file.src}`}
+            data-cell-file={file.ext}
+          >
+            <span className="file-chip-ext">{file.ext}</span>
+            <span className="link-label">{file.name}</span>
+          </motion.button>
         );
       } else if (isLink) {
         const { label, kind } = linkLabel(cell!.raw);
@@ -545,6 +562,7 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
         transition={{ type: "spring", stiffness: 230, damping: 19, mass: 1.05 }}
         onPointerDown={() => setActiveObject(table.id)}
       >
+        <ChannelNubs id={table.id} />
         {/* header / drag handle */}
         <div
           className="table-header"
@@ -596,6 +614,10 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
                 ▢
               </button>
             )}
+            {/* full size, as a sheet: the formula bar, many cells at once, what it reads and feeds (sheets/SheetPage.tsx) */}
+            <button className="icon-btn sheet-open-btn" data-tip="Open as a sheet" aria-label={`Open ${table.name} as a sheet`} onClick={() => openSheetHere(table.id)} data-table-sheet>
+              <SheetGlyph />
+            </button>
             {/* pinned: it spans its section; unpinned, it is a card that docks or floats */}
             <button className={"icon-btn pin-btn" + (table.pinned ? " is-on" : "")} data-tip={table.pinned ? "Unpin: back to a card" : "Pin to the section: span it"} aria-label={table.pinned ? "Unpin" : "Pin to the section"} aria-pressed={!!table.pinned} onClick={() => setObjectPinned(table.id, !table.pinned)} data-table-pin>
               <PinGlyph />
@@ -677,7 +699,7 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
               exit={{ opacity: 0 }}
               onClick={() => setLightbox(null)}
             >
-              <motion.img
+              <ServerPicture
                 src={lightbox.src}
                 alt={lightbox.name}
                 initial={{ scale: 0.35, y: 60 }}
@@ -704,6 +726,12 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
   );
 });
 
+/** open this grid's table full size, over the grid it is on */
+function openSheetHere(table: string) {
+  const board = activeBoard()?.boardId;
+  if (board) setUi({ tableOpen: { board, table }, noteOpen: null });
+}
+
 /** a pin: the card is held to its section */
 function PinGlyph() {
   return (
@@ -711,4 +739,32 @@ function PinGlyph() {
       <path d="M9.6 2.2l4.2 4.2-2 .6-2.3 2.3.2 3.2-1.4 1.4-6-6 1.4-1.4 3.2.2L9 4.2zM5.2 10.8L2.4 13.6" />
     </svg>
   );
+}
+
+/** a picture in a cell: an archived one (`/files/…`) through the server's file door, any other as it is */
+function useCellSrc(src: string): string | undefined {
+  const server = src.startsWith("/files/");
+  const got = useFileSrc(server ? src : null, server);
+  return server ? got : src;
+}
+
+export function CellPicture({ src, name }: { src: string; name: string }) {
+  const url = useCellSrc(src);
+  if (!url) return <span className="cell-img is-loading" aria-label={name} />;
+  return (
+    <motion.img
+      className="cell-img"
+      src={url}
+      alt={name}
+      draggable={false}
+      initial={{ scale: 0.4, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: "spring", stiffness: 320, damping: 22 }}
+    />
+  );
+}
+
+function ServerPicture({ src, ...rest }: { src: string } & Omit<React.ComponentProps<typeof motion.img>, "src">) {
+  const url = useCellSrc(src);
+  return <motion.img src={url} {...rest} />;
 }

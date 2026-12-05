@@ -10,6 +10,7 @@
  * board so people can see what it is touching.
  */
 
+import { tableValues } from "./sheetvalues.ts";
 import { createCharacter } from "./characters.ts";
 import { queueHandoff } from "./vision.ts";
 import { plural } from "./words.ts";
@@ -25,6 +26,7 @@ import {
   describeBoard,
   desktopLeaveOf,
   findSection,
+  sectionBy,
   isHostable,
   leafSectionOf,
   logActivity,
@@ -38,6 +40,10 @@ import {
   type LinkDoc,
   type NoteDoc,
   NOTE_SIZES,
+  TEXT_FX,
+  TEXT_PX,
+  TEXT_PX_MAX,
+  TEXT_PX_MIN,
   NOTE_BODY,
   putNote,
   setNoteText,
@@ -83,7 +89,7 @@ import { noteLeftBy, recordToolCall, sectionRef, timelineText as gridTimelineTex
 import { markPrivate } from "./crew.ts";
 import { concurrentWork, trailStepEnd, trailStepStart } from "./worktrail.ts";
 import { contentRefusal, decide, EgressHeld, heldSentence, sendsFor, type Send, type SendKind } from "./egress.ts";
-import { COMPANY_BOARD, saveCompanyGoal, saveGoal, setProfile, todayFor } from "./today.ts";
+import { canSetCompanyGoals, saveCompanyGoal, saveGoal, setProfile, todayFor } from "./today.ts";
 import { dissolveGrid, extractSection } from "./subgrids.ts";
 import { layFlowExamples } from "./flows.ts";
 import { ensureTwinApp, layFactoryTwin } from "./factorytwin.ts";
@@ -92,6 +98,20 @@ import { CHAT_TOOLS } from "./chattools.ts";
 import { addReplayCard, placeFile, timelineText, userById } from "./replay.ts";
 import { canSeeChannel, getChannel } from "./chat.ts";
 import { codeHash, codeTools, NO_REPLAY } from "./codemode.ts";
+
+/** a Text's words: one line (a line break is a space) */
+function oneLine(s: string): string {
+  return s.replace(/[\r\n]+/g, " ").trim();
+}
+/** a Text's type size, held to its bounds */
+function textPx(px?: number): number {
+  return Math.round(Math.min(TEXT_PX_MAX, Math.max(TEXT_PX_MIN, px ?? TEXT_PX)));
+}
+/** a Text's box, near enough for the section's flow (the first person to open it measures it exactly) */
+function textBox(words: string, px: number): { w: number; h: number } {
+  const n = [...(words || "Text")].length;
+  return { w: Math.round(n * px * 0.56 + px * 0.5), h: Math.round(px * 1.2) };
+}
 
 /** the person a tool acts for (Today's tools are theirs, not the board's) */
 function personOf(ctx: ToolCtx): UserInfo {
@@ -377,15 +397,19 @@ export const TOOLS: BoardTool[] = [
   }),
   def({
     name: "read_card",
-    description: "Read one card in full: a note's whole markdown, every cell of a table, or a panel's fields. read_board shows only the first line of each; use this before summarizing, copying or rewriting a card.",
+    description: "Read one card in full: a note's whole markdown, every cell of a table, or a panel's fields. A table comes as `cells` (by \"column,row\" from 0, as typed, so a formula is its text) and, where it has formulas, `values`: what each formula comes to now (a number, text, or the error a person sees, such as #REF), computed here from the board as it stands. read_board shows only the first line of each; use this before summarizing, copying or rewriting a card.",
     schema: z.object({ id: z.string() }),
     run: (ctx, { id }) => {
       const doc = getBoard(ctx.boardId).doc;
       const o = boardMaps(doc).objects.get(id) as ({ id: string; kind: string; name?: string; text?: string; sectionId?: string } & Record<string, unknown>) | undefined;
       if (!o) throw new HttpError(404, `No card ${id} on this board`);
       if (o.kind === "note" && typeof o.ref === "string") return readRefNote(ctx, id, o.name ?? "", o.sectionId ?? "", o.ref);
-      if (o.kind === "note") return { id, kind: "note", name: o.name ?? "", section: o.sectionId, markdown: noteTextOf(doc, o) };
-      if (o.kind === "table") return { id, kind: "table", name: o.name ?? "", section: o.sectionId, cells: tableCellsOf(doc, id) };
+      if (o.kind === "note") return { id, kind: o.line ? "text" : "note", name: o.name ?? "", section: o.sectionId, markdown: noteTextOf(doc, o) };
+      if (o.kind === "table") {
+        // a formula is computed here as the browsers compute it (sheetvalues.ts): `cells` is what was typed, `values` what each formula comes to
+        const values = tableValues(doc, id);
+        return { id, kind: "table", name: o.name ?? "", section: o.sectionId, cells: tableCellsOf(doc, id), ...(Object.keys(values).length ? { values } : {}) };
+      }
       if (o.kind === "media") return readMediaCard(o as unknown as MediaDoc, noteLeftBy(ctx.boardId, id));
       return { ...o };
     },
@@ -439,9 +463,10 @@ export const TOOLS: BoardTool[] = [
   def({
     name: "set_goal",
     description:
-      "Add one of the person's goals (title, optional detail, due date, a board card it's about), or change one by id: progress 0–1, status active / done / dropped, a better title. Only the person's own goals; only when they ask, or agree when you suggest it.",
+      "Add one of the person's goals or todos (kind: goal, the default, for their page; todo for something to get done; title, optional detail, due date, a note or card it's about), or change one by id: progress 0–1, status active / done / dropped, a better title. Only the person's own goals; only when they ask, or agree when you suggest it.",
     schema: z.object({
-      id: z.string().optional().describe("the goal to change; omit to add one"),
+      id: z.string().optional().describe("the goal or todo to change; omit to add one"),
+      kind: z.enum(["goal", "todo"]).optional().describe("for a new one: goal (their page) or todo"),
       title: z.string().max(200).optional(),
       detail: z.string().max(2000).optional(),
       progress: z.number().min(0).max(1).optional(),
@@ -454,13 +479,13 @@ export const TOOLS: BoardTool[] = [
     run: (ctx, i) => {
       // a date alone means that day where the person is (midday, so no timezone moves it a day)
       const dueAt = i.due ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(i.due) ? `${i.due}T12:00:00` : i.due) : undefined;
-      return { goal: saveGoal(ctx.userId, { id: i.id, title: i.title, detail: i.detail, progress: i.progress, status: i.status, dueAt: Number.isFinite(dueAt) ? dueAt : undefined, board: i.board, objectId: i.object_id }) };
+      return { goal: saveGoal(ctx.userId, { id: i.id, kind: i.kind, title: i.title, detail: i.detail, progress: i.progress, status: i.status, dueAt: Number.isFinite(dueAt) ? dueAt : undefined, board: i.board, objectId: i.object_id }) };
     },
   }),
   def({
     name: "set_company_goal",
     description:
-      "Set one of the company's goals, which everyone sees first on Today and on every Chrome new tab: add one (title, detail, who carries it, due date), or change one by id (progress 0–1, status active / done / dropped, owner, a better title). A write to the company board: only people who can change it (today's company.canSet), and only when they ask, or agree when you suggest it.",
+      "Set one of the company's goals, which everyone sees first on Today and on every Chrome new tab: add one (title, detail, who carries it, due date), or change one by id (progress 0–1, status active / done / dropped, owner, a better title). A write to the company board: only a super admin (today's company.canSet), and only when they ask, or agree when you suggest it.",
     schema: z.object({
       id: z.string().optional().describe("the company goal to change (cgoal_…); omit to add one"),
       title: z.string().max(200).optional(),
@@ -476,7 +501,7 @@ export const TOOLS: BoardTool[] = [
     run: (ctx, i) => {
       const dueAt = i.due ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(i.due) ? `${i.due}T12:00:00` : i.due) : undefined;
       // its board is the company's, whichever board the ask came from
-      if (!canWrite(ctx.userId, COMPANY_BOARD)) throw new HttpError(403, "View only: this person can't change the company board, so they can't set the company's goals. Say what you would change instead.");
+      if (!canSetCompanyGoals(personOf(ctx))) throw new HttpError(403, "Only a super admin sets the company's goals, and this person isn't one. Say what you would change instead, and who can.");
       return { goal: saveCompanyGoal(personOf(ctx), { id: i.id, title: i.title, detail: i.detail, owner: i.owner, progress: i.progress, status: i.status, dueAt: Number.isFinite(dueAt) ? dueAt : undefined, objectId: i.object_id }) };
     },
   }),
@@ -558,6 +583,41 @@ export const TOOLS: BoardTool[] = [
     },
   }),
   def({
+    name: "add_text",
+    description:
+      "Add a Text to a section (created if missing): one line of words set large, for showing, like a slide's text box (a title, a label, a headline over a section). It isn't a note: it never wraps, has no markdown, and isn't listed in Notes. Emoji are welcome in it. size_px is its type size (12 to 480, 48 when left out). effect animates it: wave, rise, shimmer or type (the letters), or sparkle, embers or confetti (particles around it). background: true gives it paper; it's transparent otherwise. Change its words later with update_card's markdown, its size or effect with update_card's size_px and effect.",
+    schema: z.object({ section: z.string().optional(), text: z.string(), size_px: z.number().optional(), effect: z.enum(TEXT_FX).optional(), background: z.boolean().optional(), name: z.string().optional(), request_id: z.string().optional() }),
+    write: true,
+    run: (ctx, { section, text, size_px, effect, background, name }) => {
+      const words = oneLine(text);
+      const px = textPx(size_px);
+      const t = editBoard(ctx.boardId, "agent", (doc) => {
+        const sec = cardSection(doc, section);
+        const n: NoteDoc & { text: string } = {
+          id: uid("text"),
+          kind: "note",
+          sectionId: sec.id,
+          name: name?.trim() || words.slice(0, 40) || "Text",
+          x: 0,
+          y: 0,
+          float: false,
+          bornAt: Date.now(),
+          ...textBox(words, px),
+          text: words,
+          line: true,
+          ...(px !== TEXT_PX ? { px } : {}),
+          ...(effect ? { fx: effect } : {}),
+          ...(background ? { paper: true } : {}),
+          ...(madeBy(ctx) ? { createdBy: madeBy(ctx) } : {}),
+        };
+        putNote(doc, n);
+        return n;
+      });
+      touch(ctx, t.id, `set “${words}”`);
+      return { id: t.id };
+    },
+  }),
+  def({
     name: "add_panel",
     description:
       "Put a live panel on the board: an app (any URL — vibe-coded apps, dashboards; with its GitHub repo and MCP endpoint), a web link, a machine (VM/container/remote desktop URL such as noVNC, ttyd or code-server), a connector (company data: factoryform, bomform, vision, dataroom, creation), or an agent card. Ports declare the app's inputs and outputs so it can be wired to others.",
@@ -594,9 +654,11 @@ export const TOOLS: BoardTool[] = [
       text: z.string().optional(),
       status: z.enum(["open", "done", "running", "idle", "error"]).optional(),
       add_ports: z.array(portSchema).optional(),
+      size_px: z.number().optional(),
+      effect: z.enum([...TEXT_FX, "none"]).optional(),
     }),
     write: true,
-    run: (ctx, { id, section, markdown, add_ports, ...patch }) => {
+    run: (ctx, { id, section, markdown, add_ports, size_px, effect, ...patch }) => {
       editBoard(ctx.boardId, "agent", (doc) => {
         const m = boardMaps(doc);
         const o = m.objects.get(id);
@@ -609,6 +671,18 @@ export const TOOLS: BoardTool[] = [
           next.float = false;
         }
         if (markdown !== undefined && o.kind === "note" && o.ref) throw new HttpError(400, `This card shows the note page “${o.ref}”: write its words with update_card on that board (board "${o.ref}", id "${NOTE_BODY}")`);
+        const isText = o.kind === "note" && !!(o as NoteDoc).line;
+        if ((size_px !== undefined || effect !== undefined) && !isText) throw new HttpError(400, "size_px and effect are a Text's (made with add_text); a note's size is its text_size");
+        if (isText && markdown !== undefined) markdown = oneLine(markdown);
+        if (isText && (size_px !== undefined || markdown !== undefined)) {
+          const px = size_px !== undefined ? textPx(size_px) : ((o as NoteDoc).px ?? TEXT_PX);
+          if (size_px !== undefined) next.px = px;
+          Object.assign(next, textBox(markdown ?? m.noteText.get(id)?.toString() ?? "", px));
+        }
+        if (isText && effect !== undefined) {
+          if (effect === "none") delete next.fx;
+          else next.fx = effect;
+        }
         if (markdown !== undefined && o.kind === "note") {
           setNoteText(doc, id, markdown); // the smallest edit: someone typing in it keeps their words
           delete next.text;
@@ -889,10 +963,14 @@ export const TOOLS: BoardTool[] = [
     name: "lay_factoryform_twin",
     description:
       "Lay a \"FactoryForm\" section with FactoryForm's digital twin: the floor twin page and one station twin page (chamber-03 unless you name another: testing, brazing, electronics) as live frames, a table of the stations as the twin has them (provenance shown) wired from the twin, the simulated run as it moves, and the CAD downloads (floor glTF and DXF, each station cell as glTF). Reads only; FactoryForm runs on this computer (FACTORYFORM_URL). Laid once per board.",
-    schema: z.object({ station: z.string().optional().describe("the station twin to show: chamber-03, testing, brazing or electronics"), request_id: z.string().optional() }),
+    schema: z.object({
+      station: z.string().optional().describe("the station twin to show: chamber-03, testing, brazing or electronics"),
+      below: z.string().optional().describe("a section's id or name: the FactoryForm section goes right under it (else at the grid's right end)"),
+      request_id: z.string().optional(),
+    }),
     write: true,
-    run: (ctx, { station }) => {
-      const out = layFactoryTwin(ctx.boardId, ctx.actor, { station });
+    run: (ctx, { station, below }) => {
+      const out = layFactoryTwin(ctx.boardId, ctx.actor, { station, below });
       if (!out.already) touch(ctx, undefined, `laid the FactoryForm twin (${plural(out.cards.length, "card")}, ${plural(out.links.length, "wire")})`);
       // its pages run in their frames only as a saved app (frameSandbox.ts): a person's lay saves FACTORYFORM_URL's
       // origin, in their name; an agent's never does, and says so
@@ -1159,12 +1237,19 @@ export const TOOLS: BoardTool[] = [
       card: z.string(),
       outlet: z.string().describe("the outlet's id, from card_outlets"),
       section: z.string().optional().describe("a section's id or name for the table (made if it isn't there)"),
+      beside: z.string().optional().describe("instead of `section`: a section's id or name; the table goes in a new section right beside it"),
       request_id: z.string().optional(),
     }),
     write: true,
     sends: COMPANY_SYSTEMS,
-    run: async (ctx, { card, outlet, section }) => {
-      const out = await pullOutlet(ctx.boardId, card, outlet, { userId: ctx.userId, person: Boolean(ctx.person) }, { origin: "agent", createdBy: madeBy(ctx) }, section ? (doc) => cardSection(doc, section) : undefined);
+    run: async (ctx, { card, outlet, section, beside }) => {
+      const near = (doc: Y.Doc) => {
+        const s = findSection(doc, beside!);
+        if (!s) throw new Error(`There's no section “${beside}” on this grid.`);
+        const from = boardMaps(doc).objects.get(card);
+        return sectionBy(doc, s, `${from?.name ?? "Pulled"} · data`, "right");
+      };
+      const out = await pullOutlet(ctx.boardId, card, outlet, { userId: ctx.userId, person: Boolean(ctx.person) }, { origin: "agent", createdBy: madeBy(ctx) }, beside ? near : section ? (doc) => cardSection(doc, section) : undefined);
       if (!out.already) touch(ctx, out.table, `pulled “${outlet}” out of a card into a table (${plural(out.rows, "row")})`);
       return out;
     },
@@ -1793,7 +1878,7 @@ export const TOOLS: BoardTool[] = [
   def({
     name: "add_table",
     description:
-      "Make a table (a spreadsheet card) in a section, filled with data: a header row of column names, then rows. Cells take numbers, text or formulas as typed (=SUM(B2:B9)). Use it to put data on the board people can read, sort and chart.",
+      "Make a table (a spreadsheet card) in a section, filled with data: a header row of column names, then rows. Cells take numbers, text or formulas as typed (=SUM(B2:B9)). A formula can read beyond its table, and each such reference is drawn on the grid as a data channel: another table's cells (Parts!B2, 'My table'!A1:B9) or a column by its header (Parts!Qty, Parts![Unit cost]; [Qty] in its own table), a note's words ('Meeting notes'!text), what is on a card's port (BomForm!out, and a path into it: BomForm!out.lines.qty, a list a function takes whole) and a section's counts (Apps!cards). Functions include SUM, AVERAGE, COUNTIF, SUMIF, SUMPRODUCT, VLOOKUP, XLOOKUP, INDEX, MATCH, IF, IFERROR, ROUND, JOIN, TEXT, TODAY and DAYS. Formulas are computed on the server as in people's browsers: read_card returns each as typed and its value, and a wire out of a table or a cell carries the value. Use it to put data on the board people can read, sort and chart.",
     schema: z.object({
       section: z.string().optional(),
       name: z.string(),

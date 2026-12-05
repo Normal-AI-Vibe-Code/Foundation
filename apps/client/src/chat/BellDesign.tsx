@@ -8,7 +8,7 @@ import type { ChatLinkPreview, ChatMessage, ChatParty } from "@foundation/protoc
 import { BellButton, BellPanel } from "./Bell";
 import { Composer } from "./Composer";
 import { LinkPreviews } from "./Files";
-import { TellSettingView } from "./TellSetting";
+import { TellNudgeCard, TellSettingView } from "./TellSetting";
 import { uploadFailure } from "./serverLogic";
 import type { Notice, Seen } from "./notifyLogic";
 import "./chat.css";
@@ -109,6 +109,10 @@ export function BellDemo() {
           <TellSettingView on permission="granted" onChange={noop} />
           <TellSettingView on={false} permission="denied" onChange={noop} />
         </div>
+      </div>
+      <div>
+        <p className="chat-demo-cap">ChatForm's first run · asked once, in its corner (Settings turns it on later)</p>
+        <TellNudgeCard onOn={noop} onLater={noop} still />
       </div>
     </div>
   );

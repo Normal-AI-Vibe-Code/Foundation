@@ -1146,3 +1146,539 @@ a.today-chip:not(:disabled):active {
 .today-notice:not(.is-unseen) .today-row-title {
   font-weight: 500;
 }
+
+/* ---- The Today panel's tabs (2026-12-03, today/TodayPanel.tsx): Overview first (a few rows of each part, its name
+   the press into its tab), then each part. Fields wear no outline at rest: a hairline on hover, white in focus.
+   An app's status sits on its mark's corner; ⤢ is inside its card, shown on hover. On tokens only. ---- */
+
+.today-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+.today-tabs {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0 calc(var(--space-2) * -1);
+  padding: 0 var(--space-2) var(--space-1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--color-line);
+}
+.today-tabs::-webkit-scrollbar {
+  display: none;
+}
+.today-tab {
+  flex: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--h-pill);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-mist);
+  font: 500 var(--text-13) / 1 var(--font-sans);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .today-tab:hover {
+    background: var(--color-raise);
+    color: var(--color-frost);
+  }
+}
+.today-tab:focus-visible {
+  outline: 2px solid var(--color-frost);
+  outline-offset: 1px;
+}
+.today-tab[aria-selected="true"] {
+  color: var(--color-frost);
+  font-weight: 600;
+}
+/* the open tab's underline, on the strip's rule */
+.today-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: calc(var(--space-1) * -1 - 1px);
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--color-frost);
+}
+.today-tab-n {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+  font: 600 var(--text-11) / 16px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.today-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  animation: today-tab-in var(--dur-quick) var(--ease-out-soft);
+}
+@keyframes today-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* Overview: a card per part */
+.today-overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.today-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.today-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 calc(var(--space-3) * -1);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--color-frost);
+  text-align: left;
+  cursor: pointer;
+}
+.today-card-head .f-eyebrow {
+  font-size: var(--text-12);
+}
+.today-card-more {
+  margin-left: auto;
+  color: var(--color-dim);
+  font: 400 var(--text-16) / 1 var(--font-sans);
+  transition: transform var(--dur-quick) var(--ease-out-soft);
+}
+@media (hover: hover) {
+  .today-card-head:hover {
+    background: var(--color-raise);
+  }
+  .today-card-head:hover .today-card-more {
+    color: var(--color-frost);
+    transform: translateX(2px);
+  }
+}
+.today-card-head:focus-visible {
+  outline: 2px solid var(--color-frost);
+  outline-offset: 1px;
+}
+.today-state .today-empty.is-short {
+  font-size: var(--text-13);
+}
+.today-card > .today-empty.is-short {
+  padding: 0 0 var(--space-2);
+}
+.today-state .today-goal[data-compact] {
+  padding: var(--space-3);
+}
+.today-state .today-goal[data-compact] .today-goal-title {
+  font-size: var(--text-14);
+}
+.today-goal[data-todo] {
+  align-items: center;
+}
+
+/* an app on the overview: its mark (its status on the corner) over its name */
+.today-app-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: var(--space-2);
+}
+.today-app-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2);
+  border-radius: var(--radius-card);
+  color: inherit;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  a.today-app-tile:hover {
+    background: var(--color-raise);
+  }
+}
+.today-app-tile:focus-visible {
+  outline: 2px solid var(--color-frost);
+  outline-offset: 1px;
+}
+.today-app-tile[data-unlinked] {
+  opacity: 0.62;
+  cursor: help;
+}
+.today-app-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 var(--text-12) / 1.3 var(--font-sans);
+}
+
+/* a status on a mark: a dot on its top-right corner, ringed so it reads on any mark */
+.today-glyph {
+  position: relative;
+}
+.today-glyph > .today-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-room-shade) 70%, transparent);
+}
+
+/* a linked app: one card; ⤢ sits inside it, at its right, and shows on hover (or keyboard focus) */
+.today-app-pair {
+  position: relative;
+  display: block;
+  border-radius: var(--radius-card);
+}
+.today-app-pair .today-row.today-app {
+  padding-right: calc(var(--space-3) + 32px);
+}
+@media (hover: hover) {
+  .today-app-pair:hover .today-row {
+    background: var(--color-raise);
+  }
+}
+.today-app-pair > .today-app-open {
+  position: absolute;
+  top: 50%;
+  right: var(--space-3);
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--color-frost);
+  font: 500 var(--text-14) / 1 var(--font-sans);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%) scale(0.92);
+  transition:
+    opacity var(--dur-quick) var(--ease-out-soft),
+    transform var(--dur-quick) var(--ease-out-soft);
+}
+.today-app-pair:hover > .today-app-open,
+.today-app-pair:focus-within > .today-app-open {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+@media (hover: hover) {
+  .today-app-pair > .today-app-open:hover {
+    background: var(--color-panel);
+  }
+}
+@media (hover: none) {
+  .today-app-pair > .today-app-open {
+    opacity: 0.8;
+    transform: translateY(-50%);
+  }
+}
+.today-app-pair > .today-app-open:focus-visible {
+  outline: 2px solid var(--color-frost);
+  outline-offset: 1px;
+}
+.today-app-pair .today-app .today-row-why {
+  -webkit-line-clamp: 1;
+}
+
+/* fields: no outline at rest, a hairline on hover, white in focus */
+.today-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.today-form-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.today-form-row > .today-field:not(.is-date) {
+  flex: 1;
+  min-width: 0;
+}
+.today-state .today-field,
+.today .today-add input {
+  width: 100%;
+  height: 36px;
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--color-raise);
+  color: var(--color-frost);
+  font: 400 var(--text-14) / 1 var(--font-sans);
+  transition:
+    border-color var(--dur-quick) var(--ease-out-soft);
+}
+.today-state .today-field.is-date {
+  width: auto;
+  flex: none;
+  padding: 0 var(--space-3);
+}
+.today-state select.today-field {
+  appearance: none;
+  padding-right: var(--space-6);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 10px) 50%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+.today-state .today-field::placeholder,
+.today .today-add input::placeholder {
+  color: var(--color-dim);
+}
+@media (hover: hover) {
+  .today-state .today-field:hover,
+  .today .today-add input:hover {
+    border-color: var(--color-line-strong);
+  }
+}
+.today-state .today-field:focus-visible,
+.today .today-add input:focus-visible {
+  outline: none;
+  border-style: solid;
+  border-color: var(--color-frost);
+  background-color: var(--color-panel);
+}
+
+/* buttons: a quiet one is words that fill on hover; the primary is white with the room's ink */
+.today-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+  color: var(--color-frost);
+  font: 600 var(--text-12) / 1 var(--font-sans);
+  text-shadow: none;
+  cursor: pointer;
+  transition:
+    transform var(--dur-press) var(--ease-out-soft),
+    opacity var(--dur-quick) var(--ease-out-soft);
+}
+@media (hover: hover) {
+  .today-btn:hover:not(:disabled) {
+    background: var(--color-line);
+  }
+}
+.today-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.today-btn:focus-visible {
+  outline: 2px solid var(--color-frost);
+  outline-offset: 2px;
+}
+.today-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.today-btn.is-primary {
+  background: var(--color-frost);
+  color: var(--color-on-fill);
+}
+@media (hover: hover) {
+  .today-btn.is-primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-frost) 86%, transparent);
+  }
+}
+.today-btn.is-quiet {
+  height: 24px;
+  padding: 0 var(--space-3);
+  background: transparent;
+  color: var(--color-mist);
+  font-weight: 500;
+}
+@media (hover: hover) {
+  .today-btn.is-quiet:hover:not(:disabled) {
+    background: var(--color-raise);
+    color: var(--color-frost);
+  }
+}
+
+.today-tag {
+  flex: none;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+  color: var(--color-mist);
+  font: 500 var(--text-11) / 1.8 var(--font-sans);
+  white-space: nowrap;
+}
+.today-error {
+  margin: 0;
+  font: 500 var(--text-12) / 1.45 var(--font-sans);
+  color: var(--color-warn);
+}
+.today-group h3 {
+  margin: 0 0 var(--space-1);
+}
+.today-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.today-people li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 32px;
+  font: 500 var(--text-13) / 1.3 var(--font-sans);
+}
+.today-people li > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.today-assigned {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  font: 500 var(--text-13) / 1.35 var(--font-sans);
+}
+.today-assigned-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-assigned[data-done] .today-assigned-title {
+  color: var(--color-dim);
+  text-decoration: line-through;
+}
+
+/* My goals: the person's own page */
+.today-mine-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.today-mine-name {
+  font: 300 var(--text-24) / 1.15 var(--font-display);
+  letter-spacing: -0.01em;
+}
+.today-mine-role {
+  font: 400 var(--text-13) / 1.4 var(--font-sans);
+  color: var(--color-mist);
+}
+.today-goal-wrap {
+  display: flex;
+  flex-direction: column;
+}
+.today-goal-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-3) 0 calc(22px + var(--space-4));
+}
+.today-goal-link:empty {
+  display: none;
+}
+.today-note-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+  color: var(--color-frost);
+  font: 500 var(--text-12) / 1.6 var(--font-sans);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .today-note-link:hover {
+    background: var(--color-line);
+  }
+}
+.today-note-link:focus-visible {
+  outline: 2px solid var(--color-frost);
+  outline-offset: 1px;
+}
+.today-note-where {
+  color: var(--color-dim);
+  font-weight: 400;
+}
+.today-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 var(--space-2) calc(22px + var(--space-4));
+}
+.today-picker-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--color-frost);
+  text-align: left;
+  font: 500 var(--text-13) / 1.35 var(--font-sans);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .today-picker-row:hover {
+    background: var(--color-raise);
+  }
+}
+.today-picker-row:focus-visible {
+  outline: 2px solid var(--color-frost);
+  outline-offset: 1px;
+}
+.today-picker-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-picker .today-note-where {
+  flex: none;
+  font-size: var(--text-12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-tabpanel {
+    animation: none;
+  }
+}
+/* over the room the date picker's own marks are white */
+.today .today-state .today-field {
+  color-scheme: dark;
+}

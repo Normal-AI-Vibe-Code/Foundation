@@ -1,10 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { AgentPill } from "../characters/AgentPill";
+import { ChannelNubs } from "./ChannelNubs";
 import {
   NoteMeta,
   moveNote,
   setNoteBare,
   removeNote,
+  renameNote,
   resizeNote,
 } from "../state/store";
 
@@ -16,7 +18,8 @@ import type { CaretSource, NoteEditorHandle } from "./noteEditor";
 import { countRender } from "../state/renders";
 import { RichNote } from "./RichText";
 import { useNotePage } from "../notes/noteSync";
-import { openGrid, useGrids } from "../lib/grids";
+import { loadGrids, openGrid, useGrids } from "../lib/grids";
+import { api } from "../lib/api";
 
 interface Props {
   note: NoteMeta;
@@ -79,6 +82,19 @@ export const NoteView = memo(function NoteView({ note, pos, isActive, getScale }
   useEffect(() => {
     warmNoteEditor();
   }, []);
+  // its name, changed on its bar (2026-12-04, Josh: "their name should be editable with double click"): a grid's own
+  // note is renamed on the board; a card showing a page renames the page (the server checks who may)
+  const rename = !canWrite
+    ? undefined
+    : !note.ref
+      ? (name: string) => renameNote(note.id, name)
+      : pageRow && pageRow.role !== "viewer"
+        ? (name: string) =>
+            void api(`/api/boards/${encodeURIComponent(note.ref!)}`, { method: "POST", json: { name } }).then(
+              () => (void loadGrids(), window.dispatchEvent(new Event("foundation:boards"))),
+              (e: Error) => toast(e.message, "bad"),
+            )
+        : undefined;
 
   const bar = (
     <>
@@ -124,12 +140,14 @@ export const NoteView = memo(function NoteView({ note, pos, isActive, getScale }
       onResize={(dw, dh) => resizeNote(note.id, note.w + dw, note.h + dh)}
       onRemove={() => removeNote(note.id)}
       headerExtras={bar}
+      onRename={rename}
       bodyClass="note-body"
       cardClass={"note-card" + (note.bare ? " is-bare" : "") + (note.ref ? " is-page" : "")}
       // its bar rises above it and the words hold still (2026-11-25)
       barRise
     >
       <div style={{ ["--h" as string]: `${note.h}px` }} className="note-inner bar-reflow" data-size={note.size ?? "m"}>
+        <ChannelNubs id={note.id} />
         {note.createdBy && !source && (
           <AgentPill name={note.createdBy} tip={`Written by ${note.createdBy}, an agent`} />
         )}

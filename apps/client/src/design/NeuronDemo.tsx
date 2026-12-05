@@ -9,6 +9,7 @@ import type { Outlet, TimelineEvent } from "@foundation/protocol";
 import { CouncilView, type CouncilSeat } from "../characters/Council";
 import { buildNeuron, type NeuronSnapshot } from "../neuron/model";
 import { wireHistory } from "../neuron/history";
+import { NeuronTerminal } from "../neuron/NeuronTerminal";
 import { NeuronFrame, type ConsoleLine, type OutletsState, type SourceState, type WireHistoryState } from "../neuron/NeuronFrame";
 
 const NOW = Date.UTC(2026, 10, 30, 15, 0);
@@ -163,6 +164,8 @@ export function NeuronDemo() {
           onRevertTo={none}
           onUndoWire={none}
           onRedoWire={none}
+          onTap={none}
+          terminal={<NeuronTerminal node="Supply" seats={[{ id: "garnet", name: "Garnet" }]} canAsk canShell={false} onSay={async () => ({ name: "Garnet" })} />}
         />
       </div>
       <div className="adapt-row">

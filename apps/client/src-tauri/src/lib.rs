@@ -13,9 +13,12 @@
 //! the server is down, so the device's board copies keep working offline.
 
 mod local_server;
+#[cfg(windows)]
+mod notify_permission;
 mod server;
 
 use std::net::TcpListener;
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 /// The packaged window's origin. Fixed, because the origin keys the device's offline
@@ -104,7 +107,21 @@ pub fn run() {
                 .min_inner_size(960.0, 600.0)
                 .center()
                 // files dropped on the window go to the page (uploads), not to Tauri
-                .disable_drag_drop_handler();
+                .disable_drag_drop_handler()
+                // ChatForm's desktop notifications (chat/notify.ts): left alone, WebView2 refuses the web
+                // Notification API's question at once with no prompt. The page asks only from a person's
+                // press (ChatForm's first-run card or Settings → General), so that press is the answer here,
+                // and only while the window shows Foundation's own page. Every other kind keeps the default.
+                .on_permission_request(move |webview, kind| {
+                    let own = webview.url().map(|u| {
+                        let origin = u.origin().ascii_serialization();
+                        origin == format!("http://localhost:{PORT}") || (dev && origin == "http://localhost:1430")
+                    });
+                    match kind {
+                        PermissionKind::Notifications if own.unwrap_or(false) => PermissionResponse::Allow,
+                        _ => PermissionResponse::Default,
+                    }
+                });
             // The page's top bar is the title bar: the fold, the tabs and the tools share one line
             // with minimize, maximize and close, which the page draws (shell/WindowControls.tsx).
             // The port-taken page has no bar of its own, so it keeps the system's frame.
@@ -113,7 +130,15 @@ pub fn run() {
             // a Mac keeps its own lights, laid over the bar's left end
             #[cfg(target_os = "macos")]
             let win = if port_free { win.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true) } else { win };
-            win.build()?;
+            let win = win.build()?;
+            // a refusal WebView2 saved before the window answered for itself is forgotten (notify_permission.rs)
+            #[cfg(windows)]
+            if port_free {
+                let origin = if dev { "http://localhost:1430".to_string() } else { format!("http://localhost:{PORT}") };
+                notify_permission::forget_refused(&win, origin);
+            }
+            #[cfg(not(windows))]
+            let _ = win;
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -1130,18 +1130,64 @@ body.is-connecting .sec-layout,
 
 /* ============ data-flow wires ============ */
 
+/* under the sections at rest, over them while one of its wires is lit or moved (shell.css, .port-layer) */
 .wire-layer {
   position: absolute;
   left: 0;
   top: 0;
   pointer-events: none;
-  z-index: 30;
+  z-index: -1;
+}
+.wire-layer.is-lifted {
+  z-index: 54;
 }
 
 /* sheet wires (table → map, formulas) are pipes — DESIGN.md §5.1; styles in shell.css.
-   They read stronger than app wires at rest: they're the spreadsheet's own data flow. */
-.wire-layer .pipe {
-  --pipe-opacity: 0.85;
+   One system with the app wires (2026-12-03): the same road, the same rest, the same lift. */
+
+/* ---------- a card's input and output nubs (ChannelNubs.tsx) ---------- */
+.nub {
+  position: absolute;
+  top: 26px;
+  width: 12px;
+  height: 12px;
+  translate: 0 -50%;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--wire-tone) 45%, var(--color-raise));
+  background: color-mix(in srgb, var(--wire-tone) 22%, var(--color-raise));
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-frost) 14%, transparent);
+  opacity: 0.75;
+  /* over a card's resize edges, as a port is */
+  z-index: 7;
+  cursor: default;
+  transition:
+    transform var(--dur-quick) var(--ease-spring),
+    opacity var(--dur-quick) var(--ease-out-soft);
+}
+/* a larger target than it looks */
+.nub::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.nub-in {
+  left: -6px;
+}
+.nub-out {
+  right: -6px;
+}
+.nub:hover,
+.nub:focus-visible {
+  opacity: 1;
+  transform: scale(1.3);
+  background: color-mix(in srgb, var(--wire-tone) 70%, var(--color-raise));
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nub {
+    transition: none;
+  }
 }
 .wire-layer .pipe.rebinding .pipe-wire {
   stroke-dasharray: 6 6;
@@ -3180,6 +3226,25 @@ body.is-viewer .chrome-icons .frame-card {
   flex-shrink: 0;
 }
 
+/* a file cell: its kind (STEP, PDF …) in a small plate, then its name (2026-12-03) */
+.file-chip .file-chip-ext {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: var(--radius-paper);
+  background: color-mix(in srgb, var(--select) 14%, transparent);
+  color: var(--select);
+  font-family: var(--font-code);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.cell-img.is-loading {
+  display: block;
+  aspect-ratio: 1;
+  background: var(--line);
+}
+
 .link-chip.drive .link-ico {
   color: #34a853;
 }
@@ -3952,4 +4017,184 @@ body.is-viewer .chrome-icons .frame-card {
 .wiring-arrow {
   color: var(--wire-tone, var(--color-pulse));
   font-weight: 700;
+}
+
+/* a YouTube card (components/YouTubeCard.tsx): its still at rest, a quiet play mark over it, and the player while it
+   plays. Its options show in the corner while its section (or it) is focused, without a hover */
+.yt-host {
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--color-panel);
+}
+.yt-host .yt-still {
+  display: block;
+  object-fit: cover;
+}
+.yt-player {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  display: block;
+  background: var(--color-abyss);
+  /* a picture unless its controls are on: the card keeps the press (it moves, a tap stops it) */
+  pointer-events: none;
+}
+.frame-card.yt-card.is-live .yt-player {
+  pointer-events: auto;
+}
+.yt-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 2px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-edge);
+  background: color-mix(in srgb, var(--color-abyss) 70%, transparent);
+  box-shadow: var(--shadow-glass);
+  color: var(--color-frost);
+  opacity: 0;
+  scale: 0.92;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-quick) var(--ease-out-soft),
+    scale var(--dur-quick) var(--ease-out-soft);
+}
+.frame-anchor:hover .yt-card .yt-play,
+.frame-card.yt-card.is-focused .yt-play {
+  opacity: 1;
+  scale: 1;
+}
+.frame-anchor.chrome-icons .frame-card.yt-card.is-focused .frame-corner {
+  opacity: 1;
+  margin-right: 0;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+.frame-anchor.chrome-icons.dragging .frame-card.yt-card .frame-corner {
+  opacity: 0;
+  pointer-events: none;
+}
+.yt-swap {
+  position: absolute;
+  z-index: 5;
+  left: 8px;
+  right: 8px;
+  top: 44px;
+}
+.yt-swap input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-edge);
+  background: color-mix(in srgb, var(--color-abyss) 95%, transparent);
+  box-shadow: var(--shadow-glass);
+  color: var(--color-frost);
+  font: inherit;
+  font-size: var(--text-12);
+  outline: none;
+}
+.yt-swap input:focus-visible {
+  border-color: var(--select);
+}
+
+/* A card's name, changed on its bar (ObjectFrame `onRename`; 2026-12-04): a double-click on it turns it into a
+   field the bar's own height, the name's own type; Enter or leaving keeps it, Esc drops it. */
+.frame-title.is-renamable {
+  cursor: text;
+}
+input.frame-title.frame-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--space-2);
+  margin-left: calc(var(--space-2) * -1);
+  border: 0;
+  outline: 1px solid var(--color-pulse);
+  border-radius: var(--radius-paper);
+  background: var(--color-raise);
+  color: var(--color-frost);
+  font-family: inherit;
+  text-overflow: clip;
+  user-select: text;
+  cursor: text;
+}
+
+/* A note without its paper keeps its bar without paper too (2026-12-04, Josh: "when in invisible mode, the top bar
+   of the note should also be transparent background and outlined, until you go and mouse over the individual
+   elements"): the bar is the card's dashed outline carried up, clear; each thing on it (the grip, the name, a
+   button) gets its own ground only under the pointer or the keyboard's focus. */
+.frame-anchor.bar-rise:not(.is-folded) > .frame-card.note-card.is-bare > .frame-header {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  border-bottom-color: transparent;
+}
+.frame-card.note-card.is-bare > .frame-header :is(.icon-btn, .frame-title, .grip) {
+  border-radius: var(--radius-paper);
+}
+.frame-card.note-card.is-bare > .frame-header .frame-title {
+  padding: var(--space-1) var(--space-2);
+  margin-left: calc(var(--space-2) * -1);
+}
+.frame-card.note-card.is-bare > .frame-header :is(.icon-btn, .frame-title, .grip):is(:hover, :focus-visible) {
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+}
+/* a button that is on (Background, here) says so in the pulse alone: its tint comes with the pointer */
+.frame-card.note-card.is-bare > .frame-header .icon-btn.is-on:not(:hover, :focus-visible) {
+  background: transparent;
+}
+
+/* A card docked to a side of its section (ObjectBase.side; store flowAt): its slot stands where the flow put it,
+   at the left or right edge, and scales it to the section's height from its own top-left corner. */
+.obj-slot.side-slot {
+  transform-origin: 0 0;
+}
+/* Where a carried card can dock (components/DockGuides.tsx, lib/dockGuide.ts): each place drawn the size the card
+   would be there, a dashed outline on a faint wash; the one under the pointer is the pulse, filled a little, its
+   name showing. While they show, the section's dots are stronger, so the places read against the paper. */
+.dock-guides {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+.dock-guide {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--color-frost) 3%, transparent);
+  color: var(--color-dim);
+}
+.dock-guide.is-over {
+  border-color: var(--color-pulse);
+  border-style: solid;
+  background: var(--color-pulse-dim);
+  color: var(--color-pulse);
+}
+.dock-guide-name {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line);
+  font: 600 var(--text-12) / 1.4 var(--font-sans);
+  white-space: nowrap;
+  opacity: 0.7;
+}
+.dock-guide.is-over .dock-guide-name {
+  opacity: 1;
+  box-shadow: 0 0 0 1px var(--color-pulse);
+}
+.section-body:has(> .section-content.is-docking) {
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--color-frost) 34%, transparent) 1.3px, transparent 1.6px);
 }

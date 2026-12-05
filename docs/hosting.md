@@ -57,6 +57,60 @@ To update: `git pull`, then the same `up -d --build`. The data volume is untouch
 
 **No open ports (a tunnel instead of Caddy).** Create a Cloudflare Tunnel for the name, set its public hostname's service to `http://foundation:4410`, put its token in `deploy/.env` as `CLOUDFLARE_TUNNEL_TOKEN`, and start `docker compose -f deploy/compose.yml --profile tunnel up -d --build foundation backup cloudflared`. Cloudflare holds the certificate. Uploads over 100 MB don't pass a free tunnel.
 
+## On the tailnet: the Office and Cloud servers (2026-12-04)
+
+Josh, 2026-12-04: "the Office Computer + tunnel, and then also have the option for the Google Cloud VM … two servers
+that we can connect to, My laptop should be on the same VPN. Please provide them as defaults so it's easy to switch."
+
+The VPN is the company tailnet (Tailscale, `formindustries.co`, MagicDNS `tailb45fad.ts.net`). Each server runs
+`deploy/compose.tailnet.yml`: the same image, data volume and nightly backup as above, but no Caddy and no open
+ports. A Tailscale container joins the tailnet as its own machine and serves Foundation over HTTPS at its name, with
+a certificate Tailscale gets. Only people on the tailnet can reach it.
+
+| Server | Machine | Address (the app's default) |
+|---|---|---|
+| **Office** | the office computer, in Docker Desktop | `https://foundation-office.tailb45fad.ts.net` |
+| **Cloud** | `foundation-cloud`, an e2-medium in Google Cloud project `foundation-515803` (`deploy/gcp-vm.sh`) | `https://foundation-cloud.tailb45fad.ts.net` |
+
+In the app, the server panel (the pill right of Settings, or the corner before sign-in) lists both under **Company
+servers**: a dot for whether this device reaches it, and **Use**. A build can name others with
+`VITE_FOUNDATION_SERVERS`. The two servers keep separate data: a grid is on one or the other.
+
+**Once, in the Tailscale admin console** (an admin of the tailnet):
+1. *DNS*: MagicDNS on, and **HTTPS Certificates** on (Tailscale's names get real certificates).
+2. *Settings → Keys → Generate auth key*: not reusable, not ephemeral, pre-approved. One per server, pasted into
+   that server's `deploy/tailnet.env` as `TS_AUTHKEY`. It's only used on the first start.
+3. Every laptop and computer that should reach the servers is signed in to the tailnet and approved.
+
+**Once, in Google Cloud** (the Google client, "What a person brings" 2): one Web application client with both
+redirect addresses, `https://foundation-office.tailb45fad.ts.net/auth/google/callback` and
+`https://foundation-cloud.tailb45fad.ts.net/auth/google/callback`. Its ID and secret go into both `tailnet.env`s.
+
+**The Office server**, on the office computer (Docker Desktop running, and set to start with Windows):
+
+```sh
+cp deploy/tailnet.env.example deploy/tailnet.env          # fill in TS_AUTHKEY and the Google client
+docker compose -f deploy/compose.tailnet.yml --env-file deploy/tailnet.env up -d --build
+# bring this computer's Foundation along (the desktop app's built-in server; its own data stays where it is):
+node scripts/seed-server.mjs --from "%APPDATA%\co.normallab.foundation\data" --confirm
+```
+
+**The Cloud server**, from a computer with the Google Cloud CLI signed in: `bash deploy/gcp-vm.sh` makes the
+machine and runs `setup-vm.sh --tailnet` on it, then prints what to fill in and the start command. To carry a
+computer's Foundation there: `node scripts/seed-server.mjs --from <data folder> --snapshot-only <folder>` here,
+copy the folder up (`gcloud compute scp --recurse`), and on the machine
+`node scripts/seed-server.mjs --snapshot <folder> --confirm` (Node 22.16+; or the same `cp` steps as a restore).
+
+`seed-server.mjs` takes one consistent copy (`vacuum into`, integrity-checked, with `secret.key` and the file
+archive), and refuses without `--confirm`. It also refuses a server that already has a database unless
+`--replace` is given, and then it keeps that database beside the new one. It never removes a file. After seeding a
+server, use only that server for those grids: the computer's own server keeps its old copy, and edits made there
+don't reach the server.
+
+Not checked against the real tailnet yet: this computer is waiting for the tailnet admin's approval, and the
+tailnet's HTTPS certificates are off. Whether Google accepts a `ts.net` redirect address is also unchecked: if it
+refuses, the fallback is a name of the company's own pointed at the same machine (a Cloudflare Tunnel, above).
+
 ## Everyone else
 
 - **Desktop (Windows):** install from <https://github.com/joshleong/Foundation/releases/latest> (`Foundation_<version>_x64-setup.exe`). On the sign-in page press **Server ·** at the bottom, enter `https://<address>`, then **Continue with Google**. The app remembers the server and updates itself from then on.

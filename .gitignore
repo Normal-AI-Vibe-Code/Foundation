@@ -29,6 +29,7 @@ dist-ssr
 /work/
 .env
 apps/server/.env
+deploy/tailnet.env
 
 # Playwright run output (traces, failure contexts); the evidence folders keep the curated shots
 docs/evidence/e2e-results/

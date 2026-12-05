@@ -160,6 +160,15 @@
   border-radius: 50%;
   background: var(--wire-tone);
 }
+/* at rest a chip that only says what's on its wire keeps out of the way, as its wire does (2026-12-03): it shows
+   while its wire is lit, when a value has just arrived, and whenever it has something to say (working, waiting,
+   failed). Opacity, so the per-frame placing is untouched */
+.flow-chip.is-idle:not(.is-hot):not(.is-fresh) {
+  opacity: 0;
+}
+.flow-chip {
+  transition: opacity var(--dur-quick) var(--ease-out-soft);
+}
 /* a short hop between two apps keeps its chip for hover */
 .flow-chip.is-short:not(.is-hot) {
   visibility: hidden;

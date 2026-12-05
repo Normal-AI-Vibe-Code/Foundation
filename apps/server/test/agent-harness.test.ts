@@ -128,9 +128,12 @@ test("set_plan puts at most 8 steps on the grid; a thought is its last 200 chara
   leaveCrew(m, "done", 0);
 });
 
-test("what can be seated: three Claudes, each its kind, where it runs and who pays; a Claude key is no longer a T3 preset", () => {
+test("what can be seated: three Claudes, then the other labs' models by API, each its kind, where it runs and who pays; a Claude key is no longer a T3 preset", () => {
   const { agents } = availableAgents();
-  const own = agents.filter((a) => a.kind !== "t3");
+  // 2026-12-02: ChatGPT, Gemini, Kimi and Amazon on their own APIs (vendors.ts), kinds of their own after the Claudes
+  assert.deepEqual(agents.filter((a) => a.key.startsWith("api:")).map((a) => [a.key, a.kind]), [["api:openai", "openai-api"], ["api:gemini", "gemini-api"], ["api:kimi", "kimi-api"], ["api:amazon", "amazon-api"]]);
+  assert.equal(seatKind({ key: "api:kimi" }), "kimi-api");
+  const own = agents.filter((a) => a.kind !== "t3" && !a.key.startsWith("api:"));
   assert.deepEqual(own.map((a) => [a.key, a.kind]), [["claude", "claude-account"], ["claude-api", "claude-api"], ["claude-fed", "claude-federated"]]);
   for (const a of own) assert.ok(a.runs.length > 20, `${a.key} says where it runs and who pays`);
   assert.match(own[0].runs, /never uses an API key/);

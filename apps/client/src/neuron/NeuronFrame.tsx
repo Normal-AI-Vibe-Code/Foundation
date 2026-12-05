@@ -76,6 +76,29 @@ export interface WireHistoryState {
   canUndo: boolean;
   canRedo: boolean;
 }
+/**
+ * A template of what the node could give (2026-12-03, Josh: "the output … should actually be on the right side of
+ * the central node as a potential data format that can be pulled from the node, as well as the MCP … potential
+ * templates of information can be pulled out of the node, and when it does it creates a live data output node").
+ * Each sits on the node's right edge as a tap; pulled out (dragged, or pressed), it makes its output.
+ */
+export interface NeuronTap {
+  id: string;
+  /** outlet: a list a card could give (a table, wired); port: an open out port (a table wired from it); csv: a
+   *  table's rows as a file; mcp: the grid's address for other programs; look/why: still looking, or nothing now */
+  kind: "outlet" | "port" | "csv" | "mcp" | "look" | "why" | "golive" | "refresh";
+  name: string;
+  type: string;
+  says: string;
+  /** the card it comes out of, and its list or port */
+  card?: string;
+  outlet?: Outlet;
+  port?: { id: string; name: string; type?: string };
+  /** a reason it can't be pulled now (shown, and the tap is held back) */
+  held?: string;
+  busy?: boolean;
+}
+
 export interface NeuronCrumb {
   label: string;
   subject: NeuronSubject;
@@ -123,6 +146,12 @@ export interface NeuronFrameProps {
   onRevertTo?: (entry: WireEntry) => void;
   onUndoWire?: () => void;
   onRedoWire?: () => void;
+  /** the node's terminal (its first tab in the pane at its foot): NeuronTerminal, live */
+  terminal?: React.ReactNode;
+  /** a template pulled out of the node's taps (its right edge): it becomes a live output node */
+  onTap?: (tap: NeuronTap) => void;
+  /** where a pulled table goes, over the stage while it's chosen (the stage zooms out under it) */
+  placing?: React.ReactNode;
   /** design page: in the page's flow, not over the window */
   inline?: boolean;
   /** where the floor leaves it room (the panes either side) */
@@ -260,6 +289,19 @@ function Head({ end, onGo, sub }: { end: NeuronEnd; onGo?: (id: string) => void;
 const Tags = ({ children }: { children: React.ReactNode }) => <span className="neuron-tags">{children}</span>;
 const Tag = ({ children, tone }: { children: React.ReactNode; tone?: boolean }) => <span className={`neuron-tag${tone ? " is-type" : ""}`}>{children}</span>;
 
+/** a sample cell: a picture or a file by its kind and name (server richcells.ts), anything else as it reads */
+function cellWords(v: unknown): React.ReactNode {
+  if (v === null || v === undefined) return "";
+  const s = String(v);
+  const m = /^(img|file)::(.*?)::(.*)$/.exec(s);
+  if (!m) return s;
+  return (
+    <span className={`neuron-sample-${m[1]}`}>
+      <i aria-hidden>{m[1] === "img" ? "▣" : "⎘"}</i> {m[2]}
+    </span>
+  );
+}
+
 function Sample({ outlet }: { outlet: Outlet }) {
   const cols = outlet.columns.slice(0, 6);
   return (
@@ -277,7 +319,7 @@ function Sample({ outlet }: { outlet: Outlet }) {
           {outlet.sample.slice(0, 3).map((r, i) => (
             <tr key={i}>
               {cols.map((c) => (
-                <td key={c}>{r[c] === null || r[c] === undefined ? "" : String(r[c])}</td>
+                <td key={c}>{cellWords(r[c])}</td>
               ))}
               {outlet.columns.length > cols.length && <td>…</td>}
             </tr>
@@ -289,7 +331,7 @@ function Sample({ outlet }: { outlet: Outlet }) {
 }
 
 /** every node around the subject, in the order they float (top to bottom): what feeds it, what it feeds or could */
-function nodesOf(p: NeuronFrameProps): NodeSpec[] {
+function nodesOf(p: NeuronFrameProps, opened: string[], onClose: (id: string) => void): NodeSpec[] {
   const m = p.model;
   const out: NodeSpec[] = [];
   const lane = (l: NeuronLane): NodeSpec => {
@@ -372,167 +414,27 @@ function nodesOf(p: NeuronFrameProps): NodeSpec[] {
     });
   for (const { card, port } of m.openIn) out.push(open(card, port, "in"));
 
-  // ---- what it feeds, and what it could
+  // ---- what it feeds (what it could give sits on its right edge as taps: tapsOf)
   for (const l of m.outputs) out.push(lane(l));
-  for (const { card, port } of m.openOut) out.push(open(card, port, "out"));
-  for (const s of m.systems) {
-    if (s.how === "machine") continue;
-    const st = p.outlets?.[s.card.id];
-    const note = !s.outlets
-      ? s.mcp
-        ? "It answers through its own MCP tools. Ask an agent what it can do."
-        : "A page in a frame gives only what it emits itself. Show it in the real browser to read its tables."
-      : !st || st.state === "loading"
-        ? null
-        : st.why;
-    if (s.outlets && (!st || st.state === "loading"))
+  // a tap pulled out as a node of its own: a table's rows as a file, or the address for other programs
+  for (const id of opened) {
+    const close = (
+      <button type="button" className="neuron-node-close" onClick={() => onClose(id)} aria-label="Put it back on the node" data-tip="Put it back on the node's edge" data-neuron-tap-back={id}>
+        ✕
+      </button>
+    );
+    if (id === "mcp" && p.mcp)
       out.push({
-        id: `look:${s.card.id}`,
+        id: "mcp",
         side: "out",
-        cls: "is-maybe is-looking",
-        tone: toneOf("data"),
-        road: "maybe",
-        label: { type: "data", title: s.card.name, says: "looking at what it could give…", busy: true },
-        attrs: { "data-neuron-system": s.card.id },
+        cls: "is-programs is-made",
+        tone: "var(--color-agent)",
+        road: "idle",
+        label: { type: "mcp", title: "other programs", says: "not connected yet" },
         body: (
           <>
-            <Head end={s.card} onGo={p.onGo} />
-            <p className="neuron-note" role="status">
-              <i className="f-dot is-live" aria-hidden /> Looking at what it could give…
-            </p>
-          </>
-        ),
-      });
-    if (note)
-      out.push({
-        id: `why:${s.card.id}`,
-        side: "out",
-        cls: "is-maybe is-why",
-        tone: "var(--color-warn)",
-        road: "maybe",
-        label: { title: s.card.name, says: "nothing to give right now" },
-        attrs: { "data-neuron-system": s.card.id },
-        body: (
-          <>
-            <Head end={s.card} onGo={p.onGo} sub={s.where} />
-            <p className="neuron-note is-why" data-neuron-why>
-              {note}
-            </p>
-            {s.how === "page" && p.onGoLive && /Go live/.test(note) && (
-              <span className="neuron-presses">
-                <button type="button" className="f-pill is-accent" onClick={() => p.onGoLive!(s.card.id)} data-neuron-golive>
-                  Go live on {s.card.name}
-                </button>
-              </span>
-            )}
-          </>
-        ),
-      });
-    for (const o of st?.state === "ok" ? st.outlets : []) {
-      const busy = p.busy === `${s.card.id}:${o.id}`;
-      out.push({
-        id: `ol:${s.card.id}:${o.id}`,
-        side: "out",
-        cls: `is-maybe is-outlet${o.port ? " is-pulled" : ""}`,
-        tone: toneOf("data"),
-        road: "maybe",
-        label: { type: "data", title: o.name, says: `${o.rows} row${o.rows === 1 ? "" : "s"} · ${o.port ? "pulled" : "not wired yet"}`, busy },
-        attrs: { "data-neuron-outlet": o.id, "data-neuron-system": s.card.id },
-        body: (
-          <>
-            <span className="neuron-end">
-              <i className="neuron-glyph" aria-hidden>
-                ⊞
-              </i>
-              <span className="neuron-end-name">{o.name}</span>
-              <span className="neuron-end-where">from {s.card.name}</span>
-            </span>
-            <Tags>
-              <Tag tone>data</Tag>
-              <Tag>
-                {o.rows} row{o.rows === 1 ? "" : "s"} × {o.columns.length} column{o.columns.length === 1 ? "" : "s"}
-              </Tag>
-              <Tag>{o.port ? "pulled" : "could give"}</Tag>
-            </Tags>
-            <Sample outlet={o} />
-            <span className="neuron-presses">
-              {p.canWrite && p.onPull && (
-                <button
-                  type="button"
-                  className="f-pill is-accent"
-                  disabled={busy}
-                  onClick={() => p.onPull!(s.card.id, o)}
-                  data-neuron-pull
-                  data-tip={
-                    o.port
-                      ? "It already has a port. This shows the table it feeds, or makes one if its wire came off."
-                      : s.how === "page"
-                        ? "Makes a port for it, a table, and the wire between them. These rows are what you see signed in there: once pulled, everyone who can see this grid reads them"
-                        : "Makes a port for it, a table, and the wire between them: the table follows it from then on"
-                  }
-                >
-                  {busy ? "Pulling…" : o.port ? "Show its table" : "Pull into a table"}
-                </button>
-              )}
-              {p.onCsv && (
-                <>
-                  <button type="button" className="f-pill" disabled={busy} onClick={() => p.onCsv!(s.card.id, o, "copy")} data-neuron-csv="copy" data-tip="Every row, as CSV, on the clipboard">
-                    Copy CSV
-                  </button>
-                  <button type="button" className="f-pill" disabled={busy} onClick={() => p.onCsv!(s.card.id, o, "download")} data-neuron-csv="download" data-tip="Every row, as a .csv file">
-                    Download CSV
-                  </button>
-                </>
-              )}
-              {s.how === "page" && o.port && p.canWrite && p.onRefresh && (
-                <button type="button" className="f-pill" onClick={() => p.onRefresh!(s.card.id)} data-neuron-refresh data-tip="Read its pulled tables again, as the live page shows them now">
-                  Read the page again
-                </button>
-              )}
-            </span>
-          </>
-        ),
-      });
-    }
-  }
-  if (p.onTableCsv)
-    for (const t of m.cards.filter((c) => c.kind === "table").slice(0, 6))
-      out.push({
-        id: `csv:${t.id}`,
-        side: "out",
-        cls: "is-maybe is-file",
-        tone: toneOf("data"),
-        road: "maybe",
-        label: { type: "csv", title: t.name, says: "its rows, as a file" },
-        attrs: { "data-neuron-table": t.id },
-        body: (
-          <>
-            <Head end={t} onGo={m.subject.kind === "card" ? undefined : p.onGo} />
-            <Tags>
-              <Tag tone>csv</Tag>
-              <Tag>its rows, as a file</Tag>
-            </Tags>
-            <span className="neuron-presses">
-              <button type="button" className="f-pill" onClick={() => p.onTableCsv!(t.id, "copy")} data-tip="Its rows, as CSV, on the clipboard">
-                Copy CSV
-              </button>
-              <button type="button" className="f-pill" onClick={() => p.onTableCsv!(t.id, "download")} data-tip="Its rows, as a .csv file">
-                Download CSV
-              </button>
-            </span>
-          </>
-        ),
-      });
-  if (p.mcp)
-    out.push({
-      id: "mcp",
-      side: "out",
-      // not connected: the card is held back (see-through) until a person sets a client up
-      cls: "is-maybe is-programs is-off",
-      tone: "var(--color-agent)",
-      road: "maybe",
-      label: { type: "mcp", title: "other programs", says: "not connected yet" },
-      body: (
+            {close}
+
         <>
           <span className="neuron-end">
             <i className="neuron-glyph" aria-hidden>
@@ -579,9 +481,69 @@ function nodesOf(p: NeuronFrameProps): NodeSpec[] {
             </li>
           </ol>
         </>
-      ),
-    });
+          </>
+        ),
+      });
+    const t = id.startsWith("csv:") ? m.cards.find((c) => c.id === id.slice(4)) : undefined;
+    if (t && p.onTableCsv)
+      out.push({
+        id,
+        side: "out",
+        cls: "is-file is-made",
+        tone: toneOf("data"),
+        road: "idle",
+        label: { type: "csv", title: t.name, says: "its rows, as a file" },
+        attrs: { "data-neuron-table": t.id },
+        body: (
+          <>
+            {close}
+            <Head end={t} onGo={m.subject.kind === "card" ? undefined : p.onGo} />
+            <Tags>
+              <Tag tone>csv</Tag>
+              <Tag>its rows, as a file</Tag>
+            </Tags>
+            <span className="neuron-presses">
+              <button type="button" className="f-pill" onClick={() => p.onTableCsv!(t.id, "copy")} data-tip="Its rows, as CSV, on the clipboard">
+                Copy CSV
+              </button>
+              <button type="button" className="f-pill" onClick={() => p.onTableCsv!(t.id, "download")} data-tip="Its rows, as a .csv file">
+                Download CSV
+              </button>
+            </span>
+          </>
+        ),
+      });
+  }
   return out;
+}
+
+/** what the node could give, as taps on its right edge: each list a card in it could put out, its open out ports, a table's rows as a file, the address for other programs */
+export function tapsOf(p: NeuronFrameProps): NeuronTap[] {
+  const m = p.model;
+  const taps: NeuronTap[] = [];
+  for (const s of m.systems) {
+    if (s.how === "machine") continue;
+    const st = p.outlets?.[s.card.id];
+    if (s.outlets && (!st || st.state === "loading")) {
+      taps.push({ id: `look:${s.card.id}`, kind: "look", name: s.card.name, type: "data", says: "looking at what it could give…", card: s.card.id, busy: true });
+      continue;
+    }
+    const note = !s.outlets ? (s.mcp ? "It answers through its own MCP tools. Ask an agent what it can do." : "A page in a frame gives only what it emits itself. Show it in the real browser to read its tables.") : st?.why;
+    // a page that isn't live: pressing its tap goes live on it (the person's press, on the card)
+    if (note && s.how === "page" && p.onGoLive && /Go live/.test(note)) taps.push({ id: `why:${s.card.id}`, kind: "golive", name: `Go live on ${s.card.name}`, type: "page", says: note, card: s.card.id });
+    else if (note) taps.push({ id: `why:${s.card.id}`, kind: "why", name: s.card.name, type: "—", says: "nothing to give right now", card: s.card.id, held: note });
+    if (s.how === "page" && p.canWrite && p.onRefresh && st?.state === "ok" && st.outlets.some((o) => o.port))
+      taps.push({ id: `again:${s.card.id}`, kind: "refresh", name: `Read ${s.card.name} again`, type: "page", says: "its pulled tables, as the live page shows them now", card: s.card.id });
+    for (const o of st?.state === "ok" ? st.outlets : []) {
+      // pulled already: pulled again, it shows the table it feeds
+      taps.push({ id: `ol:${s.card.id}:${o.id}`, kind: "outlet", name: o.name, type: "data", says: `${o.rows} row${o.rows === 1 ? "" : "s"} × ${o.columns.length} column${o.columns.length === 1 ? "" : "s"}${o.port ? " · pulled" : ""}`, card: s.card.id, outlet: o, busy: p.busy === `${s.card.id}:${o.id}`, ...(p.canWrite ? {} : { held: "Only someone who can change this grid pulls it out" }) });
+    }
+  }
+  for (const { card, port } of m.openOut)
+    taps.push({ id: `pout:${card.id}:${port.id}`, kind: "port", name: `${card.name} · ${port.name}`, type: port.type ?? "json", says: `out of ${card.name} · nothing wired yet`, card: card.id, port, ...(p.canWrite ? {} : { held: "Only someone who can change this grid wires it" }) });
+  if (p.onTableCsv) for (const t of m.cards.filter((c) => c.kind === "table").slice(0, 6)) taps.push({ id: `csv:${t.id}`, kind: "csv", name: t.name, type: "csv", says: "its rows, as a file", card: t.id });
+  if (p.mcp) taps.push({ id: "mcp", kind: "mcp", name: "Other programs", type: "mcp", says: "this grid's tools, over MCP" });
+  return taps;
 }
 
 const SOURCE_WORD: Record<SourceView["kind"], string> = { github: "GitHub", gitea: "Gitea", local: "This computer" };
@@ -721,20 +683,59 @@ interface Geo {
   fields: Record<"in" | "out", { x: number; y: number; w: number; h: number }>;
   colL: number;
   colR: number;
-  band: { top: number; bottom: number; centre: number };
+  band: { top: number; bottom: number; centre: number; card?: { l: number; r: number; t: number; b: number } };
   w: number;
 }
 
 /** where people left nodes, by view and node, for this window's visit */
 const placed = new Map<string, P>();
+/** the taps pulled out as nodes of their own, by view */
+const openedBy = new Map<string, string[]>();
+
+/** the column's width, as a person left it (it stays centred: both its edges move) */
+const COL_KEY = "foundation-neuron-col-w";
+const PANE_KEY = "foundation-neuron-pane-h";
+const readNum = (k: string) => {
+  try {
+    const v = Number(localStorage.getItem(k));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  } catch {
+    return null;
+  }
+};
+const keepNum = (k: string, v: number) => {
+  try {
+    localStorage.setItem(k, String(Math.round(v)));
+  } catch {
+    /* private window: for this visit only */
+  }
+};
+
+type PaneTab = "terminal" | "connections" | "source" | "activity";
 
 export function NeuronFrame(p: NeuronFrameProps) {
   const { model: m } = p;
-  const nodes = nodesOf(p);
+  const viewKey = `${m.board}/${m.subject.kind}/${"id" in m.subject ? m.subject.id : ""}`;
+  const [opened, setOpened] = useState<string[]>(() => openedBy.get(viewKey) ?? []);
+  useEffect(() => {
+    openedBy.set(viewKey, opened);
+  }, [viewKey, opened]);
+  const nodes = nodesOf(p, opened, (id) => setOpened((o) => o.filter((x) => x !== id)));
+  const taps = tapsOf(p).filter((t) => !opened.includes(t.id));
   const ins = nodes.filter((n) => n.side === "in");
   const outs = nodes.filter((n) => n.side === "out");
   const ids = nodes.map((n) => n.id).join("|");
-  const viewKey = `${m.board}/${m.subject.kind}/${"id" in m.subject ? m.subject.id : ""}`;
+  const tabs: Array<{ id: PaneTab; name: string }> = [
+    ...(p.terminal ? [{ id: "terminal" as const, name: "Terminal" }] : []),
+    ...(p.history ? [{ id: "connections" as const, name: "Connections" }] : []),
+    ...((p.sources?.length ?? 0) > 0 ? [{ id: "source" as const, name: "Source" }] : []),
+    ...(p.console && p.console.state !== "off" ? [{ id: "activity" as const, name: "Activity" }] : []),
+  ];
+  const [tab, setTab] = useState<PaneTab | null>(null);
+  const shownTab = tab && tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? null);
+  const [colW, setColW] = useState<number | null>(() => readNum(COL_KEY));
+  const [paneH, setPaneH] = useState<number>(() => readNum(PANE_KEY) ?? 232);
+  const linkEls = useRef(new Map<string, SVGPathElement>());
 
   const stage = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
@@ -764,6 +765,8 @@ export function NeuronFrame(p: NeuronFrameProps) {
     frame.current = 0;
     const g = geo.current;
     if (!g) return;
+    /** where each road meets the column, by side: the node's own light connectors run from there to its card */
+    const met: Record<"in" | "out", Array<{ id: string; y: number }>> = { in: [], out: [] };
     for (const side of ["in", "out"] as const) {
       const f = g.fields[side];
       const list = order.current[side].flatMap((id) => {
@@ -773,6 +776,7 @@ export function NeuronFrame(p: NeuronFrameProps) {
       const ys = portYs(list.map((n) => n.y), g.band, PITCH);
       list.forEach(({ id, s, y }, i) => {
         const port = ys[i];
+        met[side].push({ id, y: port });
         const pts =
           side === "in"
             ? roadPoints({ x: f.x + s.sx.value + s.w, y }, { x: g.colL, y: port }, { leadOut: 18, leadIn: LEAD })
@@ -827,6 +831,25 @@ export function NeuronFrame(p: NeuronFrameProps) {
         }
       });
     }
+    // the node's connectors: a light angled line from each port on the column's edge to the card's edge, spread
+    // down it in the order the roads arrive, so what comes in and goes out is seen to reach the node itself
+    const card = g.band.card;
+    for (const side of ["in", "out"] as const) {
+      const list = met[side].slice().sort((a, b) => a.y - b.y);
+      list.forEach(({ id, y }, i) => {
+        const el = linkEls.current.get(id);
+        if (!el) return;
+        if (!card) return el.setAttribute("d", "");
+        const span = Math.max(0, card.b - card.t - 40);
+        const at = card.t + 20 + (list.length === 1 ? span / 2 : (span * i) / (list.length - 1));
+        const from = side === "in" ? { x: 0, y } : { x: card.r - g.colL, y: at };
+        const to = side === "in" ? { x: card.l - g.colL, y: at } : { x: g.colR - g.colL, y };
+        const run = to.x - from.x;
+        if (run < 12) return el.setAttribute("d", "");
+        const lead = Math.max(4, Math.min(14, (run - Math.abs(to.y - from.y)) / 2));
+        el.setAttribute("d", roundedPath(roadPoints(from, to, { leadOut: lead, leadIn: lead }), 6));
+      });
+    }
   }, []);
   const drawSoon = useCallback(() => {
     if (!frame.current) frame.current = requestAnimationFrame(draw);
@@ -841,7 +864,9 @@ export function NeuronFrame(p: NeuronFrameProps) {
     const c = rel(core.current) ?? { top: 0, bottom: st.clientHeight };
     const under = rel(councilEl.current)?.bottom ?? c.top - 80;
     const over = rel(consoleEl.current)?.top ?? c.bottom + 80;
-    return { top: under + 30, bottom: Math.max(under + 30, over - 14), centre: (c.top + c.bottom) / 2 + 8 };
+    const box = core.current?.getBoundingClientRect();
+    const left = st.getBoundingClientRect().left;
+    return { top: under + 30, bottom: Math.max(under + 30, over - 14), centre: (c.top + c.bottom) / 2 + 8, ...(box ? { card: { l: box.left - left, r: box.right - left, t: box.top - top, b: box.bottom - top } } : {}) };
   }, []);
   /** the fields scrolled under the column: its ports moved with it */
   const onScroll = useCallback(() => {
@@ -1005,6 +1030,89 @@ export function NeuronFrame(p: NeuronFrameProps) {
     placed.set(`${viewKey}/${d.id}`, rest);
   };
 
+  // ---- a tap pulled out of the node: dragged off its edge into the field, or pressed, it becomes its output
+  const [ghost, setGhost] = useState<{ tap: NeuronTap; x: number; y: number; out: boolean } | null>(null);
+  const tapDrag = useRef<{ tap: NeuronTap; x0: number; y0: number; moved: boolean } | null>(null);
+  const pullTap = (t: NeuronTap) => {
+    if (t.held || t.kind === "look" || t.kind === "why" || t.busy) return;
+    if (t.kind === "csv" || t.kind === "mcp") setOpened((o) => (o.includes(t.id) ? o : [...o, t.id]));
+    else if (t.kind === "golive" && t.card) p.onGoLive?.(t.card);
+    else if (t.kind === "refresh" && t.card) p.onRefresh?.(t.card);
+    else p.onTap?.(t);
+  };
+  const pastEdge = (x: number) => {
+    const r = column.current?.getBoundingClientRect();
+    return !!r && x > r.right - 24;
+  };
+  const onTapDown = (t: NeuronTap) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    tapDrag.current = { tap: t, x0: e.clientX, y0: e.clientY, moved: false };
+  };
+  const onTapMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = tapDrag.current;
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
+    d.moved = true;
+    setGhost({ tap: d.tap, x: e.clientX, y: e.clientY, out: pastEdge(e.clientX) });
+  };
+  const onTapUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = tapDrag.current;
+    tapDrag.current = null;
+    setGhost(null);
+    if (!d) return;
+    // a press pulls it; a drag pulls it only when it's let go out past the node's edge
+    if (!d.moved || pastEdge(e.clientX)) pullTap(d.tap);
+  };
+
+  // ---- the column's edges: either one widens it, both move, so the node stays in the middle
+  const grip = useRef<{ x0: number; w0: number; dir: 1 | -1 } | null>(null);
+  const onGripDown = (dir: 1 | -1) => (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !column.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    grip.current = { x0: e.clientX, w0: column.current.offsetWidth, dir };
+  };
+  const onGripMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = grip.current;
+    const st = stage.current;
+    if (!g || !st) return;
+    // the fields either side keep room for a node each
+    const max = Math.max(360, st.clientWidth - 2 * 250);
+    setColW(Math.round(Math.max(340, Math.min(max, g.w0 + 2 * g.dir * (e.clientX - g.x0)))));
+  };
+  const onGripUp = () => {
+    if (grip.current && column.current) keepNum(COL_KEY, column.current.offsetWidth);
+    grip.current = null;
+  };
+  const resetCol = () => {
+    setColW(null);
+    try {
+      localStorage.removeItem(COL_KEY);
+    } catch {
+      /* nothing kept */
+    }
+  };
+  // ---- the pane at its foot: its top edge sets how tall it is
+  const paneGrip = useRef<{ y0: number; h0: number } | null>(null);
+  const onPaneDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    paneGrip.current = { y0: e.clientY, h0: paneH };
+  };
+  const onPaneMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = paneGrip.current;
+    if (!g) return;
+    const max = Math.max(160, (stage.current?.parentElement?.clientHeight ?? 800) * 0.7);
+    setPaneH(Math.round(Math.max(120, Math.min(max, g.h0 - (e.clientY - g.y0)))));
+  };
+  const onPaneUp = () => {
+    if (paneGrip.current) keepNum(PANE_KEY, paneH);
+    paneGrip.current = null;
+  };
+  useLayoutEffect(() => {
+    measure();
+  }, [colW, paneH, measure]);
+
   const refOf = <T extends Element>(map: React.RefObject<Map<string, T>>, id: string) => (el: T | null) => {
     if (el) map.current.set(id, el);
     else map.current.delete(id);
@@ -1084,7 +1192,12 @@ export function NeuronFrame(p: NeuronFrameProps) {
         <p className="neuron-gone">It isn't on this grid any more.</p>
       ) : (
         <div className="neuron-scroll" onScroll={onScroll}>
-          <div ref={stage} className={`neuron-stage${narrow ? " is-narrow" : ""}${hot ? " has-hot" : ""}${held ? " has-held" : ""}`} data-neuron-stage={narrow ? "folded" : "open"}>
+          <div
+            ref={stage}
+            className={`neuron-stage${narrow ? " is-narrow" : ""}${hot ? " has-hot" : ""}${held ? " has-held" : ""}${p.placing ? " is-placing" : ""}`}
+            style={colW ? ({ "--col-w": `${colW}px` } as React.CSSProperties) : undefined}
+            data-neuron-stage={narrow ? "folded" : "open"}
+          >
             {/* the roads: under the nodes, over the paper. Vehicles run on the live ones, under each road's deck */}
             {!narrow && (
               <svg className="neuron-roads" aria-hidden>
@@ -1154,74 +1267,154 @@ export function NeuronFrame(p: NeuronFrameProps) {
 
             {field("in", ins)}
 
-            {/* ---- the subject: a column outlined down the stage, its council on top, its console at its foot ---- */}
+            {/* ---- the node: a column outlined down the stage, its council on top, the node in the middle, its pane at its foot ---- */}
             <div ref={column} className="neuron-column" data-neuron-core>
-             <div className="neuron-column-in">
-              <div ref={councilEl} className="neuron-council" data-neuron-council>
-                {p.council}
-              </div>
-              <div className="neuron-subject">
-                <div ref={core} className="neuron-core-card">
-                  <span className="f-eyebrow neuron-kind">{SUBJECT_WORD[m.subject.kind]}</span>
-                  <h2 className="neuron-title">{m.title}</h2>
-                  <p className="neuron-what">
-                    {m.what}
-                    {m.inside > 0 && ` · ${m.inside} wire${m.inside === 1 ? "" : "s"} inside it`}
-                  </p>
-                  {p.portrait && <div className="neuron-portrait">{p.portrait}</div>}
-                  {m.subject.kind !== "card" && m.cards.length > 0 && (
-                    <ul className="neuron-cards" aria-label="What's in it">
-                      {m.cards.slice(0, 24).map((c) => (
-                        <li key={c.id}>
-                          <button type="button" className="neuron-card-chip" onClick={() => p.onSubject?.({ kind: "card", id: c.id })} data-tip={`The neuron view of ${c.name}`} data-neuron-card={c.id}>
-                            <i className="neuron-glyph" aria-hidden>
-                              {glyph(c.kind)}
-                            </i>
-                            <span>{c.name}</span>
-                          </button>
-                        </li>
-                      ))}
-                      {m.cards.length > 24 && <li className="neuron-more">and {m.cards.length - 24} more</li>}
-                    </ul>
-                  )}
-                  {m.subject.kind !== "card" && m.cards.length === 0 && <p className="neuron-note">Nothing in it yet.</p>}
-                  {m.subject.kind === "card" && p.onGo && (
-                    <span className="neuron-presses">
-                      <button type="button" className="f-pill" onClick={() => p.onGo!(m.cards[0]?.id ?? "")} data-neuron-go>
-                        Go to it on the grid
-                      </button>
-                    </span>
-                  )}
+              {!narrow && (
+                <>
+                  {/* its edges: either widens it, both move */}
+                  <div className="neuron-col-grip is-l" role="separator" aria-orientation="vertical" aria-label="Widen the node" data-tip="Drag to widen · double-click: back to its width" onPointerDown={onGripDown(-1)} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onDoubleClick={resetCol} data-neuron-grip="l" />
+                  <div className="neuron-col-grip is-r" role="separator" aria-orientation="vertical" aria-label="Widen the node" data-tip="Drag to widen · double-click: back to its width" onPointerDown={onGripDown(1)} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onDoubleClick={resetCol} data-neuron-grip="r" />
+                  {/* its connectors: from each port on its edges to the card */}
+                  <svg className="neuron-links" aria-hidden>
+                    {roads.map((r) => (
+                      <path key={r.id} ref={refOf(linkEls, r.id)} className={`neuron-link is-${r.side}${hot === r.id ? " is-hot" : ""}`} data-neuron-link={r.id} />
+                    ))}
+                  </svg>
+                </>
+              )}
+              <div className="neuron-column-in">
+                <div ref={councilEl} className="neuron-council" data-neuron-council>
+                  {p.council}
                 </div>
-                {(p.sources?.length ?? 0) > 0 && <Sources list={p.sources!} />}
-                {p.history && <History h={p.history} canWrite={!!p.canWrite} onRevert={p.onRevert} onRevertTo={p.onRevertTo} onUndo={p.onUndoWire} onRedo={p.onRedoWire} />}
-              </div>
-              {p.console && p.console.state !== "off" && (
-                <div ref={consoleEl} className="neuron-console" data-neuron-console>
-                  <div className="neuron-console-head">
-                    <span className="f-eyebrow">Console</span>
-                    <span className="neuron-console-what">What happened here</span>
-                    {p.onTerminal && (
-                      <button type="button" className="f-pill" onClick={p.onTerminal} data-tip="The terminal on the server's computer">
-                        Terminal
-                      </button>
+                <div className="neuron-subject">
+                  {/* its name, drawn on the ground above it: the card keeps its room for its picture */}
+                  <h2 className="neuron-title neuron-backname" data-neuron-title>
+                    {m.title}
+                  </h2>
+                  <div ref={core} className={`neuron-core-card${p.portrait ? " has-portrait" : ""}`}>
+                    {p.portrait && <div className="neuron-portrait">{p.portrait}</div>}
+                    <div className="neuron-core-words">
+                      <span className="f-eyebrow neuron-kind">{SUBJECT_WORD[m.subject.kind]}</span>
+                      <p className="neuron-what">
+                        {m.what}
+                        {m.inside > 0 && ` · ${m.inside} wire${m.inside === 1 ? "" : "s"} inside it`}
+                      </p>
+                    </div>
+                    {m.subject.kind !== "card" && m.cards.length > 0 && (
+                      <ul className="neuron-cards" aria-label="What's in it">
+                        {m.cards.slice(0, 24).map((c) => (
+                          <li key={c.id}>
+                            <button type="button" className="neuron-card-chip" onClick={() => p.onSubject?.({ kind: "card", id: c.id })} data-tip={`The neuron view of ${c.name}`} data-neuron-card={c.id}>
+                              <i className="neuron-glyph" aria-hidden>
+                                {glyph(c.kind)}
+                              </i>
+                              <span>{c.name}</span>
+                            </button>
+                          </li>
+                        ))}
+                        {m.cards.length > 24 && <li className="neuron-more">and {m.cards.length - 24} more</li>}
+                      </ul>
+                    )}
+                    {m.subject.kind !== "card" && m.cards.length === 0 && <p className="neuron-note">Nothing in it yet.</p>}
+                    {m.subject.kind === "card" && p.onGo && (
+                      <span className="neuron-presses">
+                        <button type="button" className="f-pill" onClick={() => p.onGo!(m.cards[0]?.id ?? "")} data-neuron-go>
+                          Go to it on the grid
+                        </button>
+                      </span>
                     )}
                   </div>
-                  <ol className="neuron-console-lines" tabIndex={0} aria-label="What happened here">
-                    {p.console.state === "loading" && <li className="neuron-console-line is-quiet">reading…</li>}
-                    {p.console.state === "error" && <li className="neuron-console-line is-bad">{p.console.why ?? "Its history couldn't be read."}</li>}
-                    {p.console.state === "ok" && p.console.lines.length === 0 && <li className="neuron-console-line is-quiet">nothing has happened here yet</li>}
-                    {p.console.lines.map((l) => (
-                      <li key={l.id} className={`neuron-console-line is-${l.by}${l.bad ? " is-bad" : ""}`}>
-                        <time dateTime={new Date(l.at).toISOString()}>{time(l.at)}</time>
-                        <b>{l.who}</b>
-                        <span>{l.text}</span>
-                      </li>
-                    ))}
-                  </ol>
                 </div>
-              )}
-             </div>
+                {/* what it could give: taps on its right edge, each pulled out into a live output */}
+                {taps.length > 0 && (
+                  <div className="neuron-taps" role="list" aria-label="What it could give: pull one out" data-neuron-taps>
+                    <span className="neuron-taps-cap">Pull out</span>
+                    {taps.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="listitem"
+                        className={`neuron-tap is-${t.kind}${t.held ? " is-held" : ""}${t.busy ? " is-busy" : ""}`}
+                        style={{ "--tone": t.kind === "why" ? "var(--color-warn)" : t.kind === "mcp" ? "var(--color-agent)" : toneOf(t.type) } as React.CSSProperties}
+                        aria-disabled={!!t.held || t.kind === "look" || t.kind === "why" || undefined}
+                        data-tip={t.held ?? (t.kind === "golive" || t.kind === "refresh" ? t.says : `${t.says}. Drag it out, or press, to ${t.kind === "outlet" ? (t.outlet?.port ? "show its table" : "pull it into a live table") : t.kind === "port" ? "wire a live table from it" : t.kind === "csv" ? "take its rows as a file" : "connect another program"}`)}
+                        data-neuron-tap={t.id}
+                        data-neuron-tap-kind={t.kind}
+                        {...(t.kind === "golive" ? { "data-neuron-golive": "" } : t.kind === "refresh" ? { "data-neuron-refresh": "" } : t.kind === "why" ? { "data-neuron-why": "", "data-neuron-system": t.card } : {})}
+                        {...(t.outlet ? { "data-neuron-outlet": t.outlet.id, "data-neuron-system": t.card } : {})}
+                        onPointerDown={onTapDown(t)}
+                        onPointerMove={onTapMove}
+                        onPointerUp={onTapUp}
+                        onPointerCancel={() => {
+                          tapDrag.current = null;
+                          setGhost(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            pullTap(t);
+                          }
+                        }}
+                      >
+                        <span className="neuron-tap-type">{t.busy ? <i className="f-dot is-live" aria-hidden /> : t.type}</span>
+                        <span className="neuron-tap-name">{t.name}</span>
+                        <span className="neuron-tap-says">{t.held && t.kind === "why" ? t.held : t.says}</span>
+                        <i className="neuron-tap-plug" aria-hidden />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {/* its pane: a terminal, its connections over time, where its code lives, what happened */}
+                {tabs.length > 0 && (
+                  <div ref={consoleEl} className="neuron-pane neuron-console" style={{ height: paneH }} data-neuron-console data-neuron-pane={shownTab ?? ""}>
+                    <div className="neuron-pane-grip" role="separator" aria-orientation="horizontal" aria-label="Make the pane taller" onPointerDown={onPaneDown} onPointerMove={onPaneMove} onPointerUp={onPaneUp} onPointerCancel={onPaneUp} />
+                    <div className="neuron-pane-tabs" role="tablist" aria-label="The node's pane">
+                      {tabs.map((t) => (
+                        <button key={t.id} type="button" role="tab" aria-selected={shownTab === t.id} className="neuron-pane-tab" onClick={() => setTab(t.id)} data-neuron-tab={t.id}>
+                          {t.name}
+                          {t.id === "connections" && p.history?.entries.length ? <span className="neuron-pane-count">{p.history.entries.length}</span> : null}
+                        </button>
+                      ))}
+                      {p.onTerminal && (
+                        <button type="button" className="f-pill neuron-pane-more" onClick={p.onTerminal} data-tip="The server computer's own terminal, in the tools pane">
+                          Server terminal
+                        </button>
+                      )}
+                    </div>
+                    {p.terminal && (
+                      <div className="neuron-pane-body is-terminal" role="tabpanel" hidden={shownTab !== "terminal"}>
+                        {p.terminal}
+                      </div>
+                    )}
+                    {p.history && (
+                      <div className="neuron-pane-body" role="tabpanel" hidden={shownTab !== "connections"}>
+                        <History h={p.history} canWrite={!!p.canWrite} onRevert={p.onRevert} onRevertTo={p.onRevertTo} onUndo={p.onUndoWire} onRedo={p.onRedoWire} />
+                      </div>
+                    )}
+                    {(p.sources?.length ?? 0) > 0 && (
+                      <div className="neuron-pane-body" role="tabpanel" hidden={shownTab !== "source"}>
+                        <Sources list={p.sources!} />
+                      </div>
+                    )}
+                    {p.console && p.console.state !== "off" && (
+                      <div className="neuron-pane-body" role="tabpanel" hidden={shownTab !== "activity"}>
+                        <ol className="neuron-console-lines" tabIndex={0} aria-label="What happened here">
+                          {p.console.state === "loading" && <li className="neuron-console-line is-quiet">reading…</li>}
+                          {p.console.state === "error" && <li className="neuron-console-line is-bad">{p.console.why ?? "Its history couldn't be read."}</li>}
+                          {p.console.state === "ok" && p.console.lines.length === 0 && <li className="neuron-console-line is-quiet">nothing has happened here yet</li>}
+                          {p.console.lines.map((l) => (
+                            <li key={l.id} className={`neuron-console-line is-${l.by}${l.bad ? " is-bad" : ""}`}>
+                              <time dateTime={new Date(l.at).toISOString()}>{time(l.at)}</time>
+                              <b>{l.who}</b>
+                              <span>{l.text}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {field("out", outs)}
@@ -1242,6 +1435,16 @@ export function NeuronFrame(p: NeuronFrameProps) {
               </div>
             )}
           </div>
+          {p.placing}
+        </div>
+      )}
+      {/* a tap being pulled out: it follows the pointer, and says what letting go will make */}
+      {ghost && (
+        <div className={`neuron-tapghost${ghost.out ? " is-out" : ""}`} style={{ left: ghost.x, top: ghost.y, "--tone": ghost.tap.kind === "mcp" ? "var(--color-agent)" : toneOf(ghost.tap.type) } as React.CSSProperties} aria-hidden data-neuron-tapghost>
+          <span className="neuron-tap-type">{ghost.tap.type}</span>
+          <b>{ghost.tap.name}</b>
+          <span>{ghost.out ? "let go: it's made live" : "out past the node's edge"}</span>
+          {ghost.tap.outlet && <Sample outlet={ghost.tap.outlet} />}
         </div>
       )}
     </div>

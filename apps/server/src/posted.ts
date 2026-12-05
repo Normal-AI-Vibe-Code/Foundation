@@ -23,6 +23,7 @@ import { CREW_NAMES } from "./crew.ts";
 import { editBoard, getBoard } from "./boards.ts";
 import { HttpError } from "./http.ts";
 import { t3Host, type T3Agent } from "./t3host.ts";
+import { VENDOR_LIST, VENDORS, vendorKey, vendorModel, vendorOfKey, vendorOfKind, vendorSeatModel } from "./vendors.ts";
 import { recordEvent } from "./timeline.ts";
 
 export interface AvailableAgent extends Omit<PostedAgent, "by" | "byName" | "at"> {
@@ -113,6 +114,25 @@ export function availableAgents(): { agents: AvailableAgent[]; t3: "off" | "star
       ...(fed.configured || script ? {} : { why: fed.why }),
     },
   ];
+  // models from other labs, on their APIs (vendors.ts): each its own kind, on a key an admin stored here
+  for (const v of VENDOR_LIST) {
+    const i = VENDORS[v];
+    const keyed = Boolean(vendorKey(v));
+    const model = vendorModel(v);
+    agents.push({
+      key: i.key,
+      kind: i.kind,
+      name: i.label,
+      provider: i.provider,
+      where: "cloud",
+      service: keyed ? `${i.company}'s API, on Foundation's key${model ? ` (${model})` : ""}` : script ? "a scripted stand-in (tests)" : `${i.company}'s API, once an admin adds a key`,
+      ...(model ? { model } : {}),
+      runs: runsSentence(i.kind),
+      tools: true,
+      ready: keyed || script,
+      ...(keyed || script ? {} : { why: `No ${i.company} key yet: an admin adds one in Settings → Agents.` }),
+    });
+  }
   const host = t3Host();
   for (const a of host.agents) {
     if (!a.enabled) continue;
@@ -183,7 +203,8 @@ export function postAgent(boardId: string, place: string, key: string, user: Use
   const where = placeName(boardId, place);
   const found = availableAgents().agents.find((a) => a.key === key);
   if (!found) throw new HttpError(404, key.startsWith("t3:") ? "That agent isn't on this computer right now. Start this computer's agents in Settings → Agents." : "No such agent");
-  if (model !== undefined && found.kind !== "claude-api" && found.kind !== "claude-federated") throw new HttpError(400, "Only a Claude on the API (an API key or federated identity) takes a model of its own.");
+  const onApi = found.kind === "claude-api" || found.kind === "claude-federated" || vendorOfKind(found.kind) !== null;
+  if (model !== undefined && !onApi) throw new HttpError(400, "Only an agent on an API (Claude's, or another lab's) takes a model of its own.");
   const out = editBoard(boardId, "posted", (doc) => {
     const m = boardMaps(doc);
     const now = postedAgentsOf(doc, place);
@@ -192,7 +213,7 @@ export function postAgent(boardId: string, place: string, key: string, user: Use
     for (const list of m.agents.values()) for (const p of Array.isArray(list) ? list : []) taken.push(p.alias ?? p.name);
     // what it is, as the server reads it now; a Claude on the API carries no model of its own, so it follows the default
     const { ready: _ready, why: _why, runs: _runs, ...what } = found;
-    if (what.kind === "claude-api" || what.kind === "claude-federated") {
+    if (onApi) {
       delete what.model;
       // …unless the person adding it chose one for this seat (seatModel checked it)
       if (model) what.model = model;
@@ -226,8 +247,11 @@ const SEAT_MODEL = /^claude-[a-z0-9.-]{2,80}$/;
  * A model a person chose for one claude-api or claude-federated seat: a Claude model id, and one on the list when
  * the list is Anthropic's own (the built-in list may lag behind it, as for the default). Undefined: none chosen.
  */
-export async function seatModel(raw: unknown): Promise<string | undefined> {
+export async function seatModel(raw: unknown, agentKey?: string): Promise<string | undefined> {
   if (raw === undefined || raw === null || raw === "") return undefined;
+  // another lab's model: one of that vendor's (vendors.ts)
+  const v = agentKey ? vendorOfKey(agentKey) : null;
+  if (v) return vendorSeatModel(v, raw);
   const model = typeof raw === "string" ? raw.trim() : "";
   if (!SEAT_MODEL.test(model)) throw new HttpError(400, "Name a Claude model id (claude-…), as the model list gives it.");
   const list = await claudeModels();

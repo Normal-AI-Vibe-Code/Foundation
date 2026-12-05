@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentEvent } from "@foundation/protocol";
 import { api } from "../lib/api";
 import { getState, requestSnap, useObjectSetVersion } from "../state/store";
-import { WIDTHS, getUi, newSession, openSession, setUi, useUi, type SessionTab } from "../state/ui";
+import { WIDTHS, getUi, paneWidth, newSession, openSession, setUi, useUi, type SessionTab } from "../state/ui";
 import { keys } from "../lib/keys";
 import { READ_ONLY, TOOL_WORDS, loadSession, refreshLists, useLists, objectIn, planOf, sendToSession, stopSession, touchedBy, useSession, type Plan, type Turn } from "../state/sessions";
 import { renderMarkdown } from "../utils/markdown";
@@ -34,7 +34,7 @@ export function SessionView() {
   const tab = ui.sessions.find((t) => t.id === ui.session);
   if (!tab || ui.presenting) return null;
   return (
-    <section className="session floor-pane" style={{ left: ui.pane ? ui.paneW : 0, width: ui.sessionW }} aria-label={tab.title}>
+    <section className="session floor-pane" style={{ left: paneWidth(ui), width: ui.sessionW }} aria-label={tab.title}>
       {tab.kind === "agent" ? <AgentSession key={tab.id} tab={tab} /> : <T3Session key={tab.id} tab={tab} />}
       <FloorEdge side="right" value={ui.sessionW} {...WIDTHS.session} onChange={(w) => setUi({ sessionW: w })} label="Session" />
     </section>

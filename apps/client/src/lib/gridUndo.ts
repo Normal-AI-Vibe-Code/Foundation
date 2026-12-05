@@ -32,6 +32,9 @@ function textHas(t: EventTarget | null): boolean {
 function gridHas(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   if (!el || el === document.body || el === document.documentElement) return true;
+  // the shell's main region takes focus from a press on anything in it that can't hold focus itself (a picture):
+  // with a grid on screen and nothing open over it, that is still the grid's key
+  if (el.matches?.(".shell-main")) return !getUi().noteOpen && !getUi().tableOpen;
   return !!el.matches?.(".grid-viewport, .grid-world");
 }
 

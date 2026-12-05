@@ -24,14 +24,23 @@
  *    the same reason the before-events are answered, so Edit → Copy, Cut and Paste in the menu bar are on for a card
  *  - the OS clipboard gets the card's words as plain text too (a note's markdown), so ⌘V in a text box, here or in
  *    another app, pastes what the card says; the marker rides along as its own type
+ *
+ * A note's words (2026-12-04, Josh: "copy and paste keyboard shortcuts to work on notes and other primitives"): ⌘V
+ * in a note you're writing in pastes cards when a card copy is what's on the clipboard (its marker's own type, not
+ * words that happen to match); anything else pastes into the note as it always did. ⌘X in a note's words is the
+ * words' alone.
+ *
+ * The same three are on a card's menu and a section's (Copy, Cut, Paste), through `clipActs` (cardMenu.ts).
  */
 
+import { parseYouTube } from "./youtube";
+import { openUrlAsPanel } from "../shell/CommandBar";
 import { activeBoard } from "../sync/board";
 import { getObject, getState, leafSection, putCards, sectionAtWorld, sectionById, sectionCardRect, sectionFit, uid, CONTENT_PAD, SECTION_HEADER, type AnyObject } from "../state/store";
 import { getUi, toast } from "../state/ui";
 import { workbook } from "../engine/workbook";
 import { clipOf, markerOf, parseMarker, pasteCards, type Clip, type ClipCard } from "../state/cardClip";
-import { kindWord, removeCard } from "../components/cardMenu";
+import { clipActs, kindWord, removeCard } from "../components/cardMenu";
 import { gridPointAt } from "./ingest";
 import { holdsKeys } from "./keysHeld";
 import { keys } from "./keys";
@@ -136,9 +145,19 @@ function aimOf(t: EventTarget | null): EventTarget | null {
 /** the type the marker rides in beside the plain text (WebKit and Chrome keep a page's own types for its origin) */
 const MARKER_TYPE = "application/x-foundation-cards";
 
+/** the caret is in a note's formatted words, on its card on the grid (not its markdown editor, not a page's field) */
+function inNoteWords(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  return !!el?.closest?.(".frame-anchor .rich-text") && !el.closest(".cm-editor");
+}
+
 /** copy the selected card into Foundation's clipboard; the marker and the words to put on the OS clipboard, or null */
 function copySelected(cut: boolean): { marker: string; words: string } | null {
-  const o = selected();
+  return copyCard(selected(), cut);
+}
+
+/** copy a card into Foundation's clipboard (cut: and remove it); the marker and the words for the OS clipboard, or null */
+function copyCard(o: AnyObject | null, cut: boolean): { marker: string; words: string } | null {
   if (!o) return null;
   if (cut && getUi().role === "viewer") {
     toast("View only: you can copy cards here, not cut them", "warn");
@@ -262,18 +281,29 @@ export function installCardClipboard(onGrid: () => boolean): () => void {
   const cut = (e: ClipboardEvent) => onCopy(e, true);
   const onPaste = (e: ClipboardEvent) => {
     const aim = aimOf(e.target);
-    if (e.defaultPrevented || !free(aim, onGrid)) return;
+    if (e.defaultPrevented) return;
+    // a note being written in takes cards only when a card copy is plainly what's on the clipboard
+    const words = aim === e.target && inNoteWords(aim) && onGrid() && !getUi().command && !getUi().presenting;
+    if (!words && !free(aim, onGrid)) return;
     const cd = e.clipboardData;
     if (!cd) return;
     handled = true;
     // files on the clipboard are newer than any card copy: they're UploadTray's
     if (cd.files.length || [...cd.items].some((i) => i.kind === "file")) return;
     const n = parseMarker(cd.getData(MARKER_TYPE)) ?? parseMarker(cd.getData("text/plain"));
-    const clip = n === null ? sameWords(cd.getData("text/plain")) : clipFor(n);
-    if (!clip) return;
+    const clip = n === null ? (words ? null : sameWords(cd.getData("text/plain"))) : clipFor(n);
+    if (!clip) {
+      // a YouTube link pasted on the grid is its video, in the section in use (components/YouTubeCard.tsx)
+      const text = cd.getData("text/plain").trim();
+      if (!words && !/\s/.test(text) && parseYouTube(text) && getUi().role !== "viewer") {
+        e.preventDefault();
+        void openUrlAsPanel(text, "link");
+      }
+      return;
+    }
     e.preventDefault();
-    // the words it was aimed at aren't being written in: they don't get it as well
-    if (aim !== e.target) e.stopPropagation();
+    // the words it was aimed at (or the note under the caret) don't get it as well
+    if (aim !== e.target || words) e.stopImmediatePropagation();
     paste(clip);
   };
   // WebKit (the Mac app) asks these before it turns Edit → Copy, Cut and Paste on: a picked card says yes
@@ -336,6 +366,29 @@ export function installCardClipboard(onGrid: () => boolean): () => void {
     }, 0);
   };
 
+  // a card's menu and a section's (cardMenu.ts, sectionMenu.ts): the same copy, cut and paste, by hand
+  clipActs.copy = (id, cut) => {
+    const got = copyCard(getObject(id), cut);
+    if (got) void navigator.clipboard?.writeText?.(got.marker).catch(() => {});
+  };
+  clipActs.canPaste = () => getUi().role !== "viewer" && !!(held ?? readStored());
+  clipActs.paste = (at) => {
+    if (at) pointer = at;
+    const mine = held ?? readStored();
+    const fallback = () => {
+      if (mine && !superseded) paste(mine);
+      else toast("Nothing copied from a grid is on the clipboard", "warn");
+    };
+    const os = navigator.clipboard?.readText?.();
+    if (!os) return fallback();
+    os.then((t) => {
+      const n = parseMarker(t);
+      const c = n === null ? sameWords(t) : clipFor(n);
+      if (c) paste(c);
+      else toast("The clipboard holds something else now: copy the card again", "warn");
+    }, fallback);
+  };
+
   window.addEventListener("pointermove", move, { passive: true });
   window.addEventListener("copy", copy, true);
   window.addEventListener("cut", cut, true);
@@ -355,5 +408,6 @@ export function installCardClipboard(onGrid: () => boolean): () => void {
     window.removeEventListener("beforepaste", beforePaste, true);
     window.removeEventListener("keydown", onCopyKey, true);
     window.removeEventListener("keydown", onKey);
+    clipActs.copy = clipActs.paste = clipActs.canPaste = undefined;
   };
 }

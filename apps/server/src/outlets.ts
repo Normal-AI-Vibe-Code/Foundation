@@ -27,7 +27,8 @@ import { editBoard, getBoard } from "./boards.ts";
 import { feedConnectors, fill, readConnectorForFlows } from "./flows.ts";
 import { readCardTables, type PageTable } from "./hostbrowser.ts";
 import { isCsvName, parseCsv } from "./csvdata.ts";
-import { fileBytesSync } from "./files.ts";
+import { fileBytesSync, storeFile } from "./files.ts";
+import { richRows, sampleOf, type Grabbed } from "./richcells.ts";
 
 /** who is asking: a page is read only for the person who has it open, or their agent */
 export interface OutletAsker {
@@ -42,7 +43,33 @@ interface Read {
   lists: Array<{ outlet: Outlet; rows: FlowRecord[] }>;
   /** when there are none: why, and what would change that */
   why?: string;
+  /** a page's: its address, and a picture fetched in it as the person sees it (richcells.ts) */
+  page?: { url: string; grab: (url: string) => Promise<Grabbed | null> };
 }
+
+/** pictures already archived, by the page address they came from (per card), so reading again keeps one copy */
+const archived = new Map<string, Map<string, string>>();
+
+/** a pulled list's rows with their pictures archived and their files as files (richcells.ts) */
+async function richen(boardId: string, r: Read, rows: FlowRecord[], userId: string): Promise<FlowRecord[]> {
+  const known = archived.get(r.card.id) ?? new Map<string, string>();
+  archived.set(r.card.id, known);
+  const got = await richRows(
+    rows,
+    r.page?.url ?? "",
+    r.page?.grab ?? (async () => null),
+    async (g, name) => {
+      const ext = g.mime.split("/")[1]?.replace("jpeg", "jpg").replace("svg+xml", "svg") ?? "png";
+      const row = await storeFile(g.body, { name: /\.[a-z0-9]{2,5}$/i.test(name) ? name : `${name.replace(/[^\w .-]+/g, "_").slice(0, 60) || "picture"}.${ext}`, mime: g.mime, boardId, userId, about: `a picture in ${r.card.name}'s table` });
+      return `/files/${row.id}`;
+    },
+    known,
+  );
+  return got.rows;
+}
+
+/** an outlet's first rows as a sample shows them: a picture by its name, before it's archived */
+const sampled = (o: Outlet): Outlet => ({ ...o, sample: o.sample.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === "string" ? sampleOf(v) : v]))) });
 
 const isConnector = (p: PanelDoc): p is PanelDoc & { connector: string } => p.panel === "connector" && typeof (p as { connector?: unknown }).connector === "string";
 
@@ -90,9 +117,9 @@ async function read(boardId: string, panelId: string, who: OutletAsker): Promise
       const from = t.csv
         ? `the CSV “${name}” from ${card.name}${t.total && t.total > rows.length ? ` (the first ${rows.length} of ${t.total} rows)` : ""}`
         : `${card.name}'s page${page.title ? ` “${page.title.slice(0, 80)}”` : ""}${t.total && t.total > rows.length ? ` (it shows ${rows.length} of ${t.total} rows)` : ""}`;
-      return [{ outlet: { ...outletOf(id, name, from, rows), columns, ...(port ? { port } : {}) }, rows }];
+      return [{ outlet: sampled({ ...outletOf(id, name, from, rows), columns, ...(port ? { port } : {}) }), rows }];
     });
-    return { card, kind: "page", lists, ...(lists.length ? {} : { why: `No table on the page ${card.name} is showing now, and it hasn't exported a CSV. Open the page in it that lists what you want (a table with a header row), or press its Export CSV, then look again.` }) };
+    return { card, kind: "page", lists, page: { url: page.url, grab: page.grab }, ...(lists.length ? {} : { why: `No table on the page ${card.name} is showing now, and it hasn't exported a CSV. Open the page in it that lists what you want (a table with a header row), or press its Export CSV, then look again.` }) };
   }
   if (card.panel === "file" && card.fileId && isCsvName(card.name, card.mime)) {
     const got = fileBytesSync(card.fileId);
@@ -147,7 +174,9 @@ export async function pullOutlet(boardId: string, panelId: string, outletId: str
   const r = await read(boardId, panelId, who);
   const found = r.lists.find((l) => l.outlet.id === outletId);
   if (!found) throw new Error(r.why ?? `${r.card.name} has no list “${outletId}” now. It has: ${r.lists.map((l) => l.outlet.id).join(", ")}.`);
-  const { outlet, rows } = found;
+  const { outlet } = found;
+  // its pictures archived, its files as files: in the table they're drawn, not their addresses
+  const rows = r.kind === "connector" ? found.rows : await richen(boardId, r, found.rows, who.userId);
   const made = editBoard(boardId, by.origin, (doc): Pulled => {
     const m = boardMaps(doc);
     const card = m.objects.get(panelId) as PanelDoc | undefined;
@@ -216,6 +245,11 @@ export async function refreshOutlets(boardId: string, panelId: string, who: Outl
   if (!r.lists.length) return { refreshed: [], missing: ports.map((p) => p.name), why: r.why };
   const refreshed: Array<{ outlet: string; rows: number }> = [];
   const missing: string[] = [];
+  const rich = new Map<string, FlowRecord[]>();
+  for (const p of ports) {
+    const l = r.lists.find((x) => x.outlet.id === p.outlet);
+    if (l) rich.set(l.outlet.id, await richen(boardId, r, l.rows, who.userId));
+  }
   editBoard(boardId, "flows", (doc) => {
     const m = boardMaps(doc);
     const c = m.objects.get(panelId) as PanelDoc | undefined;
@@ -227,7 +261,7 @@ export async function refreshOutlets(boardId: string, panelId: string, who: Outl
         missing.push(p.name);
         continue;
       }
-      outputs[p.id] = pageValue(c, l.outlet, l.rows);
+      outputs[p.id] = pageValue(c, l.outlet, rich.get(l.outlet.id) ?? l.rows);
       refreshed.push({ outlet: p.name, rows: l.rows.length });
     }
     if (refreshed.length) m.objects.set(c.id, { ...c, outputs });

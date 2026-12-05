@@ -113,7 +113,9 @@ function ContainerMachineBody({ panel }: { panel: PanelMeta }) {
   const asleep = engines?.find((e) => e.asleep);
   // a machine on a sleeping Kiri waits for Kiri, not for whichever engine is up
   // one with no machine yet (or removed) starts on Kiri when it's installed, awake or not; else the first engine up
-  const first = engines?.find((e) => e.id === "kiri" && (e.up || e.asleep)) ?? up[0];
+  // one picked from the section's VM menu (Docker or Kiri) starts there while that engine is up or Kiri only asleep
+  const picked = !m.containerId && m.engine ? engines?.find((e) => e.id === m.engine && (e.up || e.asleep)) : undefined;
+  const first = picked ?? engines?.find((e) => e.id === "kiri" && (e.up || e.asleep)) ?? up[0];
   const engine = (m.engine === "kiri" && m.containerId && asleep) || ((m.containerId ? engines?.find((e) => e.id === m.engine && e.up) : undefined) ?? first);
   const noEngine = !caps.local.machines || (engines !== null && up.length === 0 && !asleep);
 

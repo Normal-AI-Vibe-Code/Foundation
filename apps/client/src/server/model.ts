@@ -13,6 +13,45 @@ export const FOLDER_DEFAULT = "C:\\Dev\\Foundation";
 /** the address the remote option starts with (Josh, 2026-11-13: "connect to the flowform server") */
 export const REMOTE_DEFAULT = "https://server.formresearch.ai";
 
+/**
+ * The company's own Foundation servers, offered with one press each (Josh, 2026-12-04: "two servers that we can
+ * connect to … My laptop should be on the same VPN. Please provide them as defaults so it's easy to switch").
+ * Both are reached over the company tailnet (Tailscale, `formindustries.co`, MagicDNS `tailb45fad.ts.net`): each
+ * server joins it as its own machine and Tailscale serves it over HTTPS at that name (deploy/compose.tailnet.yml).
+ * A build may name others with `VITE_FOUNDATION_SERVERS` (JSON: `[{ "id", "name", "url", "about" }]`).
+ */
+export interface CompanyServer {
+  id: string;
+  name: string;
+  url: string;
+  /** one line: what and where it is */
+  about: string;
+}
+export const TAILNET = "tailb45fad.ts.net";
+export const COMPANY_SERVERS_DEFAULT: CompanyServer[] = [
+  { id: "office", name: "Office", url: `https://foundation-office.${TAILNET}`, about: "The office computer, over Tailscale" },
+  { id: "cloud", name: "Cloud", url: `https://foundation-cloud.${TAILNET}`, about: "A Google Cloud machine, over Tailscale" },
+];
+
+/** the build's list when it names a good one, else the defaults; a bad entry is left out, never guessed at */
+export function companyServers(raw: string | undefined | null): CompanyServer[] {
+  if (!raw?.trim()) return COMPANY_SERVERS_DEFAULT;
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return COMPANY_SERVERS_DEFAULT;
+    const out: CompanyServer[] = [];
+    for (const e of list) {
+      if (!e || typeof e.name !== "string" || typeof e.url !== "string" || !e.name.trim()) continue;
+      const o = serverOrigin(e.url);
+      if (!o.ok || !o.origin.startsWith("https://")) continue;
+      out.push({ id: typeof e.id === "string" && e.id ? e.id : e.name.toLowerCase(), name: e.name.trim(), url: o.origin, about: typeof e.about === "string" ? e.about : "" });
+    }
+    return out.length ? out : COMPANY_SERVERS_DEFAULT;
+  } catch {
+    return COMPANY_SERVERS_DEFAULT;
+  }
+}
+
 /** whether an address is this computer: loopback by name or number, any port */
 export function isLocalServer(url: string): boolean {
   try {
