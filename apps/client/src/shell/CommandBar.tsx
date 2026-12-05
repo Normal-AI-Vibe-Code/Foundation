@@ -17,7 +17,8 @@ import type { SearchHit } from "@foundation/protocol";
 import { isNight, setNight } from "@foundation/ui";
 import { api, logout, search } from "../lib/api";
 import { IMAGE, imageSize } from "../lib/hits";
-import { addMedia, addNote, addPanel, appendSectionLocal, createTable, getState, requestSnap, startMachine, startVm, updatePanel } from "../state/store";
+import { addMedia, addNote, addPanel, addText, addYouTube, appendSectionLocal, createTable, getState, requestSnap, setYouTube, startMachine, startVm, updatePanel } from "../state/store";
+import { parseYouTube, watchUrl, youTubeSize, youTubeTitle } from "../lib/youtube";
 import { askAgent, getUi, setUi, toast, useUi } from "../state/ui";
 import { refreshSavedApps } from "../lib/frames";
 import { activeBoard } from "../sync/board";
@@ -70,6 +71,14 @@ export async function openUrlAsPanel(
   const url = normalizeUrl(raw);
   const st = getState();
   const sectionId = into && st.sections[into] ? into : st.activeSectionId in st.sections ? st.activeSectionId : Object.keys(st.sections)[0];
+  // a YouTube address is a video card with YouTube's player (components/YouTubeCard.tsx), not a page
+  const yt = parseYouTube(url);
+  if (yt) {
+    const v = addYouTube(sectionId, { ...yt, src: watchUrl(yt), name: known.name ?? (yt.short ? "YouTube Short" : "YouTube video"), ...youTubeSize(yt) }, into ? { focus: false } : {});
+    created?.(v.id);
+    if (!known.name) void youTubeTitle(yt).then((t) => t && setYouTube(v.id, { name: t }));
+    return v;
+  }
   // what the registry already knows shows at once; the probe fills in the rest
   const p = addPanel(sectionId, {
     panel: kind,
@@ -186,6 +195,7 @@ export function CommandBar() {
       { id: "character-studio", glyph: "☺", label: "Open the Character studio", hint: "inspiration → sheet → 3D model or mesh avatar, for the council", run: () => void openCharacterStudio() },
       ...(sec ? [{ id: "character", glyph: "☺", label: "Add a character to this section", hint: "a card that draws, models and animates an avatar", run: () => void newCharacter(sec) }] : []),
       { id: "note", glyph: "¶", label: "Add a note", run: () => void addNote(sec) },
+      { id: "text", glyph: "T", label: "Add text", hint: "one line, set large, for showing", run: () => void addText(sec) },
       // a voice or video note: the recorder opens on the section; the microphone or camera waits for Record
       ...(sec && getUi().role !== "viewer"
         ? [
@@ -194,13 +204,14 @@ export function CommandBar() {
           ]
         : []),
       { id: "table", glyph: "⊞", label: "Add a table", run: () => void createTable(sec) },
-      { id: "machine", glyph: "▣", label: "Start a machine in this section", hint: "Linux on Kiri or Docker, with a shared terminal", run: () => void startMachine(sec) },
-      { id: "native-vm", glyph: "▣", label: "Add a full operating system / WildOS VM", hint: "A local VM from an ISO, desktop and guest commands", run: () => void startVm(sec) },
+      { id: "vm-docker", glyph: "▣", label: "Add a Docker VM to this section", hint: "light: a container, up in seconds", run: () => void startMachine(sec, {}, "docker") },
+      { id: "vm-kiri", glyph: "▣", label: "Add a Kiri VM to this section", hint: "medium: Linux in Kiri's small VM, its own disk", run: () => void startMachine(sec, {}, "kiri") },
+      { id: "vm-qemu", glyph: "▣", label: "Add a QEMU VM to this section", hint: "heavy: a whole OS from an ISO, with a desktop", run: () => void startVm(sec) },
       { id: "section", glyph: "▥", label: "New section", run: () => void appendSectionLocal(term && !looksLikeUrl(term) ? term : "New section") },
       { id: "upload", glyph: "⇪", label: "Upload files…", hint: "designs, CAD, PDFs, video", run: () => void window.dispatchEvent(new CustomEvent("foundation:upload")) },
       { id: "cad", glyph: "✉", label: "Ask someone for the latest CAD…", hint: "Hermes keeps following up", run: () => askAgent("Ask ") },
       ...(getUi().role !== "viewer"
-        ? [{ id: "factory-twin", glyph: "▦", label: "Add FactoryForm's digital twin", hint: "the floor and a station twin, stations, the simulated run, CAD", run: () => void layFactoryTwin() }]
+        ? [{ id: "factory-twin", glyph: "▦", label: "Add FactoryForm's digital twin", hint: "under the section you're in: the floor and a station twin, stations, the simulated run, CAD", run: () => void layFactoryTwin() }]
         : []),
       { id: "pipeline", glyph: "◆", label: "Start a design pipeline…", hint: "design → CAD → simulation → release, panel by panel", run: () => askAgent("Start a design pipeline for ") },
       { id: "vision", glyph: "◈", label: "Design something with Vision…", run: () => askAgent("Brief Vision: design ") },
@@ -373,7 +384,10 @@ export function openHit(h: SearchHit) {
 async function layFactoryTwin() {
   try {
     const board = activeBoard()?.boardId ?? "company";
-    const r = await api<{ result: { section: string; already?: boolean } }>(`/api/boards/${encodeURIComponent(board)}/tools/lay_factoryform_twin`, { method: "POST", json: {} });
+    // under the section you're in (2026-12-03, Josh: "FactoryForm next … below PartForm"), else at the grid's right end
+    const here = getState().activeSectionId;
+    const below = here && getState().sections[here] ? here : undefined;
+    const r = await api<{ result: { section: string; already?: boolean } }>(`/api/boards/${encodeURIComponent(board)}/tools/lay_factoryform_twin`, { method: "POST", json: below ? { below } : {} });
     // the lay saved FactoryForm's address as an app: its frames keep their own origin (frameSandbox.ts)
     await refreshSavedApps();
     requestSnap({ kind: "section", id: r.result.section });

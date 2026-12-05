@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
+import { ChannelNubs } from "./ChannelNubs";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { workbook } from "../engine/workbook";
@@ -333,6 +334,7 @@ export const MapView = memo(function MapView({ map: meta, framePos, isActive, ge
         transition={{ type: "spring", stiffness: 230, damping: 19, mass: 1.05 }}
         onPointerDown={() => setActiveObject(meta.id)}
       >
+        <ChannelNubs id={meta.id} />
         {fullscreen && <FullscreenBar id={meta.id} title={meta.name} />}
         <div
           className="table-header map-header"

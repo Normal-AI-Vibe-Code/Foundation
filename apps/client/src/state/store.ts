@@ -11,7 +11,7 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { isHostable, type HuddleState, type LinkDoc, type MediaDoc, type NoteSize, type PanelDoc, type TableFeed } from "@foundation/protocol";
+import { isHostable, TEXT_PX, TEXT_PX_MAX, TEXT_PX_MIN, type HuddleState, type LinkDoc, type MediaDoc, type NoteSize, type PanelDoc, type TableFeed, type TextFx } from "@foundation/protocol";
 import { workbook } from "../engine/workbook";
 import { sectionStartDefault, type SectionStart } from "../lib/sectionStart";
 
@@ -36,6 +36,8 @@ interface ObjectBase {
   createdBy?: string;
   /** pinned to its section: out of the flow, spanning the section on its own paper (protocol ObjectBaseDoc.pinned) */
   pinned?: boolean;
+  /** docked to its section's left or right edge, the section's height (protocol ObjectBaseDoc.side) */
+  side?: "left" | "right";
   /** minimized to its title bar (protocol ObjectBaseDoc.folded) */
   folded?: boolean;
 }
@@ -66,6 +68,14 @@ export interface NoteMeta extends ObjectBase {
   bare?: boolean;
   /** the note page this card shows (protocol NoteDoc.ref, docs/notes.md): its words are that page's, not `text` */
   ref?: string;
+  /** a Text, not a note: one line set large, not listed in Notes (protocol NoteDoc.line; components/TextView.tsx) */
+  line?: boolean;
+  /** a Text's type size in px (protocol NoteDoc.px) */
+  px?: number;
+  /** a Text on paper (protocol NoteDoc.paper) */
+  paper?: boolean;
+  /** a Text's animation or particles (protocol NoteDoc.fx) */
+  fx?: TextFx;
 }
 
 export interface MediaMeta extends ObjectBase {
@@ -80,6 +90,8 @@ export interface MediaMeta extends ObjectBase {
   invert?: boolean;
   /** a voice or video note recorded here (protocol MediaDoc.note; notes/recorder.ts) */
   note?: MediaDoc["note"];
+  /** a YouTube video (protocol MediaDoc.embed; components/YouTubeCard.tsx) */
+  embed?: MediaDoc["embed"];
 }
 
 /** apps, links, files, machines, agents, connectors and asks — see @foundation/protocol */
@@ -281,7 +293,14 @@ export interface SectionFlow {
   extent: { w: number; h: number };
   /** the flow width the docked cards wrapped at */
   availW: number;
+  /** the cards docked to a side, and the scale each is drawn at there (its place is in `pos`) */
+  scale: Map<string, number>;
+  /** of those, the ones that stand the section's height by being that tall (a note, a panel, a map): the `h` each has there */
+  tall: Map<string, number>;
 }
+
+/** the most of a section's width a side's column of docked cards takes */
+const SIDE_MAX = 0.42;
 
 /** the smallest a section shrinks its cards to before it clips and offers Expand */
 export const MIN_FIT = 0.4;
@@ -348,7 +367,7 @@ export const liveFit = new Map<string, number>();
 function computeSectionFlow(st: AppState, sectionId: string): SectionFlow {
   // a section at any depth: one in view, or one drawn in miniature inside a section that is a grid
   const sec = st.sections[sectionId] ?? st.allSections[sectionId];
-  if (!sec) return { pos: new Map(), fit: 1, clipped: false, extent: { w: 0, h: 0 }, availW: 0 };
+  if (!sec) return { pos: new Map(), fit: 1, clipped: false, extent: { w: 0, h: 0 }, availW: 0, scale: new Map(), tall: new Map() };
   const card = sectionBaseRect(sec.virtual ? st.grid : (st.grids[sec.parent ?? ROOT] ?? DEFAULT_GRID), sec);
   if (!Number.isFinite(card.w) || !Number.isFinite(card.h)) {
     // a section whose tracks haven't arrived yet: lay out plainly, at full size
@@ -361,18 +380,19 @@ function computeSectionFlow(st: AppState, sectionId: string): SectionFlow {
   const expanded = st.expandedSection === sectionId;
   const held = fitHolds.get(sectionId);
   if (held) {
-    const flow = flowAt(sec, held.availW);
+    const flow = flowAt(sec, held.availW, bodyH / (expanded ? 1 : held.fit) - CONTENT_PAD * 2);
     return { ...flow, fit: expanded ? 1 : held.fit, clipped: !expanded && fitOf(flow.extent) < held.fit - 1e-3, availW: held.availW };
   }
   if (expanded) {
     // opened as its own grid: its own width, at full size, as long as it needs (the wheel reads on down)
     const availW = Math.max(360, card.w - CONTENT_PAD * 2);
-    return { ...flowAt(sec, availW), fit: 1, clipped: false, availW };
+    return { ...flowAt(sec, availW, bodyH - CONTENT_PAD * 2), fit: 1, clipped: false, availW };
   }
   let best: (ReturnType<typeof flowAt> & { fit: number; availW: number }) | null = null;
   for (const step of FIT_STEPS) {
     const availW = Math.max(360, card.w / step - CONTENT_PAD * 2);
-    const flow = flowAt(sec, availW);
+    // the room a side's column stands in at this scale: the body's height, in content px
+    const flow = flowAt(sec, availW, bodyH / step - CONTENT_PAD * 2);
     const fit = fitOf(flow.extent);
     // a wider flow has to earn it: only take it when the cards come out clearly larger
     if (!best || fit > best.fit + 0.02) best = { ...flow, fit, availW };
@@ -380,18 +400,64 @@ function computeSectionFlow(st: AppState, sectionId: string): SectionFlow {
   }
   const b = best!;
   const clipped = b.fit < MIN_FIT;
-  return { pos: b.pos, extent: b.extent, availW: b.availW, fit: expanded ? 1 : Math.max(MIN_FIT, b.fit), clipped: !expanded && clipped };
+  return { pos: b.pos, scale: b.scale, tall: b.tall, extent: b.extent, availW: b.availW, fit: expanded ? 1 : Math.max(MIN_FIT, b.fit), clipped: !expanded && clipped };
 }
 
-function flowAt(sec: Section, availW: number): { pos: Map<string, { x: number; y: number }>; extent: { w: number; h: number } } {
+/**
+ * Lay a section's cards out at one width. `availH` is the height its body shows at this scale (content px): the
+ * cards docked to a side stand in a column that tall, each its share of the height, and the flow wraps in the
+ * room between the two columns. A note, a panel or a map there is made that tall (`tall`: it keeps its width,
+ * narrowed only past SIDE_MAX of the section); a table or a picture, which has a shape of its own, is scaled to
+ * it instead (`scale`).
+ * `as`: lay it out as if one card were docked that way (the guides shown while a card is carried: dockPreview).
+ */
+function flowAt(
+  sec: Section,
+  availW: number,
+  availH = Infinity,
+  as?: { id: string; float: boolean; side?: "left" | "right" },
+): { pos: Map<string, { x: number; y: number }>; scale: Map<string, number>; tall: Map<string, number>; extent: { w: number; h: number } } {
   const sectionId = sec.id;
   const out = new Map<string, { x: number; y: number }>();
+  const scale = new Map<string, number>();
+  const tall = new Map<string, number>();
   let extW = 0;
   let extH = 0;
   // the hosted app isn't in the flow, and neither is the card pinned to the section (it is the ground the flow lies on)
   const pin = pinnedOf(sectionId)?.id;
-  const all = objectsInSection(sectionId).filter((o) => o.id !== sec.host && o.id !== pin);
-  const docked = all.filter((o) => !o.float).sort((a, b) => a.bornAt - b.bornAt);
+  let all = objectsInSection(sectionId).filter((o) => o.id !== sec.host && o.id !== pin);
+  if (as) all = all.map((o) => (o.id === as.id ? ({ ...o, float: as.float, side: as.side } as AnyObject) : o));
+  // the two sides first: each a column from the top, the section's height shared between its cards
+  let x0 = 0;
+  let limit = availW;
+  const room = Number.isFinite(availH) ? Math.max(120, availH) : null;
+  for (const side of ["left", "right"] as const) {
+    const col = all.filter((o) => !o.float && o.side === side).sort((a, b) => a.bornAt - b.bornAt);
+    if (!col.length) continue;
+    const slotH = room ? (room - FLOW_GAP * (col.length - 1)) / col.length : 0;
+    let y = 0;
+    let colW = 0;
+    for (const o of col) {
+      const own = objectPixelSize(o);
+      const w = own.w;
+      const narrow = (availW * SIDE_MAX) / Math.max(1, w);
+      // a card with a height of its own to give (not a table's cells, not a picture's shape) is made the slot's height
+      const stretch = !!room && !("cols" in o) && !("media" in o) && !o.folded;
+      const k = !room ? 1 : stretch ? Math.min(1, narrow) : Math.max(0.15, Math.min(slotH / Math.max(1, own.h), narrow));
+      const h = stretch ? slotH / k : own.h;
+      if (stretch) tall.set(o.id, Math.max(80, h - ("sourceTableId" in o ? HEADER_H : 0)));
+      const x = side === "left" ? 0 : Math.max(0, availW - w * k);
+      out.set(o.id, { x, y });
+      scale.set(o.id, k);
+      colW = Math.max(colW, w * k);
+      extW = Math.max(extW, x + w * k);
+      extH = Math.max(extH, y + h * k);
+      y += (room ? slotH : h) + FLOW_GAP;
+    }
+    if (side === "left") x0 = colW + FLOW_GAP;
+    else limit = Math.max(x0 + 120, availW - colW - FLOW_GAP);
+  }
+  const docked = all.filter((o) => !o.float && !o.side).sort((a, b) => a.bornAt - b.bornAt);
   const floaters = all
     .filter((o) => o.float)
     .map((o) => {
@@ -407,15 +473,15 @@ function flowAt(sec: Section, availW: number): { pos: Map<string, { x: number; y
         y + h + FLOW_GAP > f.y,
     );
 
-  let x = 0;
+  let x = x0;
   let y = 0;
   let shelfH = 0;
   for (const o of docked) {
     const { w, h } = objectPixelSize(o);
     let guard = 0;
     while (guard++ < 80) {
-      if (x > 0 && x + w > availW) {
-        x = 0;
+      if (x > x0 && x + w > limit) {
+        x = x0;
         y += shelfH + FLOW_GAP;
         shelfH = 0;
         continue;
@@ -423,10 +489,10 @@ function flowAt(sec: Section, availW: number): { pos: Map<string, { x: number; y
       const hit = collide(x, y, w, h);
       if (!hit) break;
       const nextX = hit.x + hit.w + FLOW_GAP;
-      if (nextX + w <= availW) {
+      if (nextX + w <= limit) {
         x = nextX;
       } else {
-        x = 0;
+        x = x0;
         y = Math.max(y + FLOW_GAP, hit.y + hit.h + FLOW_GAP);
         shelfH = 0;
       }
@@ -441,7 +507,48 @@ function flowAt(sec: Section, availW: number): { pos: Map<string, { x: number; y
     extW = Math.max(extW, f.x + f.w);
     extH = Math.max(extH, f.y + f.h);
   }
-  return { pos: out, extent: { w: extW + CONTENT_PAD * 2, h: extH + CONTENT_PAD * 2 } };
+  return { pos: out, scale, tall, extent: { w: extW + CONTENT_PAD * 2, h: extH + CONTENT_PAD * 2 } };
+}
+
+/** the scale a card docked to a side of its section is drawn at there (1 for any other card) */
+export function sideScale(obj: AnyObject): number {
+  return obj.side && !obj.float ? (sectionFlow(obj.sectionId).scale.get(obj.id) ?? 1) : 1;
+}
+/** a card as it stands docked to a side: as tall as its section makes it there (itself, anywhere else) */
+export function sideSized<T extends AnyObject>(obj: T): T {
+  const h = obj.side && !obj.float ? sectionFlow(obj.sectionId).tall.get(obj.id) : undefined;
+  return h && "h" in obj && obj.h !== h ? { ...obj, h } : obj;
+}
+
+/**
+ * Where a card would stand in its section, docked each way (content px): at its left side, at its right side, and
+ * in the flow. The guides a carried card is shown (components/DockGuides.tsx), laid out at the width and scale the
+ * section has now.
+ */
+export function dockPreview(id: string): { sectionId: string; left: DockRect; right: DockRect; flow: DockRect } | null {
+  const o = getObject(id);
+  const st = getState();
+  const sec = o ? st.sections[o.sectionId] : undefined;
+  if (!o || !sec || sec.host || o.pinned) return null;
+  const f = sectionFlow(sec.id);
+  const card = sectionBaseRect(sec.virtual ? st.grid : (st.grids[sec.parent ?? ROOT] ?? DEFAULT_GRID), sec);
+  const bodyH = card.h - 2 - SECTION_HEADER;
+  const availH = Number.isFinite(bodyH) ? bodyH / Math.max(0.05, f.fit) - CONTENT_PAD * 2 : Infinity;
+  const size = objectPixelSize(o);
+  const at = (side?: "left" | "right"): DockRect => {
+    const r = flowAt(sec, f.availW, availH, { id, float: false, side });
+    const p = r.pos.get(id) ?? { x: 0, y: 0 };
+    const k = r.scale.get(id) ?? 1;
+    const h = r.tall.has(id) ? r.tall.get(id)! + ("sourceTableId" in o ? HEADER_H : 0) : size.h;
+    return { x: p.x, y: p.y, w: size.w * k, h: h * k };
+  };
+  return { sectionId: sec.id, left: at("left"), right: at("right"), flow: at() };
+}
+export interface DockRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** where an object actually sits in section content space */
@@ -656,8 +763,12 @@ export function objectWorldRect(obj: AnyObject) {
   }
   const card = sectionCardRect(st.grid, sec);
   const s = sectionFit(sec.id);
-  const { w, h } = objectPixelSize(obj);
-  const pos = liveObjPos.get(obj.id) ?? effectivePos(obj);
+  // docked to a side: where the flow puts it, at the scale that makes it the section's height
+  const k = sideScale(obj);
+  const size = objectPixelSize(sideSized(obj));
+  const w = size.w * k;
+  const h = size.h * k;
+  const pos = obj.side && !obj.float ? effectivePos(obj) : (liveObjPos.get(obj.id) ?? effectivePos(obj));
   // + the section card's 1 px border: its body is laid out inside it, and wires
   // must land where the DOM puts the card (ports sit on this rect's edges).
   // The body draws its content at the section's fit, scaled from its top-left.
@@ -809,13 +920,20 @@ export interface SectionSnap {
   availW: number;
   extentW: number;
   extentH: number;
+  /** the cards docked to a side, with the scale and place of each (a string, so an unchanged one doesn't re-render) */
+  sides: string;
   /** opened as its own grid in this window */
   expanded: boolean;
 }
 
 function flowFields(sectionId: string) {
   const f = sectionFlow(sectionId);
-  return { fit: f.fit, clipped: f.clipped, availW: f.availW, extentW: f.extent.w, extentH: f.extent.h };
+  let sides = "";
+  for (const [id, k] of f.scale) {
+    const p = f.pos.get(id);
+    sides += `${id}:${k.toFixed(4)}:${Math.round(p?.x ?? 0)}:${Math.round(p?.y ?? 0)}:${Math.round(f.tall.get(id) ?? 0)};`;
+  }
+  return { fit: f.fit, clipped: f.clipped, availW: f.availW, extentW: f.extent.w, extentH: f.extent.h, sides };
 }
 
 const sectionSnaps = new Map<string, { st: AppState; snap: SectionSnap }>();
@@ -853,6 +971,7 @@ export function sectionSnap(sectionId: string): SectionSnap {
     prev.availW === next.availW &&
     prev.extentW === next.extentW &&
     prev.extentH === next.extentH &&
+    prev.sides === next.sides &&
     prev.expanded === next.expanded;
   const snap = same ? prev : next;
   sectionSnaps.set(sectionId, { st: state, snap });
@@ -1791,16 +1910,32 @@ export function removeObject(id: string) {
 
 export function setObjectFloat(id: string, float: boolean) {
   const found = findObject(id);
-  if (!found || found.obj.float === float) return;
+  if (!found || (found.obj.float === float && !found.obj.side)) return;
   // when releasing into float, freeze the current flow position so the
   // object doesn't jump
   const pos = float ? effectivePos(found.obj) : { x: found.obj.x, y: found.obj.y };
+  // floating, or docked into the flow: either way it has left its side
+  const { side: _was, ...rest } = found.obj;
   set({
     [found.key]: {
       ...(state[found.key] as Record<string, AnyObject>),
-      [id]: { ...found.obj, float, x: pos.x, y: pos.y },
+      [id]: { ...rest, float, x: pos.x, y: pos.y },
     },
   } as Partial<AppState>);
+}
+
+/**
+ * Dock a card to its section's left or right side (2026-12-04, Josh: "dock it to the right side and left side of the
+ * section and it scales with the section"): out of the flow, the section's height, the flow beside it. Not a pinned
+ * card nor a hosted app (each already fills its section). `null` puts it back into the flow.
+ */
+export function setObjectSide(id: string, side: "left" | "right" | null) {
+  const found = findObject(id);
+  if (!found) return;
+  const o = found.obj;
+  if (!side) return setObjectFloat(id, false);
+  if (o.pinned || isHosted(o) || (o.side === side && !o.float)) return;
+  set({ [found.key]: { ...(state[found.key] as Record<string, AnyObject>), [id]: { ...o, side, float: false, folded: false } } } as Partial<AppState>);
 }
 
 /** the section under a world point (null on empty paper or off the grid) */
@@ -1859,7 +1994,7 @@ export function moveObjectToSection(id: string, sectionId: string, at?: { wx: nu
   };
   if (from?.host === id) unhost(from);
   if (sec.host && sec.host !== id) unhost(sec);
-  let pos = { x: 0, y: 0, float: false };
+  let pos: { x: number; y: number; float: boolean; side?: undefined } = { x: 0, y: 0, float: false, side: undefined };
   if (at) {
     const card = sectionCardRect(state.grid, sec);
     const s = sectionFit(sec.id);
@@ -1969,6 +2104,64 @@ export function addNote(sectionId: string, text?: string, opts: { focus?: boolea
   });
   return meta;
 }
+/**
+ * A Text (components/TextView.tsx): one line, set large, on the section's own paper, with its maker's caret in it.
+ * Its box is sized by its words; `w` and `h` are kept for the section's flow and follow what it measures.
+ */
+let textCount = 0;
+export function addText(sectionId: string, opts: { text?: string; focus?: boolean; float?: boolean; x?: number; y?: number; px?: number; fx?: TextFx } = {}): NoteMeta {
+  sectionId = leafSection(sectionId);
+  textCount++;
+  const px = opts.px ?? TEXT_PX;
+  const meta: NoteMeta = {
+    id: uid("text"),
+    sectionId,
+    name: `Text ${textCount}`,
+    x: opts.x ?? 0,
+    y: opts.y ?? 0,
+    w: Math.round(px * 6),
+    h: Math.round(px * 1.4),
+    text: opts.text ?? "",
+    float: opts.float ?? false,
+    bornAt: Date.now(),
+    line: true,
+    ...(px !== TEXT_PX ? { px } : {}),
+    ...(opts.fx ? { fx: opts.fx } : {}),
+  };
+  if (opts.text === undefined) freshNote = meta.id;
+  set({
+    notes: { ...state.notes, [meta.id]: meta },
+    ...unhostFor(sectionId),
+    activeSectionId: sectionId,
+    ...(opts.focus === false ? {} : { snapRequest: { kind: "object" as const, id: meta.id, nonce: Math.random() } }),
+  });
+  return meta;
+}
+
+/** a Text's size, its box (measured from its words) and its look; each writes only what changed */
+export function setTextLook(id: string, look: { px?: number; w?: number; h?: number; paper?: boolean; fx?: TextFx | null }) {
+  const n = state.notes[id];
+  if (!n?.line) return;
+  const next: NoteMeta = { ...n };
+  if (look.px !== undefined) {
+    const px = Math.round(Math.max(TEXT_PX_MIN, Math.min(TEXT_PX_MAX, look.px)));
+    if (px === TEXT_PX) delete next.px;
+    else next.px = px;
+  }
+  if (look.w !== undefined) next.w = Math.round(Math.max(24, Math.min(8000, look.w)));
+  if (look.h !== undefined) next.h = Math.round(Math.max(16, Math.min(1200, look.h)));
+  if (look.paper !== undefined) {
+    if (look.paper) next.paper = true;
+    else delete next.paper;
+  }
+  if (look.fx !== undefined) {
+    if (look.fx) next.fx = look.fx;
+    else delete next.fx;
+  }
+  if (next.px === n.px && next.w === n.w && next.h === n.h && next.paper === n.paper && next.fx === n.fx) return;
+  set({ notes: { ...state.notes, [id]: next } });
+}
+
 /** a new note's size */
 export const NOTE_W = 480;
 export const NOTE_H = 320;
@@ -1987,6 +2180,14 @@ export function setNoteBare(id: string, bare: boolean) {
   if (!n || !!n.bare === bare) return;
   const { bare: _was, ...rest } = n;
   set({ notes: { ...state.notes, [id]: bare ? { ...rest, bare: true } : rest } });
+}
+
+/** a note's name, changed on its card's bar (a double-click on it); the side menu's lists read it from the board */
+export function renameNote(id: string, name: string) {
+  const n = state.notes[id];
+  const next = name.trim().slice(0, 120);
+  if (!n || !next || n.name === next) return;
+  set({ notes: { ...state.notes, [id]: { ...n, name: next } } });
 }
 
 export function updateNoteText(id: string, text: string) {
@@ -2092,6 +2293,52 @@ export function addMediaNote(
     ...(opts.focus === false ? {} : { snapRequest: { kind: "object" as const, id: meta.id, nonce: Math.random() } }),
   });
   return meta;
+}
+
+/**
+ * A YouTube video as a card (protocol MediaDoc.embed). It rests as its still: it doesn't play by itself unless a
+ * person turns on "Play on focus", and it starts with its sound (it only ever starts on a person's press or focus).
+ */
+export function addYouTube(
+  sectionId: string,
+  v: { id: string; short: boolean; start?: number; src: string; name: string; w: number; h: number },
+  opts: { focus?: boolean } = {},
+): MediaMeta {
+  sectionId = leafSection(sectionId);
+  const meta: MediaMeta = {
+    id: uid("media"),
+    sectionId,
+    name: v.name,
+    x: 0,
+    y: 0,
+    w: v.w,
+    h: v.h,
+    src: v.src,
+    media: "video",
+    autoplay: false,
+    muted: false,
+    embed: { site: "youtube", id: v.id, ...(v.short ? { short: true } : {}), ...(v.start ? { start: v.start } : {}) },
+    float: false,
+    bornAt: Date.now(),
+  };
+  set({
+    media: { ...state.media, [meta.id]: meta },
+    ...unhostFor(sectionId),
+    activeSectionId: sectionId,
+    ...(opts.focus === false ? {} : { snapRequest: { kind: "object" as const, id: meta.id, nonce: Math.random() } }),
+  });
+  return meta;
+}
+
+/** change a YouTube card: another video, its controls or its loop (and its name and address with a new video) */
+export function setYouTube(id: string, patch: { embed?: Partial<NonNullable<MediaMeta["embed"]>>; src?: string; name?: string; w?: number; h?: number }) {
+  const m = state.media[id];
+  if (!m?.embed) return;
+  const { embed, ...rest } = patch;
+  const next: MediaMeta = { ...m, ...rest, embed: { ...m.embed, ...embed } };
+  // a field set to undefined goes (a new video without a start time)
+  for (const k of Object.keys(next.embed!) as Array<keyof NonNullable<MediaMeta["embed"]>>) if (next.embed![k] === undefined) delete next.embed![k];
+  set({ media: { ...state.media, [id]: next } });
 }
 
 /** swap a local preview for the shared URL once the upload lands */
@@ -2386,8 +2633,9 @@ export function addPanel(
 
 /** A machine card in a section, not started yet (SPEC §3 Machines): a person picks an image and presses Start on it.
  *  One way in for the section's tools, its right-click menu and ⌘K. `at` places it where the person pointed. */
-export function startMachine(sectionId: string, at: Partial<Pick<PanelMeta, "float" | "x" | "y">> = {}): PanelMeta {
-  return addPanel(sectionId, { panel: "machine", name: "Machine", machine: { name: `box-${Math.random().toString(16).slice(2, 6)}`, state: "absent" }, ...at });
+/** A machine card; `engine` is the person's pick from the VM menu (the card starts it there when that engine is up). Starts nothing. */
+export function startMachine(sectionId: string, at: Partial<Pick<PanelMeta, "float" | "x" | "y">> = {}, engine?: "docker" | "kiri"): PanelMeta {
+  return addPanel(sectionId, { panel: "machine", name: "Machine", machine: { name: `box-${Math.random().toString(16).slice(2, 6)}`, state: "absent", ...(engine ? { engine } : {}) }, ...at });
 }
 
 /** A full OS setup card. Adding it starts no process or installation. */

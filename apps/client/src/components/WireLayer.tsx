@@ -3,7 +3,9 @@ import { workbook } from "../engine/workbook";
 import { applyWireClip, bindMap, getState, gridSize, objectWorldRect, wireBackstage, wireClipRect } from "../state/store";
 import { sheetWiresSlice, useStoreSlice } from "../state/slices";
 import { polyline, route, routeAvoiding, tunnelGeometry, type P } from "../shell/wireGeometry";
-import { cardRects, obstaclesFor } from "../shell/ports";
+import { cardRects, obstaclesFor, sectionEndRect } from "../shell/ports";
+import { useCardHover, useLift } from "../shell/portHover";
+import { dataChannels } from "../shell/channels";
 import { allCrossings, publishRoutes, routesVersion, unpublishRoutes } from "../shell/routeRegistry";
 import { countRender } from "../state/renders";
 import { toast } from "../state/ui";
@@ -13,10 +15,15 @@ import { toast } from "../state/ui";
  * app wires (DESIGN.md §5.1 — 45° roads, straight leads, lanes, tunnels):
  *  - table → map for every map binding (blue)
  *  - table → table for every cross-table formula dependency (green)
+ *  - note, card or section → table for every formula that reads one by name (green; engine/gridRefs.ts)
  * A wire leaves its source's right edge and enters its consumer's left edge
  * level with the header. Routes are shared with the app-wire layer so
  * over/under is decided across both. Geometry runs imperatively per frame and
  * writes only when a route changes — zero React re-renders on the hot path.
+ *
+ * At rest the layer lies under the sections, seen faintly through their paper and in the gaps between them;
+ * it comes over them while the pointer is on one of its ends (a card's nub, ChannelNubs.tsx) or a wire is
+ * being moved (DESIGN §5.1.13).
  */
 
 /** wires attach level with a card's header (tables and maps have 52 px headers) */
@@ -24,9 +31,15 @@ const ATTACH_Y = 26;
 
 interface Edge {
   key: string;
-  from: string; // object id (data source)
+  from: string; // object id (data source); a section's id when a formula reads the section
   to: string; // object id (consumer)
   kind: "map" | "ref";
+}
+
+/** every formula edge, table → table and card or section → table, as one list and a signature of it */
+function formulaDeps() {
+  const list = [...workbook.tableDependencies(), ...workbook.objectDependencies()];
+  return { list, sig: list.map((e) => `${e.source}>${e.dependent}`).join(",") };
 }
 
 /** memo: no props, so the grid rendering (a press moves the active section) doesn't render the wires */
@@ -34,7 +47,11 @@ export const WireLayer = memo(function WireLayer() {
   countRender("WireLayer");
   // which wires exist and where their ends live, not the cards themselves: moving or typing renders nothing
   const slice = useStoreSlice(sheetWiresSlice);
-  const [formulaEdges, setFormulaEdges] = useState(() => workbook.tableDependencies());
+  const [formulaEdges, setFormulaEdges] = useState(formulaDeps);
+  // lit: the pointer is on the wire's own end, or on the nub of a card it leaves or enters
+  const onCard = useCardHover();
+  const [hotKey, setHotKey] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
   const groupRefs = useRef(new Map<string, SVGGElement>());
   const hotUntil = useRef(new Map<string, number>()); // source tableId -> ts
   const svgRef = useRef<SVGSVGElement>(null);
@@ -75,6 +92,7 @@ export const WireLayer = memo(function WireLayer() {
         hoverMapId: null,
       };
       document.body.classList.add("rewiring");
+      setMoving(true);
       const move = (ev: PointerEvent) => {
         const p = worldPoint(ev.clientX, ev.clientY);
         const rb = rebind.current;
@@ -93,6 +111,7 @@ export const WireLayer = memo(function WireLayer() {
       const up = () => {
         const rb = rebind.current;
         rebind.current = null;
+        setMoving(false);
         document.body.classList.remove("rewiring");
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
@@ -116,7 +135,9 @@ export const WireLayer = memo(function WireLayer() {
   // refresh the edge list + pulse wires when data flows
   useEffect(() => {
     return workbook.subscribeAll((tableId) => {
-      setFormulaEdges(workbook.tableDependencies());
+      // the same edges are the same list: a keystroke in a cell doesn't restart the wires
+      const next = formulaDeps();
+      setFormulaEdges((was) => (was.sig === next.sig ? was : next));
       if (tableId) hotUntil.current.set(tableId, performance.now() + 900);
     });
   }, []);
@@ -124,18 +145,16 @@ export const WireLayer = memo(function WireLayer() {
   const edges = useMemo((): Edge[] => {
     const state = getState();
     const out: Edge[] = [];
-    for (const m of Object.values(state.maps)) {
-      if (m.sourceTableId && state.tables[m.sourceTableId]) {
-        out.push({ key: `map:${m.id}`, from: m.sourceTableId, to: m.id, kind: "map" });
-      }
-    }
-    for (const e of formulaEdges) {
-      if (state.tables[e.source] && state.tables[e.dependent]) {
-        out.push({ key: `ref:${e.source}->${e.dependent}`, from: e.source, to: e.dependent, kind: "ref" });
-      }
+    // the board's channels that aren't wires, from the one list (shell/channels.ts)
+    for (const c of dataChannels()) {
+      if (c.how === "wire") continue;
+      // a section read by a table inside it has no road to draw: the table is in it
+      if (state.sections[c.from] && state.tables[c.to]?.sectionId === c.from) continue;
+      if (!state.sections[c.from] && !(state.tables[c.from] ?? state.notes[c.from] ?? state.panels[c.from] ?? state.maps[c.from] ?? state.media[c.from])) continue;
+      out.push({ key: c.id, from: c.from, to: c.to, kind: c.how === "map" ? "map" : "ref" });
     }
     return out;
-  }, [slice.maps, slice.tables, formulaEdges]);
+  }, [slice.maps, slice.tables, slice.others, formulaEdges]);
 
   // ----- imperative per-frame geometry -----
   useEffect(() => {
@@ -183,7 +202,9 @@ export const WireLayer = memo(function WireLayer() {
         if (!g) continue;
         const a = objOf(edge.from);
         const b = objOf(edge.to);
-        const ra = a && objectWorldRect(a);
+        // a section stands as a source by its own card
+        const sec = a ? null : sectionEndRect(edge.from);
+        const ra = a ? objectWorldRect(a) : sec && { ...sec, s: 1 };
         const rb = b && objectWorldRect(b);
         if (!ra || !rb) {
           g.style.display = "none";
@@ -207,7 +228,7 @@ export const WireLayer = memo(function WireLayer() {
         // recalc pulse: packets flow for a moment after the source table changes
         g.classList.toggle("is-live", (hotUntil.current.get(edge.from) ?? 0) > now);
         const d = polyline(pts);
-        const clip = activeRebind ? null : wireClipRect(a, b);
+        const clip = activeRebind || !a || !b ? null : wireClipRect(a, b);
         const key = clip ? `${d}|${clip.x},${clip.y},${clip.w},${clip.h}` : d;
         if (lastD.get(edge.key) === key) continue;
         lastD.set(edge.key, key);
@@ -275,14 +296,17 @@ export const WireLayer = memo(function WireLayer() {
   }, [edges]);
 
   const size = gridSize(slice.grid);
+  const isHot = (e: Edge) => hotKey === e.key || Boolean(onCard && (onCard.dir === "out" ? e.from === onCard.id : e.to === onCard.id));
+  const lifted = useLift(moving || edges.some(isHot));
   if (edges.length === 0) return null;
   const state = getState();
-  const sectionOf = (id: string) => (state.tables[id] ?? state.maps[id])?.sectionId;
+  const sectionOf = (id: string) => (state.tables[id] ?? state.maps[id] ?? state.notes[id] ?? state.panels[id] ?? state.media[id])?.sectionId ?? (state.sections[id] ? id : undefined);
+  const nameOf = (id: string) => (state.tables[id] ?? state.maps[id] ?? state.notes[id] ?? state.panels[id] ?? state.media[id] ?? state.sections[id])?.name ?? "a card";
 
   return (
     <svg
       ref={svgRef}
-      className="wire-layer"
+      className={`wire-layer${lifted ? " is-lifted" : ""}`}
       width={size.w}
       height={size.h}
       viewBox={`0 0 ${size.w} ${size.h}`}
@@ -291,14 +315,18 @@ export const WireLayer = memo(function WireLayer() {
       {edges.map((e) => (
         <g
           key={e.key}
-          className={`pipe wire-group ${e.kind}${wireBackstage(state, sectionOf(e.from), sectionOf(e.to)) ? " is-backstage" : ""}`}
+          className={`pipe wire-group ${e.kind}${isHot(e) ? " is-hover" : ""}${wireBackstage(state, sectionOf(e.from), sectionOf(e.to)) ? " is-backstage" : ""}`}
+          data-from={e.from}
+          data-to={e.to}
+          onPointerEnter={() => setHotKey(e.key)}
+          onPointerLeave={() => setHotKey((k) => (k === e.key ? null : k))}
           style={{ ["--wire-tone" as string]: e.kind === "map" ? "var(--color-pulse)" : "var(--color-wire-formula)" }}
           ref={(el) => {
             if (el) groupRefs.current.set(e.key, el);
             else groupRefs.current.delete(e.key);
           }}
         >
-          <title>{e.kind === "map" ? "Table → map: rows with Lat/Lng become pins" : "Formula: this table reads the other"}</title>
+          <title>{e.kind === "map" ? `${nameOf(e.from)} → ${nameOf(e.to)}: rows with Lat/Lng become pins` : `${nameOf(e.from)} → ${nameOf(e.to)}: a formula in ${nameOf(e.to)} reads ${nameOf(e.from)}`}</title>
           <defs>
             <clipPath id={`sheet-clip-${e.key.replace(/[^\w-]/g, "_")}`} clipPathUnits="userSpaceOnUse">
               <rect />

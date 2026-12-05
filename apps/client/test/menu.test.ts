@@ -43,7 +43,7 @@ test("the section's own list says where each thing sits, and keeps the names it 
   const live = between('...tag("live", [', '...tag("grid", [');
   const grid = src.slice(src.indexOf('...tag("grid", ['));
   for (const l of ["Note", "Table", "Map", "Image, video or file…", "App or web page…"]) assert.ok(add.includes(`"${l}"`), `Add has ${l}`);
-  for (const l of ["Agents card", "Huddle", "Slack channel", "Machine", "Character: 3D", "Character: mesh avatar", "All agents on this grid"]) assert.ok(live.includes(`"${l}"`), `Live has ${l}`);
+  for (const l of ["Agents card", "Huddle", "Slack channel", "Docker VM · light", "Kiri VM · medium", "QEMU VM · heavy", "Character: 3D", "Character: mesh avatar", "All agents on this grid"]) assert.ok(live.includes(`"${l}"`), `Live has ${l}`);
   for (const l of ["Back up a level", "Open its grid", "Open as its own grid", "Fill the screen with it", "Insert section left", "Insert section right", "Insert section above", "Insert section below", "Split column", "Split row", "fill the section", "as a card", "Remove section…"])
     assert.ok(grid.includes(l), `the icon row has ${l}`);
   assert.ok(src.indexOf("Council: ask this section's agents…") < src.indexOf('...tag("add", ['), "the council leads");

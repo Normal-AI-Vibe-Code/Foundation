@@ -22,6 +22,12 @@
  *
  * An older server (404 on the Claude routes) gets today's flow: its one Claude agent on the account way,
  * and a line saying the server is older than the app on the other two.
+ *
+ * 2026-12-02 (Josh: "we should have T3 as a separate agent harness, and also add back Gemini, ChatGPT, Kimi, and …
+ * [Amazon's] open-weight model … which I believe currently only can be operated by API"): step 1 offers *ChatGPT*,
+ * *Gemini*, *Kimi* and *Amazon* as kinds of their own beside Claude, each run by Foundation on the vendor's API on a
+ * key an admin stores (VendorSetup.tsx, server vendors.ts), and *T3* last, as the separate harness it is (the
+ * programs T3 runs on this computer: Codex, Antigravity, Claude Code, a local model).
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -39,8 +45,10 @@ import { ProviderMark, providerOf, type Provider } from "../characters/providers
 import { chooseAvatar, readyCharacters, useRoster, type RosterCharacter } from "../characters/roster";
 import { T3AddForm, type T3Agent, type T3Local, type T3Preset } from "./AgentsPane";
 import { ClaudeKey, ClaudeModelPicker, Federation, McpConnect, OLDER_WORDS, Readiness, wayState, type ClaudeWayId } from "./AgentSetup";
+import { VendorConnect } from "./VendorSetup";
+import { refreshVendors, useVendors, type VendorId } from "../lib/vendorAgents";
 
-export type KindId = "claude" | "t3";
+export type KindId = "claude" | VendorId | "t3";
 export type T3WayId = "t3" | "key" | "local";
 export type WayId = ClaudeWayId | T3WayId;
 
@@ -54,11 +62,19 @@ export interface Way {
   what: string;
 }
 
-/** the two kinds, each in one sentence: where it runs and who pays */
-export const KINDS: Array<{ id: KindId; label: string; what: string }> = [
-  { id: "claude", label: "Claude", what: "Run by Foundation itself, in one of three ways: this computer's Claude sign-in, an API key, or your organization's sign-in." },
-  { id: "t3", label: "A T3 session", what: "T3 Code runs the agent (Claude, ChatGPT, Gemini, Kimi, DeepSeek or a local model) in a session Foundation starts, paid by whatever that agent is signed in to or keyed with." },
+/** the kinds, each in one sentence: where it runs and who pays; each with the mark it wears */
+export const KINDS: Array<{ id: KindId; label: string; what: string; provider?: Provider }> = [
+  { id: "claude", label: "Claude", provider: "claude", what: "Run by Foundation itself, in one of three ways: this computer's Claude sign-in, an API key, or your organization's sign-in." },
+  { id: "openai", label: "ChatGPT", provider: "chatgpt", what: "OpenAI's models, run by Foundation on OpenAI's API. A key an admin stores here pays." },
+  { id: "gemini", label: "Gemini", provider: "gemini", what: "Google's Gemini, run by Foundation on the Gemini API. A key an admin stores here pays." },
+  { id: "kimi", label: "Kimi", provider: "kimi", what: "Moonshot's Kimi, run by Foundation on Moonshot's API. A key an admin stores here pays." },
+  { id: "amazon", label: "Amazon", provider: "amazon", what: "Amazon's open-weight models, run by Foundation on Amazon Bedrock's API. A Bedrock key an admin stores here pays." },
+  { id: "t3", label: "T3", what: "A separate harness: T3 Code runs an agent program on this computer (Claude Code, Codex, Antigravity or a local model) in a session Foundation starts, paid by whatever that program is signed in to or keyed with." },
 ];
+
+/** the vendor a kind is, if it is one (the server's agent key is `api:<vendor>`) */
+const VENDOR_KINDS: VendorId[] = ["openai", "gemini", "kimi", "amazon"];
+export const vendorOfKindId = (k: KindId | null): VendorId | null => (k && (VENDOR_KINDS as string[]).includes(k) ? (k as VendorId) : null);
 
 /** Claude's three ways (docs/agent-harness.md §1), with the server's agent key for each */
 export const CLAUDE_WAYS: Array<Way & { id: ClaudeWayId; key: string }> = [
@@ -150,7 +166,7 @@ export function KindList({ kind, words, onPick }: { kind: KindId | null; words: 
         const s = words(x.id);
         return (
           <button key={x.id} type="button" className={`add-kind${kind === x.id ? " is-on" : ""}`} data-add-kind={x.id} aria-pressed={kind === x.id} onClick={() => onPick?.(x.id)}>
-            {x.id === "claude" ? <ProviderMark provider="claude" size={28} /> : <span className="add-kind-t3" aria-hidden>T3</span>}
+            {x.provider ? <ProviderMark provider={x.provider} size={28} /> : <span className="add-kind-t3" aria-hidden>T3</span>}
             <span className="add-kind-text">
               <b>{x.label}</b>
               <span>{x.what}</span>
@@ -194,6 +210,7 @@ export function AddAgent({ onDone }: { onDone(): void }) {
   const ui = useUi();
   const { agents, t3, host } = useAvailable();
   const claude = useClaude();
+  const vendors = useVendors();
   const posted = usePosted();
   const roster = useRoster();
   const ready = readyCharacters(roster);
@@ -223,9 +240,11 @@ export function AddAgent({ onDone }: { onDone(): void }) {
   useEffect(() => {
     void refreshAvailable();
     void refreshClaude();
+    void refreshVendors();
     const t = setInterval(() => {
       void refreshAvailable();
       void refreshClaude();
+      void refreshVendors();
     }, 4000);
     return () => clearInterval(t);
   }, []);
@@ -240,11 +259,13 @@ export function AddAgent({ onDone }: { onDone(): void }) {
   const tk = T3_KINDS.find((x) => x.id === t3Pick);
   const t3Way: T3WayId | null = tk ? (t3WayPick && tk.ways.some((w) => w.id === t3WayPick) ? t3WayPick : (tk.ways.find((w) => t3AgentFor(tk, w.id, agents)?.ready)?.id ?? tk.ways[0].id)) : null;
 
+  const vendorId = vendorOfKindId(kind);
   const found: AvailableAgent | undefined = useMemo(() => {
     if (kind === "claude") return claudeAgentFor(claudeWay, agents, older);
+    if (vendorId) return agents.find((a) => a.key === `api:${vendorId}`);
     if (kind === "t3" && tk && t3Way) return t3AgentFor(tk, t3Way, agents);
     return undefined;
-  }, [kind, claudeWay, tk, t3Way, agents, older]);
+  }, [kind, vendorId, claudeWay, tk, t3Way, agents, older]);
   // T3's own agent for this one, even one it has switched off (it isn't offered as available until it's on)
   const t3Agent: T3Agent | undefined = kind !== "t3" || !tk ? undefined : found?.key.startsWith("t3:") ? host?.agents.find((a) => `t3:${a.id}` === found.key) : host?.agents.find((a) => a.driver === T3_DRIVER[tk.id]);
   const t3On = t3 === "running";
@@ -291,7 +312,7 @@ export function AddAgent({ onDone }: { onDone(): void }) {
     setBusy("add");
     try {
       // a new seat with a name of its own: its character is chosen for that name, so a second Claude doesn't re-dress the first
-      const own = (found.key === "claude-api" || found.key === "claude-fed") && seatModelPick ? seatModelPick : undefined;
+      const own = (found.key === "claude-api" || found.key === "claude-fed" || found.key.startsWith("api:")) && seatModelPick ? seatModelPick : undefined;
       const seat = await postAgent(place, found.key, own);
       const who = seat?.alias ?? found.name;
       if (picked) await chooseAvatar(who, picked.id).catch(() => {});
@@ -581,8 +602,14 @@ export function AddAgent({ onDone }: { onDone(): void }) {
   // how each kind stands, for its row in step 1
   const claudeReady = CLAUDE_WAYS.map((w) => claudeAgentFor(w.id, agents, older)).find((a) => a?.ready);
   const t3Ready = agents.filter((a) => a.key.startsWith("t3:") && a.ready);
-  const kindWords = (id: KindId): { ok: boolean; words: string } =>
-    id === "claude"
+  const kindWords = (id: KindId): { ok: boolean; words: string } => {
+    const v = vendorOfKindId(id);
+    if (v) {
+      const a = agents.find((x) => x.key === `api:${v}`);
+      if (a?.ready) return { ok: true, words: here.has(a.key) ? "ready · one here already" : "ready" };
+      return { ok: false, words: !vendors.loaded ? "asking…" : vendors.older || !a ? "needs a newer server" : "needs a key" };
+    }
+    return id === "claude"
       ? claudeReady
         ? { ok: true, words: here.has(claudeReady.key) ? "ready · one here already" : "ready" }
         : { ok: false, words: !claude.loaded ? "asking…" : "3 ways to connect" }
@@ -591,6 +618,7 @@ export function AddAgent({ onDone }: { onDone(): void }) {
           ? { ok: true, words: `${t3Ready.length} ready in T3` }
           : { ok: false, words: "T3 is running" }
         : { ok: false, words: t3 === "starting" ? "T3 is starting" : "T3 is off" };
+  };
 
   const kindLabel = KINDS.find((x) => x.id === kind)?.label;
   return (
@@ -607,7 +635,7 @@ export function AddAgent({ onDone }: { onDone(): void }) {
         <button type="button" className="add-link" onClick={() => setKind(null)}>
           {kindLabel} · change
         </button>,
-        <KindList kind={kind} words={kindWords} onPick={(id) => (setKind(id), setFormError(null))} />,
+        <KindList kind={kind} words={kindWords} onPick={(id) => (setKind(id), setFormError(null), setSeatModel(null))} />,
       )}
 
       {step(
@@ -615,7 +643,10 @@ export function AddAgent({ onDone }: { onDone(): void }) {
         "Connect",
         !kind ? "wait" : "open",
         "after choosing the kind",
-        <div className="add-connect" data-add-connect={connected ? "ready" : kind === "claude" ? claudeWay : (t3Way ?? "none")}>
+        <div className="add-connect" data-add-connect={connected ? "ready" : kind === "claude" ? claudeWay : vendorId ? `vendor-${vendorId}` : (t3Way ?? "none")}>
+          {vendorId && (
+            <VendorConnect id={vendorId} vendor={vendors.list.find((v) => v.vendor === vendorId)} ready={connected} admin={admin} seatModel={seatModelPick} onSeatModel={setSeatModel} />
+          )}
           {kind === "claude" && (
             <>
               <p className="add-note">Three ways to run Claude. Pick one; each says how it stands right now.</p>

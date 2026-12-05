@@ -23,6 +23,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { AgentKind } from "@foundation/protocol";
 import { apiClient, apiKey, defaultKind, defaultModel, federationState, runtimeOfKind, scrub } from "./agentkinds.ts";
+import { VENDORS, vendorFailure, vendorFetch, vendorKey, vendorModel, vendorOfKind, type Vendor } from "./vendors.ts";
 import { childOptions, execFileChild, execFileSyncChild, execFileText, spawnChild, type ChildOptions, type ChildProcess, type ExecFileOptions, type ExecFileSyncOptions, type SpawnOptions } from "./child.ts";
 import { randomBytes } from "node:crypto";
 import { writeFileSync, rmSync } from "node:fs";
@@ -58,12 +59,15 @@ You are speaking as the Shiba — the guide people meet on Foundation's Today pa
 - Warm, calm, direct. You're a companion, not a cheerleader.`;
 
 /** what the agent is told about where it is: the board, or (the Shiba) the person's Today */
-function contextBlock(opts: { boardId: string; user: UserInfo; persona?: "shiba"; chat?: ChatTurn }) {
+function contextBlock(opts: { boardId: string; user: UserInfo; persona?: "shiba"; chat?: ChatTurn; focus?: string | null }) {
   if (opts.chat) return opts.chat.context;
   const access = canWrite(opts.user.id, opts.boardId) ? "" : ' access="view only — read and answer; do not try to change the board"';
   if (opts.persona === "shiba") return `<today person="${opts.user.name}"${access}>\n${todayDigest(todayFor(opts.user))}\n</today>`;
-  return `<board name="${opts.boardId}" person="${opts.user.name}"${access}>\n${boardDigest(opts.boardId)}\n</board>`;
+  // a line from a node's terminal (the neuron view): the node, its inputs and outputs, as the board has them (focus.ts)
+  const focus = opts.focus ? focusBlock(opts.boardId, opts.focus) : "";
+  return `<board name="${opts.boardId}" person="${opts.user.name}"${access}>\n${boardDigest(opts.boardId)}\n</board>${focus ? `\n\n${focus}` : ""}`;
 }
+import { focusBlock } from "./focus.ts";
 import { trailNote } from "./worktrail.ts";
 import { describeCrewWork, joinCrew, leaveCrew, setDoing, setThought, type CrewMember, seatName } from "./crew.ts";
 import { setHelperStarter } from "./tools.ts";
@@ -221,6 +225,10 @@ export function runtimeFor(kind: AgentKind): { runtime: AgentRuntime } | { error
     return c.ok ? { runtime } : { error: `The subscription runtime can't start: ${c.reason}\nThis seat runs on the Claude sign-in on Foundation's server, and never falls back to an API key.` };
   }
   if (runtime === "api") return apiKey().key ? { runtime } : { error: "This seat runs on Foundation's Anthropic API key, and none is set: an admin adds one in Settings → Agents. It never falls back to the Claude subscription." };
+  if (runtime === "vendor") {
+    const v = vendorOfKind(kind)!;
+    return vendorKey(v) ? { runtime } : { error: `This seat runs on ${VENDORS[v].company}'s API, and no key is set: an admin adds one in Settings → Agents. It never falls back to another model.` };
+  }
   const fed = federationState();
   return fed.configured ? { runtime } : { error: fed.why ?? "Federated identity isn't set up." };
 }
@@ -259,6 +267,8 @@ export async function runAgent(opts: {
   as?: string;
   /** the section it was asked in (the route checked it is one of this board's); null/absent: the grid */
   section?: string | null;
+  /** the node it was asked from (a card or section on this board, the route checked): its terminal in the neuron view */
+  focus?: string | null;
   runId?: string;
   /** the visible agent doing this run */
   crew?: CrewMember;
@@ -319,6 +329,7 @@ export async function runAgent(opts: {
     // the Shiba's talk is the person's own, not the board's
     if (!opts.crew?.lead && opts.persona !== "shiba" && !opts.chat && canWrite(opts.user.id, opts.boardId)) editBoard(opts.boardId, "agent", (doc) => logActivity(doc, { who: opts.user.name, role: "human", text: `asked the agent: ${opts.prompt.slice(0, 140)}` }));
     if (runtime === "api" || runtime === "federated") await runApi(opts, emit, kind, runtime);
+    else if (runtime === "vendor") await runVendor(opts, emit, vendorOfKind(kind)!);
     else if (runtime === "script") await runScript(opts, emit, { boardId: opts.boardId, actor: opts.crew?.name ?? opts.chat?.agent ?? "Foundation Agent", userId: opts.user.id, crew: opts.crew?.id, door: "agent-run" });
     else await runSubscription(opts, emit, runId);
     finish?.(opts.signal.aborted ? "stopped" : "done");
@@ -715,6 +726,100 @@ function apiFailure(e: unknown, kind: AgentKind): string {
   if (e instanceof Anthropic.RateLimitError) return "Anthropic is rate-limiting this key right now (429). Try again in a minute.";
   if (e instanceof Anthropic.APIError) return `The Anthropic API answered ${e.status ?? "with an error"}: ${scrub(e.message).slice(0, 400)}`;
   return scrub((e as Error)?.message ?? String(e));
+}
+
+// ---------- vendor runtime: models from other labs on their OpenAI-compatible APIs (vendors.ts) ----------
+
+type ChatMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+const vendorHistories = new Map<string, ChatMessage[]>();
+
+/** the board tools as Chat Completions functions (the same tools, schemas and gates as Claude's) */
+export function vendorTools(mode: "code" | "all" = agentToolsMode()) {
+  return apiTools(mode).map((t) => ({ type: "function" as const, function: { name: t.name, description: (t.description ?? "").slice(0, 1000), parameters: t.input_schema } }));
+}
+
+/**
+ * One turn on a vendor's API: the same system prompt, board context, tools (each through runTool with the run's own
+ * context, so every gate is the same) and silence watchdog as Claude on the API. Not streamed: what it says arrives
+ * with each step. A seat of one vendor only ever reaches that vendor, on the key the server holds.
+ */
+async function runVendor(opts: Parameters<typeof runAgent>[0], emit: (e: AgentEvent) => void, v: Vendor) {
+  const model = opts.model || vendorModel(v);
+  if (!model) throw new Error(`No ${VENDORS[v].label} model is chosen yet: an admin picks one in Settings → Agents.`);
+  const key = `${v}:${convKey(opts)}`;
+  const history = vendorHistories.get(key) ?? [];
+  history.push({ role: "user", content: `${opts.prompt}${youTag(opts.crew)}\n\n${contextBlock(opts)}` });
+  const ctx: ToolCtx = { boardId: opts.boardId, actor: opts.crew?.name ?? opts.chat?.agent ?? "Foundation Agent", userId: opts.user.id, crew: opts.crew?.id, door: "agent-run" };
+  const toolsMode = agentToolsMode();
+  const tools = vendorTools(toolsMode);
+  const system = SYSTEM + (opts.persona === "shiba" ? SHIBA : "") + (opts.chat?.system ?? "") + (toolsMode === "code" ? CODE_MODE_NOTE : "");
+  let usage = { input: 0, output: 0 };
+  const quiet = silenceMs();
+  const who = VENDORS[v].company;
+
+  for (let step = 0; step < 24; step++) {
+    if (opts.signal.aborted) throw new Error("stopped");
+    emit({ type: "status", status: step === 0 ? "thinking" : "working" });
+    let res: Response;
+    try {
+      res = await vendorFetch(v, "/chat/completions", { body: { model, messages: [{ role: "system", content: system }, ...history], tools, tool_choice: "auto" }, signal: opts.signal, timeoutMs: quiet });
+    } catch (e) {
+      if (opts.signal.aborted) throw new Error("stopped");
+      if ((e as Error)?.name === "AbortError") throw new Error(`${who}'s API sent nothing for ${Math.round(quiet / 1000)} s, so the run was stopped. Try again in a moment.`);
+      throw new Error(`Couldn't reach ${who}'s API: ${scrub((e as Error)?.message ?? String(e)).slice(0, 300)}`);
+    }
+    if (!res.ok) throw new Error(await vendorFailure(v, res));
+    const json = (await res.json()) as {
+      choices?: Array<{ finish_reason?: string; message?: { content?: string | null; reasoning_content?: string | null; tool_calls?: Array<{ id: string; type?: string; function?: { name?: string; arguments?: string } }> } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    usage = { input: usage.input + (json.usage?.prompt_tokens ?? 0), output: usage.output + (json.usage?.completion_tokens ?? 0) };
+    const choice = json.choices?.[0];
+    const msg = choice?.message;
+    if (!msg) throw new Error(`${who}'s API answered with no message.`);
+    if (msg.reasoning_content) emit({ type: "thinking", text: msg.reasoning_content });
+    if (msg.content) emit({ type: "text", text: msg.content });
+    const calls = (msg.tool_calls ?? []).filter((c) => c?.id && c.function?.name);
+    history.push({ role: "assistant", content: msg.content ?? null, ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.function!.name!, arguments: c.function!.arguments ?? "{}" } })) } : {}) });
+    if (choice?.finish_reason === "content_filter") throw new Error("The model declined this request.");
+    if (!calls.length) break;
+    const results = await Promise.all(
+      calls.map(async (c) => {
+        const name = c.function!.name!;
+        let input: unknown = {};
+        try {
+          input = JSON.parse(c.function!.arguments || "{}");
+        } catch {
+          emit({ type: "tool_result", name, ok: false, summary: "its arguments weren't JSON" });
+          return { role: "tool" as const, tool_call_id: c.id, content: "Error: the arguments weren't valid JSON. Call the tool again with a JSON object." };
+        }
+        emit({ type: "tool", name, input });
+        try {
+          const out = await runTool(ctx, name, input);
+          // a picture in the result is described, not sent (not every vendor takes images in a tool's answer)
+          const { text } = toolContent(out, false);
+          emit({ type: "tool_result", name, ok: true, summary: text.slice(0, 200) });
+          return { role: "tool" as const, tool_call_id: c.id, content: text.slice(0, 60_000) };
+        } catch (e) {
+          const message = (e as Error).message;
+          emit({ type: "tool_result", name, ok: false, summary: message });
+          return { role: "tool" as const, tool_call_id: c.id, content: `Error: ${message}` };
+        }
+      }),
+    );
+    history.push(...results);
+  }
+  // bounded like Claude's: older turns fall off whole (a turn starts at a person's message)
+  while (history.length > 60) {
+    const next = history.findIndex((m, i) => i > 0 && m.role === "user");
+    history.splice(0, next > 0 ? next : history.length);
+  }
+  vendorHistories.set(key, history);
+  emit({ type: "done", runtime: "vendor", usage });
 }
 
 // ---------- subscription runtime (Claude Code, T3-style session) ----------

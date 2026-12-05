@@ -21,7 +21,11 @@ const STANDIN = `http://127.0.0.1:${process.env.E2E_SLACK_PORT ?? 4440}/e2e/page
 type Panel = { id: string; name: string; panel: string; url?: string; via?: string; seenAt?: number; sectionId: string };
 type Store = { getState(): { panels: Record<string, Panel>; sections: Record<string, { id: string; name: string; host?: string }> } };
 const state = (p: Page) => p.evaluate(() => (window as unknown as { __foundation: Store }).__foundation.getState());
-const toToday = (p: Page) => p.evaluate(() => void (window.location.hash = "#/today"));
+// Today, on its Apps tab (2026-12-03: the panel has tabs; the apps are a tab of their own)
+const toToday = async (p: Page) => {
+  await p.evaluate(() => void (window.location.hash = "#/today"));
+  await p.locator('[data-today-tab-btn="apps"]').click();
+};
 
 let admin: Page;
 let ctx: BrowserContext;

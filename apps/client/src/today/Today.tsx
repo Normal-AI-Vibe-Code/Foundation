@@ -16,7 +16,8 @@ import { listen, voiceAvailable, type Listening } from "../lib/voice";
 import { api } from "../lib/api";
 import { floorInsets, useUi } from "../state/ui";
 import { openAppOnGrid } from "../lib/openApp";
-import { ask, loadToday, readHyperForm, restoreConversation, saveCompanyGoal, saveGoal, setHeard, stopAsking, useToday, wordsLevel, type CompanyApp, type CompanyGoal, type FocusItem, type Goal, type Mood } from "./model";
+import { ask, assignTodo, findNotes, loadAssign, loadSuperAdmins, loadToday, readHyperForm, restoreConversation, saveCompanyGoal, saveGoal, setHeard, setSuperAdmin, stopAsking, useToday, wordsLevel, type CompanyApp, type CompanyGoal, type FocusItem, type Goal, type Mood } from "./model";
+import { TodayPanel, type TodayActions } from "./TodayPanel";
 import { deployTone, deployWords, hyperformLine, shouldRead, type HyperFormState } from "./hyperformLogic";
 import { connectHyperForm } from "./hyperformConnect";
 import { goToPlace, plainPress } from "../lib/goPlace";
@@ -26,7 +27,7 @@ import { openNotice, seeAllNotices, useNotices as useChatNotices } from "../chat
 import { unseenCount } from "../chat/notifyLogic";
 import { setListFolded } from "../chat/pins";
 import { restOf } from "../chat/logic";
-import { NoticeList, placeHref, todayNotices, type TodayNotice } from "./TodayNotices";
+import { placeHref, todayNotices, type TodayNotice } from "./TodayNotices";
 import "./today.css";
 
 // ---------- the Shiba ----------
@@ -105,13 +106,16 @@ export function FocusRow({ item, pointed }: { item: FocusItem; pointed?: boolean
 }
 
 /** a goal with its progress: the person's own, or (with `owner`) one of the company's */
-export function GoalRow({ goal, pointed, onDone }: { goal: Goal | CompanyGoal; pointed?: boolean; onDone?: () => void }) {
+export function GoalRow({ goal, pointed, onDone, compact }: { goal: Goal | CompanyGoal; pointed?: boolean; onDone?: () => void; compact?: boolean }) {
   const done = goal.status === "done";
   const due = goal.dueAt ? new Date(goal.dueAt).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : null;
   const owner = "owner" in goal ? goal.owner : null;
-  const bits = [owner ? `Carried by ${owner}` : null, goal.detail || null].filter(Boolean).join(" · ");
+  const from = "assignedBy" in goal ? goal.assignedBy : null;
+  const bits = [owner ? `Carried by ${owner}` : null, from ? `From ${from}` : null, compact ? null : goal.detail || null].filter(Boolean).join(" · ");
+  // a todo has no progress to show: it's done or it isn't
+  const todo = "kind" in goal && goal.kind === "todo";
   return (
-    <div className="today-goal" data-done={done || undefined} data-pointed={pointed || undefined} data-company={owner !== null || undefined}>
+    <div className="today-goal" data-done={done || undefined} data-pointed={pointed || undefined} data-company={owner !== null || undefined} data-todo={todo || undefined} data-compact={compact || undefined}>
       <button type="button" className="today-check" aria-pressed={done} aria-label={done ? `${goal.title} is done` : `Mark “${goal.title}” done`} data-tip={done ? "Done" : onDone ? "Mark done" : undefined} onClick={onDone} disabled={done || !onDone}>
         {done ? "✓" : ""}
       </button>
@@ -124,11 +128,13 @@ export function GoalRow({ goal, pointed, onDone }: { goal: Goal | CompanyGoal; p
             {bits}
           </span>
         )}
-        <span className="today-bar" aria-label={`${Math.round(goal.progress * 100)}%`}>
-          <span style={{ width: `${Math.round(goal.progress * 100)}%` }} />
-        </span>
+        {!todo && (
+          <span className="today-bar" aria-label={`${Math.round(goal.progress * 100)}%`}>
+            <span style={{ width: `${Math.round(goal.progress * 100)}%` }} />
+          </span>
+        )}
       </div>
-      <span className="today-goal-pct">{Math.round(goal.progress * 100)}%</span>
+      {todo ? <span /> : <span className="today-goal-pct">{Math.round(goal.progress * 100)}%</span>}
     </div>
   );
 }
@@ -139,10 +145,12 @@ export function AppRow({ app, status, pointed }: { app: CompanyApp; status?: "ok
   const deployed = deployWords(app.deploy);
   const tone = status && status !== "unknown" ? status : deployTone(app.deploy);
   const dotTip = status && status !== "unknown" ? (status === "ok" ? "Live" : "Not answering") : tone === "bad" ? "Its last deploy on HyperForm didn't go through" : tone === "warn" ? "Deploying on HyperForm" : "Live on HyperForm";
+  // its status sits on its mark, at the corner, like a person's presence on their face
   const body = (
     <>
-      <span className="today-glyph" aria-hidden>
-        {app.glyph}
+      <span className="today-glyph" aria-hidden={!(app.url && tone)}>
+        <span aria-hidden>{app.glyph}</span>
+        {app.url && tone && <i className="today-dot" data-tone={tone} title={dotTip} aria-label={dotTip} />}
       </span>
       <span className="today-row-text">
         <span className="today-row-title">{app.name}</span>
@@ -151,7 +159,6 @@ export function AppRow({ app, status, pointed }: { app: CompanyApp; status?: "ok
           {deployed && <span className="today-deploy" data-tone={deployTone(app.deploy)}> · {deployed}</span>}
         </span>
       </span>
-      {app.url && tone ? <i className="today-dot" data-tone={tone} title={dotTip} /> : <span />}
     </>
   );
   if (!app.url)
@@ -160,13 +167,13 @@ export function AppRow({ app, status, pointed }: { app: CompanyApp; status?: "ok
         {body}
       </span>
     );
-  // the row opens it in the person's own browser; ⤢ opens it in Foundation, as a section of the grid in use
+  // one card: the card opens it in the person's own browser; ⤢, inside the card on hover, opens it in Foundation
   return (
-    <span className="today-app-pair" data-app={app.id}>
-      <a className="today-row today-app" href={app.url} target="_blank" rel="noreferrer" data-pointed={pointed || undefined} data-tip={`Open ${app.name} in your browser`}>
+    <span className="today-app-pair" data-app={app.id} data-pointed={pointed || undefined}>
+      <a className="today-row today-app" href={app.url} target="_blank" rel="noreferrer" data-tip={`Open ${app.name} in your browser`}>
         {body}
       </a>
-      <button type="button" className="top-btn today-app-open" onClick={() => openAppOnGrid(app)} aria-label={`Open ${app.name} in Foundation`} data-tip="Open in Foundation: a section of your grid, live when you're near it" data-app-open={app.id}>
+      <button type="button" className="today-app-open" onClick={() => openAppOnGrid(app)} aria-label={`Open ${app.name} in Foundation`} data-tip="Open in Foundation: a section of your grid, live when you're near it" data-app-open={app.id}>
         ⤢
       </button>
     </span>
@@ -266,8 +273,6 @@ export function Today({ user }: { user: UserInfo }) {
     return () => ro.disconnect();
   }, []);
   const [draft, setDraft] = useState("");
-  const [goalDraft, setGoalDraft] = useState("");
-  const [companyDraft, setCompanyDraft] = useState("");
   const [status, setStatus] = useState<Record<string, "ok" | "warn">>({});
   const listening = useRef<Listening | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -326,9 +331,6 @@ export function Today({ user }: { user: UserInfo }) {
   const last = lastAny && !lastAny.restored ? lastAny : undefined;
   const running = last?.status === "running";
   const pointed = useMemo(() => new Set(t.pointed), [t.pointed]);
-  const active = today?.goals.filter((g) => g.status === "active") ?? [];
-  const company = today?.company ?? { goals: [], canSet: false };
-  const companyActive = company.goals.filter((g) => g.status === "active");
   const first = today?.person.first ?? user.name.split(/\s+/)[0];
 
   // what was said to you: the bell's list (ChatForm) and the notes that tag you (the grids)
@@ -442,80 +444,34 @@ export function Today({ user }: { user: UserInfo }) {
 
       <aside className="today-state" aria-label="Today">
         <h2 className="today-panel-title">Today</h2>
-        {/* the company's goals first: what everyone here is working towards, then what wants you */}
-        {(companyActive.length > 0 || company.canSet || company.goals.length > 0) && (
-          <section className="today-group" aria-label="Company goals">
-            <h2 className="f-eyebrow">
-              Company goals <span className="today-count">{companyActive.length}</span>
-            </h2>
-            {company.goals.length === 0 && <p className="today-empty">No company goals yet. Set the few things everyone here is working towards: they open every Today and every new tab.</p>}
-            {company.goals.map((g) => (
-              <GoalRow key={g.id} goal={g} pointed={pointed.has(g.id)} onDone={company.canSet ? () => void saveCompanyGoal({ id: g.id, status: "done", progress: 1 }) : undefined} />
-            ))}
-            {company.canSet && (
-              <form
-                className="today-add"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!companyDraft.trim()) return;
-                  const title = companyDraft;
-                  setCompanyDraft("");
-                  void saveCompanyGoal({ title });
-                }}
-              >
-                <input value={companyDraft} onChange={(e) => setCompanyDraft(e.target.value)} placeholder="Set a company goal…" aria-label="Set a company goal" />
-              </form>
-            )}
-          </section>
-        )}
-
-        {/* what was said to you, each a press from where it was said (the bell beside Today holds the same list) */}
-        <NoticeList
-          rows={notices}
-          unseen={unseen}
-          busy={!today || (chatOn && said.busy && !said.list.length)}
-          pointed={pointed}
-          onOpen={openTodayNotice}
-          onAll={listed ? seeAllNotices : undefined}
-          onSeeAll={
-            listed
-              ? () => {
-                  setListFolded(false);
-                  goChat("chat", restOf({ view: "mentions" }));
-                }
-              : undefined
-          }
+        <TodayPanel
+          data={{
+            today,
+            wants: todos,
+            notices: {
+              rows: notices,
+              unseen,
+              busy: !today || (chatOn && said.busy && !said.list.length),
+              onOpen: openTodayNotice,
+              onAll: listed ? seeAllNotices : undefined,
+              onSeeAll: listed
+                ? () => {
+                    setListFolded(false);
+                    goChat("chat", restOf({ view: "mentions" }));
+                  }
+                : undefined,
+            },
+            appStatus: status,
+            pointed,
+            hyperform: today?.hyperform,
+          }}
+          actions={TODAY_ACTIONS}
         />
-
-        <section className="today-group">
-          <h2 className="f-eyebrow">
-            Todos <span className="today-count">{today ? todos.length + active.length : "…"}</span>
-          </h2>
-          {today && todos.length === 0 && <p className="today-empty">Nothing is waiting on you. Asks, stages you own and new files on your grids will show up here.</p>}
-          {todos.map((f) => <FocusRow key={f.id} item={f} pointed={pointed.has(f.id)} />)}
-          {today?.goals.map((g) => <GoalRow key={g.id} goal={g} pointed={pointed.has(g.id)} onDone={g.source === "foundation" ? () => void saveGoal({ id: g.id, status: "done", progress: 1 }) : undefined} />)}
-          <form
-            className="today-add"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!goalDraft.trim()) return;
-              const title = goalDraft;
-              setGoalDraft("");
-              void saveGoal({ title });
-            }}
-          >
-            <input value={goalDraft} onChange={(e) => setGoalDraft(e.target.value)} placeholder="Add a todo…" aria-label="Add a todo" />
-          </form>
-          {today && <p className="today-source" data-connected={today.sources.dataroom.connected || undefined}>{today.sources.dataroom.note}</p>}
-        </section>
-
-        <section className="today-group">
-          <h2 className="f-eyebrow">Apps</h2>
-          {today?.apps.filter((a) => a.id !== "foundation").map((a) => <AppRow key={a.id} app={a} status={a.connector ? (status[a.connector] ?? "unknown") : undefined} pointed={pointed.has(a.id)} />)}
-          {today?.hyperform && <HyperFormLine state={today.hyperform} />}
-        </section>
       </aside>
       </div>
     </div>
   );
 }
+
+/** what the Today panel does, against this server */
+const TODAY_ACTIONS: TodayActions = { saveGoal, saveCompanyGoal, findNotes, loadSuperAdmins, setSuperAdmin, loadAssign, assignTodo };

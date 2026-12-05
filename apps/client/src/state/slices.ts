@@ -66,7 +66,11 @@ export function sheetWiresSlice(st: AppState) {
   for (const t of Object.values(st.tables)) tables += `${t.id}@${t.sectionId},`;
   let maps = "";
   for (const m of Object.values(st.maps)) maps += `${m.id}<${m.sourceTableId ?? ""}@${m.sectionId},`;
-  return { grid: st.grid, tables, maps, open: openSection(st) };
+  // what else a formula can read by name: only its being there and its section, never its place or its words
+  let others = "";
+  for (const g of [st.notes, st.panels, st.media]) for (const o of Object.values(g)) others += `${o.id}@${o.sectionId},`;
+  for (const sec of Object.values(st.sections)) others += `${sec.id},`;
+  return { grid: st.grid, tables, maps, others, open: openSection(st) };
 }
 
 /**

@@ -55,6 +55,7 @@
 import { childOptions, spawnChild, type ChildProcess, type SpawnOptions } from "./child.ts";
 import { workFolder } from "./childenv.ts";
 import { isCsvName, parseCsv } from "./csvdata.ts";
+import { MAX_PICTURE_BYTES, type Grabbed } from "./richcells.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -1586,11 +1587,29 @@ export interface PageTable {
 /**
  * Runs in the page (an isolated world): every table the page shows (a <table>, or an ARIA table or grid), outermost
  * only, with at least two columns and a row. Cells are their text, cut at 400 characters; at most `max` rows each.
- * It reads; it presses nothing.
+ * A cell that shows a picture is `img::<its alt or words>::<its address>`, one that links to a file
+ * `file::<words>::<address>`, one that is only a link its address (richcells.ts reads them). It reads; it presses
+ * nothing.
  */
 const READ_TABLES = String.raw`(function (max) {
   function text(el) {
     return String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 400);
+  }
+  var FILE_EXT = /\.(pdf|step|stp|stl|iges|igs|dxf|dwg|sldprt|sldasm|f3d|3mf|obj|glb|gltf|zip|xlsx?|docx?|csv|tsv|txt|md)$/i;
+  function cellOf(ce) {
+    var t = text(ce);
+    var img = ce.querySelector("img");
+    var src = img && (img.currentSrc || img.src);
+    if (src && img.naturalWidth !== 1) return "img::" + String(img.alt || t || "picture").replace(/::/g, ":").slice(0, 80) + "::" + src;
+    var a = ce.querySelector("a[href]");
+    if (a) {
+      var u = a.href;
+      var path = "";
+      try { path = new URL(u).pathname; } catch (e) {}
+      if (/^https?:/i.test(u) && (a.hasAttribute("download") || FILE_EXT.test(path))) return "file::" + String(t || a.getAttribute("download") || decodeURIComponent(path.split("/").pop() || "file")).replace(/::/g, ":").slice(0, 120) + "::" + u;
+      if (/^https?:/i.test(u) && (!t || t === u)) return u;
+    }
+    return t;
   }
   function shown(el) {
     var r = el.getClientRects();
@@ -1638,7 +1657,7 @@ const READ_TABLES = String.raw`(function (max) {
       for (var c = 0; c < cellEls.length; c++) {
         var ce = cellEls[c];
         if (ce.tagName === "TH" || ce.getAttribute("role") === "columnheader") heads++;
-        cells.push(text(ce));
+        cells.push(ce.tagName === "TH" || ce.getAttribute("role") === "columnheader" ? text(ce) : cellOf(ce));
       }
       if (!head && (heads === cellEls.length || (native && row.parentElement && row.parentElement.tagName === "THEAD"))) { head = cells; continue; }
       rows.push(cells);
@@ -1675,7 +1694,10 @@ const READ_TABLES = String.raw`(function (max) {
  * sockets looking at this card is theirs), or an agent acting for the person who let agents use the browser. It
  * starts nothing: with no browser, no such page open, or no leave, it answers a sentence saying what to do.
  */
-export async function readCardTables(page: { board: string; card: string }, who: { userId: string; person: boolean }): Promise<{ url: string; title: string; tables: PageTable[] } | { why: string }> {
+export async function readCardTables(
+  page: { board: string; card: string },
+  who: { userId: string; person: boolean },
+): Promise<{ url: string; title: string; tables: PageTable[]; grab: (url: string) => Promise<Grabbed | null> } | { why: string }> {
   const r = run;
   if (!r || r.over) return { why: "Its live page isn't open. Go live on the card first: the tables are read from the page as you see it." };
   const tabs = [...r.tabs.values()].filter((t) => t.card?.board === page.board && t.card.card === page.card);
@@ -1710,7 +1732,32 @@ export async function readCardTables(page: { board: string; card: string }, who:
     named.add(l.name);
     csvs.push(csvPageTable(l.name, text));
   }
-  return { ...read, tables: [...csvs.filter((t) => t.columns.length && t.rows.length), ...read.tables] };
+  return { ...read, tables: [...csvs.filter((t) => t.columns.length && t.rows.length), ...read.tables], grab: (url) => grabInPage(r, tab, url) };
+}
+
+/** a picture the page shows, fetched inside the page (its own sign-in), as bytes; null when it doesn't answer */
+async function grabInPage(r: Run, tab: Tab, url: string): Promise<Grabbed | null> {
+  if (r.over) return null;
+  try {
+    const world = await r.cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: tab.frame, worldName: "foundation-pictures" }, tab.session);
+    const v = await r.cdp.send<{ result: { value?: { mime: string; b64: string } | null } }>(
+      "Runtime.evaluate",
+      {
+        expression: `fetch(${JSON.stringify(url)}, { credentials: "include" }).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {
+          if (!b || b.size > ${MAX_PICTURE_BYTES} || b.type.indexOf("image/") !== 0) return null;
+          return new Promise(function (done) { var f = new FileReader(); f.onload = function () { done({ mime: b.type, b64: String(f.result).split(",")[1] || "" }); }; f.onerror = function () { done(null); }; f.readAsDataURL(b); });
+        }).catch(function () { return null; })`,
+        contextId: world.executionContextId,
+        awaitPromise: true,
+        returnByValue: true,
+      },
+      tab.session,
+    );
+    const got = v.result?.value;
+    return got && got.b64 ? { mime: got.mime, body: Buffer.from(got.b64, "base64") } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** a CSV as one of a page's tables: its file name is its title */

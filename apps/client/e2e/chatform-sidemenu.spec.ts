@@ -103,14 +103,16 @@ test("a conversation pulled into the side menu, kept on the server, opened full 
   await ada.page.goto("/#/chat/chat");
   await chatLoaded(ada.page);
   await expect(ada.page.locator(".chat-head-name")).toHaveText("general", { timeout: 15_000 });
-  await expect(ada.page.locator(".side-pane")).toHaveCount(0);
+  // in ChatForm the folded menu is a rail of icons (2026-12-04): the menu itself is away
+  await expect(ada.page.locator("[data-side-rail]")).toBeVisible();
+  await expect(ada.page.locator(".side-pane:not(.side-rail)")).toHaveCount(0);
   const general = (await store(ada.page)).channels;
   const generalId = Object.values(general).find((c) => c.name === "general")!.id;
 
   // she pulls #general out of the list: to the window's edge (the side menu opens), then over it, and lets go
   const row = await centre(ada.page, `.chat-sidebar [data-channel-row="${generalId}"]`);
   await pull(ada.page, row, [{ x: row.x + 30, y: row.y + 10 }, { x: 8, y: row.y + 40 }, { x: 120, y: 260 }], { shot: "01_slip-in-hand-over-menu-night" });
-  await expect(ada.page.locator(".side-pane")).toBeVisible();
+  await expect(ada.page.locator(".side-pane:not(.side-rail)")).toBeVisible();
   await expect(ada.page.locator('[data-pane-seg="chats"]')).toHaveClass(/is-on/);
   await expect(pins(ada.page)).toHaveCount(1);
   await expect(pins(ada.page).first()).toHaveAttribute("data-chat-pin-name", "general");

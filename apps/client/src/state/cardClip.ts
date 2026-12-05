@@ -52,10 +52,12 @@ const PANEL_DROP = ["huddle", "home", "sessionId", "machine", "vm", "status"] as
 
 /** a card as it goes on the clipboard, or why it can't (pure) */
 export function clipOf(obj: AnyObject, cells: Record<string, string> = {}): { clip: ClipCard } | { refuse: string } {
-  const base = { ...obj } as AnyObject & { createdBy?: string; pinned?: boolean };
-  // the copy is the person's, not the agent's that made the first; pinning is one to a section
+  const base = { ...obj } as AnyObject & { createdBy?: string; pinned?: boolean; side?: "left" | "right" };
+  // the copy is the person's, not the agent's that made the first; pinning is one to a section, and a copy isn't
+  // docked to the side the first stands at
   delete base.createdBy;
   delete base.pinned;
+  delete base.side;
   if ("panel" in obj) {
     const why = KEPT[obj.panel];
     if (why) return { refuse: why };

@@ -235,7 +235,8 @@
   min-width: var(--fig-w);
   display: flex;
   flex-direction: column;
-  align-items: center;
+  /* the bar and the figure share a left edge (2026-12-02): a name wider than its figure grows the seat to the right */
+  align-items: flex-start;
 }
 /* the window a figure shows through: it ends at the edge, and the figure is taller than it */
 .council-crop {
@@ -296,12 +297,15 @@
 
 /* ---------- over each head: one bar (2026-11-24, Josh: "one unified bar above the agent's head") ----------
    Opaque paper, a hairline and the lift shadow, never glass; over the stage canvas (z 2) and every figure */
+/* 2026-12-02 (Josh: "bring the pill closer to the top left of the agent"): the bar stands on the figure's top-left
+   corner, tucked a little down over it, not centred high over the head */
 .council-head {
   position: relative;
-  z-index: 6;
+  z-index: 8;
+  align-self: stretch;
   display: flex;
-  justify-content: center;
-  margin-bottom: var(--space-2);
+  justify-content: flex-start;
+  margin-bottom: calc(-1 * var(--space-2));
   animation: council-marks-in var(--dur-pane) var(--ease-out-soft) both;
   animation-delay: calc(var(--i) * 55ms + 260ms);
 }
@@ -315,7 +319,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  max-width: 220px;
+  max-width: 240px;
   border-radius: var(--radius-pill);
   background: var(--color-raise);
   box-shadow:
@@ -336,13 +340,14 @@
     var(--shadow-lift),
     0 0 0 1.5px var(--crew);
 }
+/* room for the mark, the name and the marks after it (2026-12-02: "more padding in it") */
 .council-bar-who {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
-  height: 26px;
-  padding: 0 var(--space-3) 0 var(--space-1);
+  height: 34px;
+  padding: 0 var(--space-5) 0 6px;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -359,7 +364,7 @@
 .council-mark-name {
   flex: 0 1 auto;
   min-width: 0;
-  font: 600 var(--text-12) / 1 var(--font-sans);
+  font: 600 var(--text-13) / 1 var(--font-sans);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -509,21 +514,36 @@
 .council-bar-wrap {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
 }
+/* pressed: grows from the head's bottom-left corner, where the pill stood, up and to the right */
 .council-bar-wrap.is-saying {
   position: absolute;
   z-index: 9;
-  left: 50%;
+  left: 0;
   bottom: 0;
   width: max(100%, 304px);
-  translate: -50% 0;
   gap: var(--space-2);
 }
 .council-bar-say {
   width: 100%;
+  border-radius: var(--radius-pill);
   animation: council-say-in var(--dur-quick) var(--ease-out-soft) both;
+}
+/* the pill become the line: no fade of its own, the clip opening from the pill's outline is the motion (SeatBar) */
+.council-bar-say.is-morph {
+  animation: none;
+}
+.council-bar-say.is-morph .council-say {
+  height: 40px;
+  padding-left: 9px;
+  gap: var(--space-3);
+}
+.council-say-lead {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
 }
 @keyframes council-say-in {
   from {

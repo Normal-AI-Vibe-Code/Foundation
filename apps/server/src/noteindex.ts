@@ -36,7 +36,7 @@ const previewOf = (md: string) =>
 export function indexNotes(boardId: string, doc: Y.Doc) {
   const m = boardMaps(doc);
   const sections = new Map([...m.sections.entries()]);
-  const rows = [...m.objects.values()].filter((o) => o.kind === "note" && m.sections.has(o.sectionId));
+  const rows = [...m.objects.values()].filter((o) => o.kind === "note" && !o.line && m.sections.has(o.sectionId)); // a Text is not a note (protocol NoteDoc.line)
   // its own transaction, unless one is open (a write inside one is part of it)
   const own = !(db as unknown as { isTransaction?: boolean }).isTransaction;
   if (own) db.exec("begin");

@@ -10,8 +10,9 @@
  *  - **Seen** is this device's (localStorage, per server and person): pressing a notice, Mark all read, and my read
  *    mark in the channel passing the message.
  *  - **Being told**: when one arrives and I'm not looking at that conversation, a desktop notification through the
- *    web Notification API: who, and the first line. Off until a person turns it on in Settings → General (the
- *    browser's question is asked from that press, never on load); a muted conversation never tells; pressing the
+ *    web Notification API: who, and the first line. Off until a person turns it on: ChatForm asks once on this
+ *    device's first visit (a card in its corner, Turn on or Not now), and Settings → General turns it on or off
+ *    after (the browser's question is asked from that press, never on load); a muted conversation never tells; pressing the
  *    notification brings this window forward and opens the message.
  *  - The window's title carries the count in front ("(3) Foundation — Today"), and the app's badge where the
  *    browser has one.
@@ -192,6 +193,8 @@ function onEvent(ev: ChatEvent) {
 // ---------------------------------------------------------------- being told (this device)
 
 const TELL_KEY = "chatform-tell";
+/** this device has answered the first-run question (ChatForm's nudge, or the Settings switch): it isn't asked again */
+const ASKED_KEY = "chatform-tell-asked";
 const tellSubs = new Set<() => void>();
 
 export function tellPermission(): TellPermission {
@@ -207,15 +210,31 @@ export function tellOn(): boolean {
   }
 }
 
-let tellSnap = { on: false, permission: "default" as TellPermission };
+export function tellAsked(): boolean {
+  try {
+    return localStorage.getItem(ASKED_KEY) === "1";
+  } catch {
+    return true; // a private window: never nag
+  }
+}
+
+/** Not now on ChatForm's first-run nudge: kept on this device; Settings → General still turns it on */
+export function setTellAsked() {
+  try {
+    localStorage.setItem(ASKED_KEY, "1");
+  } catch { /* private window */ }
+  tellSubs.forEach((f) => f());
+}
+
+let tellSnap = { on: false, permission: "default" as TellPermission, asked: true };
 function tellState() {
-  const on = tellOn(), permission = tellPermission();
-  if (tellSnap.on !== on || tellSnap.permission !== permission) tellSnap = { on, permission };
+  const on = tellOn(), permission = tellPermission(), asked = tellAsked();
+  if (tellSnap.on !== on || tellSnap.permission !== permission || tellSnap.asked !== asked) tellSnap = { on, permission, asked };
   return tellSnap;
 }
 
-/** Settings → General: is this device told, and what the browser says about it */
-export function useTell(): { on: boolean; permission: TellPermission } {
+/** Settings → General and ChatForm's first-run nudge: is this device told, what the browser says, and has it been asked */
+export function useTell(): { on: boolean; permission: TellPermission; asked: boolean } {
   return useSyncExternalStore(
     (fn) => {
       tellSubs.add(fn);
@@ -241,6 +260,7 @@ export async function setTell(on: boolean): Promise<TellPermission> {
   try {
     if (on && permission === "granted") localStorage.setItem(TELL_KEY, "on");
     else localStorage.removeItem(TELL_KEY);
+    localStorage.setItem(ASKED_KEY, "1");
   } catch { /* private window */ }
   tellSubs.forEach((f) => f());
   return permission;

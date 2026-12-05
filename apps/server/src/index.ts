@@ -17,19 +17,22 @@ import { one } from "./db.ts";
 import { HttpError, json, parseCookies, readJson, Router, sse, type Req } from "./http.ts";
 import { AGENT_TOKEN_DAYS, chatSessionFor, clearSession, createSession, devSignInRefusal, GOOGLE_STATE_COOKIE, googleCallback, googleSignIn, googleStart, hashToken, isAllowed, requireUser, setSessionCookie, signIn, upsertUser, userFromRequest } from "./auth.ts";
 import { BUILT_IN_APPS, SPACE_KINDS, cleanTheme, isPageKind, boardEpoch, cleanFolder, cleanPageUrl, createBoardRow, editBoard, ensureBoardRow, getBoard, isBoardOpen, listBoards, presence, setBoardParent, updateBoardRow, type SpaceKind } from "./boards.ts";
-import { gridNotesFor, makeNotePage, renameNoteBody } from "./notes.ts";
+import { gridNotesFor, gridTablesFor, makeNotePage, renameNoteBody } from "./notes.ts";
+import { backfillTableIndex } from "./tableindex.ts";
 import { backfillNoteIndex } from "./noteindex.ts";
 import { archiveFile, listFiles, reindexFilesIfNeeded, requireFileVisible, serveFile, uploadFile } from "./files.ts";
 import { integrationStatus, searchAll } from "./search.ts";
 import { listApps, probeApp, saveApp } from "./apps.ts";
 import { checkRepo, repoCommits, repoInfo, repoReadme } from "./github.ts";
 import { localProjects, LOCAL_GRID_ID, readSource, SourceRefused } from "./gitsource.ts";
+import { isFocus } from "./focus.ts";
 import { companySnapshot, connectorEvents, followTwinNow, readConnector, watchFactoryForm, watchFactoryTwin } from "./connectors.ts";
 import { forgetTwin, startFactoryForm, TWIN_CONNECTOR } from "./factorytwin.ts";
 import { createAsk, listAsks, resolveAsk, startHermes } from "./hermes.ts";
 import { getJob, jobShown, listJobs, startJob } from "./jobs.ts";
 import { claudeAccount, followRun, listSessions, pickRuntime, runtimes, seatRuns, sessionTurns, settleOrphanRuns, startRun, stopAllRuns, stopEveryRun, stopRun } from "./agent.ts";
 import { apiState, claudeModels, clearApiKey, federationState, setApiKey, setDefaultModel, setFederation } from "./agentkinds.ts";
+import { clearVendorKey, parseVendor, setVendorKey, setVendorModel, vendorModels, vendorStates } from "./vendors.ts";
 import { t3Thread, t3Threads } from "./t3.ts";
 import { hostTerminals, requestHostTerminal } from "./hostterm.ts";
 import { cardPageOf, hostBrowserRunning, requestHostBrowser } from "./hostbrowser.ts";
@@ -50,7 +53,7 @@ import { huddleArchive, huddleForInvite, huddleRoutes, transcriptText, type NewH
 import { boardLink, channelHistory, channelInfo, inviteText, listChannels, postMessage, shareText, SlackError, slackStatus } from "./slack.ts";
 import { appendSection, boardMaps, huddleStateOf } from "@foundation/protocol";
 import { migrateAllBoards } from "./migrate.ts";
-import { companyApps, saveCompanyGoal, saveGoal, setProfile, todayFor, type CompanyGoalInput, type GoalInput } from "./today.ts";
+import { assignTodo, companyApps, isSuperAdmin, notesToLink, peopleToAssign, saveCompanyGoal, saveGoal, setProfile, setSuperAdmin, superAdmins, todayFor, todosAssignedBy, type CompanyGoalInput, type GoalInput } from "./today.ts";
 import { hyperformState, link as hyperformLink, readHyperForm, unlinkHyperForm } from "./hyperform.ts";
 import * as flowform from "./flowform.ts";
 import { approvePlace, bringFromPlace, listPlace, listPlaces, removePlace } from "./places.ts";
@@ -132,6 +135,8 @@ r.get("/auth/config", (req) => {
   return { google: doors.google, devLogin: doors.devLogin, flowform: doors.flowform ? { url: flowform.flowformUrl() } : undefined, invite: doors.invite, provider: googleSignIn() ? "google" : "flowform", hosted: flowform.hostedServer(), version: SERVER_VERSION, minClient: minClient() || null };
 });
 r.get("/api/me", (req) => ({ user: userFromRequest(req) }));
+// a person's own photo (profile.ts): their own session only, an archived upload on no board; a viewer may (it writes no board: READ_POSTS)
+(await import("./profile.ts")).profileRoutes(r);
 /** what on this computer has a shell now, if anything: dev sign-in waits until it stops (auth.ts devSignInRefusal) */
 function shellRunning(): string | false {
   if (t3HostRunning()) return "T3";
@@ -333,6 +338,10 @@ r.get("/api/boards", (req) => {
  */
 r.get("/api/notes", (req) => {
   return { grids: gridNotesFor(requireUser(req)) };
+});
+/** Every grid's tables, for the side menu's Tables (tableindex.ts): the same grids, the same rule. Reads nothing else. */
+r.get("/api/tables", (req) => {
+  return { grids: gridTablesFor(requireUser(req)) };
 });
 r.get("/api/boards/:id/epoch", (req) => {
   requireBoard(requireUser(req), req.params.id);
@@ -612,6 +621,56 @@ r.post("/api/places/:id/bring", async (req) => {
   if (!path) throw new HttpError(400, "which file?");
   const file = await bringFromPlace(u, req.params.id, path, board);
   return { file: { ...file, url: `/files/${file.id}` } };
+});
+
+// ---------- CAD projects as grids (projectpack.ts, docs/project-packages.md) ----------
+
+/** import a project package; the same package again updates its grid, which the person must be able to write */
+async function importAsPerson(u: UserInfo, pkg: import("./projectpack.ts").ProjectPackage) {
+  const { boardIdForProject, importProject } = await import("./projectpack.ts");
+  const id = boardIdForProject(pkg.manifest.id);
+  if (listBoards().some((b) => b.id === id)) {
+    requireBoard(u, id);
+    requireWriter(u, id);
+  }
+  return { report: await importProject(pkg, { userId: u.id, name: u.name }) };
+}
+/** a project package as a zip in the body: a person's own press (it makes a grid) */
+r.post("/api/projects/import", async (req) => {
+  const u = requirePerson(req, "Importing a project");
+  const { packageFromZip, PackageError, MAX_PACKAGE } = await import("./projectpack.ts");
+  const body = await readBody(req, Math.min(MAX_PACKAGE, 512 * 1024 * 1024));
+  if (!body.length) throw new HttpError(400, "send the package's zip as the body");
+  try {
+    return await importAsPerson(u, packageFromZip(body, req.query.get("name") ?? "upload"));
+  } catch (e) {
+    if (e instanceof PackageError) throw new HttpError(400, e.message);
+    throw e;
+  }
+});
+/** Vision's Model Library on this computer (visionlib.ts; LOCAL_ONLY): its designs, to pick from */
+r.get("/api/vision/modelform", async (req) => {
+  requireUser(req);
+  const { readLibrary } = await import("./visionlib.ts");
+  const { boardIdForProject } = await import("./projectpack.ts");
+  const lib = readLibrary();
+  const boards = new Set(listBoards().map((b) => b.id));
+  return { ...lib, designs: lib.designs.map((d) => ({ ...d, board: boards.has(boardIdForProject(`vision:modelform:${d.id}`)) ? boardIdForProject(`vision:modelform:${d.id}`) : null })) };
+});
+/** designs from Vision's Model Library as a grid: { designs: [id…], name? } */
+r.post("/api/vision/modelform/import", async (req) => {
+  const u = requirePerson(req, "Importing from Vision");
+  const body = await readJson<{ designs?: unknown; name?: unknown }>(req);
+  const ids = Array.isArray(body.designs) ? body.designs.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
+  if (!ids.length) throw new HttpError(400, "which designs?");
+  const { packageFromLibrary } = await import("./visionlib.ts");
+  let pkg;
+  try {
+    pkg = packageFromLibrary(ids, { name: typeof body.name === "string" && body.name.trim() ? body.name.trim() : undefined });
+  } catch (e) {
+    throw new HttpError(404, (e as Error).message);
+  }
+  return importAsPerson(u, pkg);
 });
 
 // ---------- search ----------
@@ -1176,6 +1235,36 @@ r.delete("/api/agents/claude/federation", async (req) => {
   if (confirm !== true) throw new HttpError(400, "Forgetting federated identity needs confirm: true.");
   return { federated: setFederation(u, null) };
 });
+// ---------- models from other labs, by API (vendors.ts): OpenAI, Gemini, Kimi, Amazon ----------
+// the same rules as Claude's key: a person reads how each stands, an admin in person sets, picks or forgets; the key is
+// never in a response (last4 at most), a log line or a URL
+r.get("/api/agents/vendors", (req) => {
+  requirePerson(req, "Reading how the model vendors are set up");
+  return { vendors: vendorStates() };
+});
+r.on("PUT", "/api/agents/vendors/:vendor/key", async (req) => {
+  const u = claudeAdmin(req, "Setting a model vendor's API key");
+  const v = parseVendor(req.params.vendor);
+  const { key, region } = await readJson<{ key?: unknown; region?: unknown }>(req);
+  return { vendor: await setVendorKey(u, v, key, region) };
+});
+r.delete("/api/agents/vendors/:vendor/key", async (req) => {
+  const u = claudeAdmin(req, "Forgetting a model vendor's API key");
+  const v = parseVendor(req.params.vendor);
+  const { confirm } = await readJson<{ confirm?: unknown }>(req);
+  if (confirm !== true) throw new HttpError(400, "Forgetting the key needs confirm: true. Seats that run on it stop until another is added.");
+  return { vendor: clearVendorKey(u, v) };
+});
+r.get("/api/agents/vendors/:vendor/models", async (req) => {
+  requirePerson(req, "Listing a model vendor's models");
+  return vendorModels(parseVendor(req.params.vendor));
+});
+r.on("PUT", "/api/agents/vendors/:vendor/model", async (req) => {
+  const u = claudeAdmin(req, "Choosing a model vendor's model");
+  const v = parseVendor(req.params.vendor);
+  const { model } = await readJson<{ model?: unknown }>(req);
+  return { vendor: await setVendorModel(u, v, model) };
+});
 r.post("/api/boards/:id/agents", async (req) => {
   const u = requireUser(req);
   requireBoard(u, req.params.id);
@@ -1183,7 +1272,7 @@ r.post("/api/boards/:id/agents", async (req) => {
   const { place, agent, model } = await readJson<{ place?: string; agent?: string; model?: unknown }>(req);
   if (!place || !agent) throw new HttpError(400, "place (a section id, or * for the grid) and agent required");
   // a seat's own model (claude-api, claude-federated only; postAgent refuses it for the others)
-  return postAgent(req.params.id, place, agent, u, await seatModel(model));
+  return postAgent(req.params.id, place, agent, u, await seatModel(model, agent));
 });
 r.post("/api/boards/:id/agents/remove", async (req) => {
   const u = requireUser(req);
@@ -1289,6 +1378,8 @@ r.get("/api/today", (req) => todayFor(requireUser(req)));
 r.post("/api/today/goals", async (req) => {
   const u = requireUser(req);
   const g = await readJson<GoalInput>(req);
+  // a goal linked to a note: a note on a grid this person can see
+  requireBoard(u, g.board);
   try {
     return { goal: saveGoal(u.id, g) };
   } catch (e) {
@@ -1307,6 +1398,40 @@ r.post("/api/today/company-goals", async (req) => {
   if (key) {
     companyGoalRequests.set(key, out);
     if (companyGoalRequests.size > 500) companyGoalRequests.delete(companyGoalRequests.keys().next().value!);
+  }
+  return out;
+});
+// notes a goal can be linked to: ones on grids this person can see
+r.get("/api/today/notes", (req) => {
+  const u = requireUser(req);
+  return { notes: notesToLink(u, req.query.get("q") ?? "") };
+});
+// super admins: who they are (anyone signed in may read the list), and a super admin adds or takes one off, in person
+r.get("/api/today/super-admins", (req) => {
+  const u = requireUser(req);
+  return { superAdmins: superAdmins(), me: isSuperAdmin(u) };
+});
+r.post("/api/today/super-admins", async (req) => {
+  const u = requirePerson(req, "Changing who is a super admin");
+  const b = await readJson<{ email?: string; remove?: boolean }>(req);
+  return { superAdmins: setSuperAdmin(u, b.email ?? "", b.remove === true) };
+});
+// todos a super admin gives: to whom (everyone signed in), what they gave, and a new one
+r.get("/api/today/assign", (req) => {
+  const u = requirePerson(req, "Assigning todos");
+  if (!isSuperAdmin(u)) throw new HttpError(403, "Only a super admin assigns todos.");
+  return { people: peopleToAssign(), assigned: todosAssignedBy(u.id) };
+});
+const assignRequests = new Map<string, unknown>();
+r.post("/api/today/assign", async (req) => {
+  const u = requirePerson(req, "Assigning a todo");
+  const b = await readJson<{ to?: string; title?: string; detail?: string; dueAt?: number | null; request_id?: string }>(req);
+  const key = b.request_id ? `${u.id}:${b.request_id}` : null;
+  if (key && assignRequests.has(key)) return assignRequests.get(key);
+  const out = { todo: assignTodo(u, String(b.to ?? ""), b), assigned: todosAssignedBy(u.id) };
+  if (key) {
+    assignRequests.set(key, out);
+    if (assignRequests.size > 500) assignRequests.delete(assignRequests.keys().next().value!);
   }
   return out;
 });
@@ -1441,7 +1566,7 @@ r.get("/api/t3host/presets", (req) => {
 // in-process (agent.ts startRun), not through this route. Still in READ_POSTS: a viewer who is a person may ask
 r.post("/api/agent", async (req, res) => {
   const user = requirePerson(req, "Asking the agent");
-  const body = await readJson<{ board?: string; prompt?: string; session?: string; persona?: string; as?: string; seat?: string; section?: string }>(req);
+  const body = await readJson<{ board?: string; prompt?: string; session?: string; persona?: string; as?: string; seat?: string; section?: string; focus?: string }>(req);
   if (!body.prompt?.trim()) throw new HttpError(400, "say something");
   requireBoard(user, body.board || "company");
   // the section it was asked in (the timeline places the run there): one of this grid's, or none
@@ -1449,6 +1574,12 @@ r.post("/api/agent", async (req, res) => {
   if (body.section !== undefined && body.section !== null && body.section !== "") {
     if (typeof body.section !== "string" || !boardMaps(getBoard(body.board || "company").doc).sections.has(body.section)) throw new HttpError(400, "No such section on this grid");
     section = body.section;
+  }
+  // the node it was asked from (a node's terminal): a card or section on this grid; the server says what it is (focus.ts)
+  let focus: string | null = null;
+  if (body.focus !== undefined && body.focus !== null && body.focus !== "") {
+    if (typeof body.focus !== "string" || !isFocus(body.board || "company", body.focus)) throw new HttpError(400, "No such card or section on this grid");
+    focus = body.focus;
   }
   // which seat it's for (its id, or the name it goes by): how it runs is that seat's kind as this server knows it,
   // never a runtime the request names (a `runtime` in the body is not read). No seat: the server's own default
@@ -1460,7 +1591,7 @@ r.post("/api/agent", async (req, res) => {
   const send = sse(res);
   const session = body.session && /^ses_[a-z0-9]{6,24}$/.test(body.session) ? body.session : undefined;
   // the run lives on the server: closing this stream detaches, it doesn't stop it
-  const r = startRun({ boardId: body.board || "company", user, prompt: body.prompt, kind, model: seat?.model, session, persona: body.persona === "shiba" ? "shiba" : undefined, as: body.as, section });
+  const r = startRun({ boardId: body.board || "company", user, prompt: body.prompt, kind, model: seat?.model, session, persona: body.persona === "shiba" ? "shiba" : undefined, as: body.as, section, focus });
   await new Promise<void>((done) => {
     const detach = followRun(r.id, user.id, send, done);
     res.on("close", () => (detach?.(), done()));
@@ -1551,7 +1682,7 @@ function requestActor(req: Req): ScopeActor | null {
  * and preferences (their goals, profile and settings are theirs, not a board's). The board is the
  * route's :id, or ?board=, else the person's account role decides.
  */
-const READ_POSTS = [/^\/api\/agent$/, /^\/api\/agent\/runs\/[^/]+\/stop$/, /^\/api\/agent\/token$/, /^\/api\/boards\/[^/]+\/tools\//, /^\/api\/boards\/[^/]+\/people$/, /^\/api\/ws-ticket$/, /^\/api\/chat-session$/, /^\/api\/today\//, /^\/api\/hyperform\/(link|unlink|refresh)$/, /^\/api\/prefs$/, /^\/api\/flowform\/(?!rooms\/[^/]+\/pull$|files\/[^/]+\/bring$)/, /^\/api\/chat\//];
+const READ_POSTS = [/^\/api\/agent$/, /^\/api\/agent\/runs\/[^/]+\/stop$/, /^\/api\/agent\/token$/, /^\/api\/boards\/[^/]+\/tools\//, /^\/api\/boards\/[^/]+\/people$/, /^\/api\/ws-ticket$/, /^\/api\/chat-session$/, /^\/api\/today\//, /^\/api\/hyperform\/(link|unlink|refresh)$/, /^\/api\/prefs$/, /^\/api\/me\/photo$/, /^\/api\/flowform\/(?!rooms\/[^/]+\/pull$|files\/[^/]+\/bring$)/, /^\/api\/chat\//];
 function gateWrites(req: Req, path: string) {
   if (req.method === "GET" || req.method === "OPTIONS" || !path.startsWith("/api/")) return;
   if (READ_POSTS.some((p) => p.test(path))) return;
@@ -1653,6 +1784,7 @@ server.on("upgrade", (req, socket, head) => {
 reindexFilesIfNeeded();
 // the side menu's Notes: boards not opened since the notes index began are read once, after the server is up
 setTimeout(() => backfillNoteIndex(isBoardOpen), 1500).unref?.();
+setTimeout(() => backfillTableIndex(isBoardOpen), 1700).unref?.();
 watchFactoryForm();
 watchFactoryTwin();
 // the Vision loop: bring back what hand-off threads export, and ask the reviewers once they have

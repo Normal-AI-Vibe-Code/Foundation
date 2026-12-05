@@ -130,7 +130,7 @@
   flex: 1 0 auto;
   min-height: var(--need, 0px);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 28%, 440px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--col-w, clamp(360px, 34%, 760px)) minmax(0, 1fr);
   isolation: isolate;
 }
 .neuron-field {
@@ -1202,4 +1202,616 @@ a.neuron-commit-sha:hover {
   transform-origin: 0 0;
   will-change: transform, opacity;
   overflow: visible;
+}
+
+/* ==== the node, 2026-12-03 (Josh: "more centered … more resizable on both sides"; "the name of the node can be drawn
+   on the background above the node, preserve more of the node card for the image live preview"; "visual connectors
+   to the inputs and outputs … a light grey line with angles"; outputs as taps pulled out of the node; "the terminal
+   on the bottom should be a real terminal. the connection history … another tab") ==== */
+.neuron-column {
+  /* room either side of the card: on the left for its connectors, on the right for its taps, so the card sits in the middle */
+  --tap-w: clamp(104px, 20%, 164px);
+}
+/* its edges: either one widens it, both move */
+.neuron-col-grip {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.neuron-col-grip.is-l {
+  left: -5px;
+}
+.neuron-col-grip.is-r {
+  right: -5px;
+}
+.neuron-col-grip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--color-frost);
+  opacity: 0;
+  transition: opacity var(--dur-quick) var(--ease-out-soft);
+}
+.neuron-col-grip:hover::after,
+.neuron-col-grip:active::after {
+  opacity: 0.5;
+}
+/* its connectors: light grey, angled, under the card */
+.neuron-links {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.neuron-link {
+  fill: none;
+  stroke: var(--color-line-strong);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  transition: stroke var(--dur-quick) var(--ease-out-soft), stroke-width var(--dur-quick) var(--ease-out-soft);
+}
+.neuron-link.is-hot {
+  stroke: var(--color-mist);
+  stroke-width: 1.75;
+}
+.neuron-column-in {
+  z-index: 1;
+}
+.neuron-subject {
+  position: relative;
+  padding-inline: var(--tap-w);
+  justify-content: center;
+  gap: var(--space-3);
+}
+.neuron-subject > .neuron-core-card {
+  margin-block: 0;
+}
+/* its name, drawn large and quiet on the ground above it */
+.neuron-backname {
+  /* on the ground, the column's whole width: not held to the card's */
+  margin: auto calc(-1 * var(--tap-w) + var(--space-4)) 0;
+  padding: 0;
+  font: 600 clamp(28px, 3.2vw, 52px) / 1 var(--font-display);
+  letter-spacing: -0.01em;
+  color: var(--color-line-strong);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+.neuron-subject > .neuron-core-card:last-child {
+  margin-bottom: auto;
+}
+/* the card: its picture first and large, its words a quiet line under it */
+.neuron-core-card {
+  position: relative;
+  z-index: 1;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+.neuron-core-card:not(.has-portrait) {
+  padding: var(--space-4);
+}
+.neuron-core-words {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-inline: var(--space-1);
+}
+.neuron-core-words .neuron-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.neuron-core-card.has-portrait .neuron-portrait img {
+  max-height: min(52vh, 460px);
+}
+/* ---- what it could give: taps on its right edge ---- */
+.neuron-taps {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  top: 50%;
+  translate: 0 -50%;
+  width: var(--tap-w);
+  max-height: 62%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-2) var(--space-3);
+  scrollbar-width: none;
+}
+.neuron-taps-cap {
+  padding-right: var(--space-4);
+  color: var(--color-dim);
+  font: 500 var(--text-11) / 1.4 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: right;
+}
+.neuron-tap {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+  padding: 7px var(--space-4) 7px var(--space-3);
+  border: 1px solid var(--color-line);
+  border-right: 0;
+  border-radius: var(--radius-card) 0 0 var(--radius-card);
+  background: var(--color-raise);
+  color: var(--color-frost);
+  text-align: left;
+  font: inherit;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: translate var(--dur-quick) var(--ease-out-soft), border-color var(--dur-quick) var(--ease-out-soft);
+}
+.neuron-tap:hover {
+  translate: 4px 0;
+  border-color: color-mix(in srgb, var(--tone) 55%, transparent);
+  background: color-mix(in srgb, var(--tone) 8%, var(--color-raise));
+}
+.neuron-tap:active {
+  cursor: grabbing;
+}
+.neuron-tap:focus-visible {
+  outline: 2px solid var(--color-frost);
+  outline-offset: 2px;
+}
+.neuron-tap.is-held,
+.neuron-tap.is-look,
+.neuron-tap.is-why {
+  cursor: default;
+  translate: none;
+  opacity: 0.72;
+}
+.neuron-tap-type {
+  color: var(--tone);
+  font: 600 var(--text-11) / 1.4 var(--font-code);
+}
+.neuron-tap-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 var(--text-12) / 1.4 var(--font-sans);
+}
+.neuron-tap-says {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-dim);
+  font-size: var(--text-11);
+}
+.neuron-tap.is-why .neuron-tap-says {
+  white-space: normal;
+  color: var(--color-mist);
+}
+/* the plug: where it meets the node's edge, in its type's tone */
+.neuron-tap-plug {
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  width: 4px;
+  height: 18px;
+  translate: 0 -50%;
+  border-radius: 2px 0 0 2px;
+  background: var(--tone);
+}
+/* pulled out: it follows the pointer, and says what letting go makes */
+.neuron-tapghost {
+  position: fixed;
+  z-index: 70;
+  translate: 14px -50%;
+  display: grid;
+  gap: 2px;
+  min-width: 180px;
+  max-width: 320px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--tone) 50%, var(--color-line));
+  border-radius: var(--radius-card);
+  background: var(--color-raise);
+  box-shadow: var(--shadow-sheet);
+  color: var(--color-frost);
+  font-size: var(--text-12);
+  pointer-events: none;
+  rotate: -1.5deg;
+  transition: rotate var(--dur-quick) var(--ease-out-soft), border-color var(--dur-quick) var(--ease-out-soft);
+}
+.neuron-tapghost > span:not(.neuron-tap-type) {
+  color: var(--color-dim);
+}
+.neuron-tapghost.is-out {
+  rotate: 0deg;
+  border-color: var(--tone);
+}
+.neuron-tapghost.is-out > span:not(.neuron-tap-type) {
+  color: var(--tone);
+}
+.neuron-tapghost .neuron-sample {
+  margin-top: var(--space-2);
+}
+.neuron-sample-img > i,
+.neuron-sample-file > i {
+  font-style: normal;
+  color: var(--color-mist);
+}
+/* a tap pulled out as a node of its own can go back */
+.neuron-node.is-made .neuron-node-body {
+  position: relative;
+}
+.neuron-node-close {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-dim);
+  font-size: var(--text-11);
+  cursor: pointer;
+}
+.neuron-node-close:hover {
+  background: var(--color-line);
+  color: var(--color-frost);
+}
+/* ---- its pane: a terminal, its connections over time, where its code lives, what happened ---- */
+.neuron-pane {
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 120px;
+  border-top: 1px solid var(--color-line-strong);
+  background: var(--color-panel);
+}
+.neuron-pane-grip {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.neuron-pane-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3) 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.neuron-pane-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--color-dim);
+  font: 500 var(--text-12) var(--font-sans);
+  cursor: pointer;
+}
+.neuron-pane-tab:hover,
+.neuron-pane-tab[aria-selected="true"] {
+  color: var(--color-frost);
+}
+.neuron-pane-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-frost);
+}
+.neuron-pane-count {
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-line);
+  color: var(--color-mist);
+  font-size: var(--text-11);
+}
+.neuron-pane-more {
+  margin-left: auto;
+  height: 24px;
+  white-space: nowrap;
+}
+.neuron-pane-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.neuron-pane-body[hidden] {
+  display: none;
+}
+.neuron-pane-body.is-terminal {
+  overflow: hidden;
+  background: var(--color-abyss);
+}
+.neuron-pane-body > .neuron-console-lines {
+  padding-top: var(--space-3);
+}
+.neuron-pane-body > .neuron-record {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.neuron-pane-body .neuron-wires {
+  max-height: none;
+}
+/* ---- a pulled table being placed: the stage steps back under the map ---- */
+.neuron-scroll {
+  position: relative;
+}
+.neuron-stage {
+  transform-origin: 50% 40%;
+  transition: scale var(--dur-lift) var(--ease-move), opacity var(--dur-lift) var(--ease-out-soft), filter var(--dur-lift) var(--ease-out-soft);
+}
+.neuron-stage.is-placing {
+  scale: 0.9;
+  opacity: 0.35;
+  filter: saturate(0.6);
+  pointer-events: none;
+}
+/* folded: the taps are a list under the node */
+.neuron-stage.is-narrow .neuron-subject {
+  padding-inline: var(--space-5);
+}
+.neuron-stage.is-narrow .neuron-taps {
+  position: static;
+  translate: none;
+  width: auto;
+  max-height: none;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  padding: var(--space-3) var(--space-5);
+}
+.neuron-stage.is-narrow .neuron-tap {
+  border-right: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+@media (prefers-reduced-motion: reduce) {
+  .neuron-stage,
+  .neuron-tap,
+  .neuron-tapghost,
+  .neuron-link {
+    transition: none;
+  }
+}
+
+/* ---- the node's terminal (NeuronTerminal.tsx) ---- */
+.neuron-term {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.neuron-term-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+}
+.neuron-term-modes {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+}
+.neuron-term-mode {
+  height: 22px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-dim);
+  font: 500 var(--text-11) var(--font-sans);
+  cursor: pointer;
+}
+.neuron-term-mode[aria-checked="true"] {
+  background: var(--color-line);
+  color: var(--color-frost);
+}
+.neuron-term-seat {
+  height: 24px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-paper);
+  background: var(--color-raise);
+  color: var(--color-frost);
+  font: 500 var(--text-11) var(--font-sans);
+}
+.neuron-term-who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-dim);
+  font-size: var(--text-11);
+}
+.neuron-term-screen {
+  min-height: 0;
+  padding: 0 0 var(--space-2) var(--space-3);
+  cursor: text;
+}
+.neuron-term-screen .xterm {
+  height: 100%;
+}
+.neuron-term-screen .xterm-viewport {
+  background: transparent !important;
+}
+
+/* ---- where a pulled table goes (Place.tsx): the grid drawn small over the stepped-back stage ---- */
+.neuron-place {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+}
+.neuron-place-sheet {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 100%;
+  padding: var(--space-5);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-pane);
+  background: var(--color-raise);
+  box-shadow: var(--shadow-sheet);
+  animation: neuron-place-in var(--dur-lift) var(--ease-move);
+}
+@keyframes neuron-place-in {
+  from {
+    opacity: 0;
+    scale: 1.06;
+  }
+}
+.neuron-place-head {
+  display: grid;
+  gap: var(--space-1);
+}
+.neuron-place-head > b {
+  font: 600 var(--text-16) / 1.3 var(--font-sans);
+  color: var(--color-frost);
+}
+.neuron-place-hint {
+  color: var(--color-mist);
+  font-size: var(--text-12);
+}
+.neuron-place-map {
+  position: relative;
+  max-width: 100%;
+  border-radius: var(--radius-card);
+  background: var(--color-abyss);
+  outline: 1px solid var(--color-line);
+}
+.neuron-place-sec {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-paper);
+  background: var(--color-panel);
+  color: var(--color-mist);
+  font: 500 var(--text-11) / 1.3 var(--font-sans);
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color var(--dur-quick) var(--ease-out-soft);
+}
+.neuron-place-sec > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.neuron-place-sec.is-here {
+  color: var(--color-frost);
+  border-color: var(--color-mist);
+}
+.neuron-place-sec:hover,
+.neuron-place-sec.is-over {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 16%, var(--color-panel));
+  color: var(--color-frost);
+}
+.neuron-place-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.neuron-place-presses {
+  display: inline-flex;
+  gap: var(--space-2);
+}
+.neuron-place-chip,
+.neuron-place-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--tone);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--tone) 12%, var(--color-raise));
+  color: var(--color-frost);
+  font: 500 var(--text-12) var(--font-sans);
+}
+.neuron-place-chip {
+  cursor: grab;
+  touch-action: none;
+}
+.neuron-place-chip.is-held {
+  opacity: 0.4;
+}
+.neuron-place-chip > i,
+.neuron-place-ghost > i {
+  font-style: normal;
+  color: var(--tone);
+}
+.neuron-place-ghost {
+  position: fixed;
+  z-index: 71;
+  translate: -50% -50%;
+  pointer-events: none;
+  box-shadow: var(--shadow-sheet);
+}
+@media (prefers-reduced-motion: reduce) {
+  .neuron-place-sheet {
+    animation: none;
+  }
+}
+
+/* ---- the node's live view (NodePreview.tsx): a page in a frame, or FactoryForm's twin ---- */
+.neuron-preview {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  max-height: min(52vh, 460px);
+  overflow: hidden;
+}
+.neuron-preview > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+  background: var(--color-panel);
+}
+.neuron-preview.is-twin {
+  aspect-ratio: auto;
+  overflow: auto;
+}
+.neuron-preview.is-refused {
+  aspect-ratio: auto;
+  padding: var(--space-4);
 }

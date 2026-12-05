@@ -93,6 +93,55 @@
   ],
   "cards": [
     {
+      "id": "side-menu-notes-dock",
+      "title": "All Grids first and unfolding, ChatForm's rail, a note's name and bare bar, copy and paste on notes, docking to a section's sides",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "board",
+      "status": "review",
+      "body": "Josh, 2026-12-04. Built (SPEC 0.39, DESIGN 5): All Grids is the side menu's first list and a grid's row unfolds to its grids, notes and sheets by section (shell/GridContents.tsx); in ChatForm the side menu is a rail of icons that opens and folds (state/ui.ts isRail); a note's name is renamed by a double-click on its bar; a bare note's bar is clear and outlined until something on it is under the pointer; Ctrl/Cmd+C and V reach a note's card from inside its words, and Copy, Cut and Paste are on a card's menu; words pasted into a note keep their formatting (Shift for plain); a card docks to its section's left or right side at the section's height, from its menu or by carrying it to the edge with the places drawn (ObjectBaseDoc.side, store.flowAt, lib/dockGuide.ts). Checked: e2e panel-dock.spec.ts (7) in a real browser, chatform-sidemenu.spec.ts updated and passing, npm test 474 and typecheck green. Not on #/design, night only, not in Tauri, WebKit or Rune; the server's layout and tools do not know side docks. See SPEC 7."
+    },
+    {
+      "id": "sheets-formulas-channels",
+      "title": "Tables as sheets, formulas that read the grid, and data channels under the sections",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "tables",
+      "status": "review",
+      "body": "Josh, 2026-12-03: \"a table view of the spreadsheets that are in a grid and a section as well, like the notes feature ... a fully fleshed out spreadsheet app ... can reference other tables and objects within the Foundation Grid ... data channels ... under the sections ... shown more clearly if you roll over one of the outputs or inputs ... the same data flow system\". Built (SPEC 0.36, DESIGN 5 Sheet and 5.1.13): the side menu's Tables (tableindex.ts, GET /api/tables); a table full size (sheets/SheetPage.tsx) with a formula bar, ranges, copy/paste/fill, what a cell reads, names to use and tabs by section; formulas read a column by header, a note, a card's port and a section (engine/evaluate.ts, gridRefs.ts; 65 functions); wires, map bindings and formula references are one list (shell/channels.ts) shared by the wire layers, the nubs, the sheet and the neuron view; both layers rest under the sections and lift from a port or a nub. Checked: formula.test.ts (9), sheet-ops.test.ts (8), channels.test.ts (2), tableindex.test.ts (3), e2e channels.spec.ts (5) and sheets.spec.ts (5) in a real browser; flows, neuron, one-interface, grid-undo and renders specs pass. Not seen in Tauri, WebKit or under Rune; not on Josh's real grids.",
+      "issue": 277
+    },
+    {
+      "id": "formulas-on-the-server",
+      "title": "Compute formulas on the server: read_card, wires out of a cell and search give the value, not the text",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "tables",
+      "status": "review",
+      "body": "Josh, 2026-12-04: \"Yes do that\". Built (SPEC 0.37): the engine moved to packages/protocol/src/sheet (formula, evaluate, workbook, gridNames), the client re-exports it; apps/server/src/sheetvalues.ts computes a board's tables from its document. read_card gives cells as typed and values; a wire out of a cell or a table carries values; search indexes them. Checked: server sheetvalues.test.ts (3), client 472 on the moved engine, e2e sheets, channels, flows. Left (SPEC 7): read_board's outline as typed, no incremental recalculation on the server, not on a real grid or the desktop app's server.",
+      "issue": 278
+    },
+    {
+      "id": "sheet-absolute-refs-formats",
+      "title": "The sheet: absolute references ($A$1), cell formats, column widths, sort and filter",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "tables",
+      "status": "backlog",
+      "body": "SPEC 7 (2026-12-03, sheets) #2 and #3. A copied formula always moves its cells; numbers and dates show as computed; columns are one width; no sort, filter, find or charts in the full-size sheet.",
+      "issue": 279
+    },
+    {
+      "id": "channels-under-rune-tauri",
+      "title": "See the channels under the sections in the Tauri window, in WebKit and under Rune; run the frames check",
+      "kind": "plan",
+      "milestone": "apps",
+      "area": "wires",
+      "status": "backlog",
+      "body": "SPEC 7 (2026-12-03, sheets) #8 and #9. The wire layers now sit at z-index -1 inside the world, under the section cards. Rune draws sections on a canvas: check what shows there. Run PERF_GPU=1 frames with wires lifted and at rest.",
+      "issue": 280
+    },
+    {
       "id": "outlets-pull-into-table",
       "title": "Pull a list out of a card into a table: a connector's lists, a page's tables, and CSV",
       "kind": "plan",
@@ -2803,13 +2852,52 @@
       "issue": 275
     },
     {
+      "id": "council-pill-vendors",
+      "title": "The council's pill on the figure's top-left, roomier, opening into the line when pressed; ChatGPT, Gemini, Kimi and Amazon by API; T3 its own harness",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "agents",
+      "status": "review",
+      "body": "Josh, 2026-12-02: \"The agent council can bring the pill of information closer to the top left of the agent, and should have more padding in it for the agent icon and data and text. It should animate into the text box when clicking on the agent. Also we should have T3 as a separate agent harness, and also add back Gemini, ChatGPT, Kimi, and [Amazon's] open-weight model … which I believe currently only can be operated by API.\" Built (SPEC §0.32): SeatBar on the figure's top-left, 34 px, the pill clip-opening into the line on the spring; vendors.ts + runVendor (OpenAI, Gemini, Moonshot, Bedrock on their OpenAI-compatible APIs, sealed keys, admin in person); the add flow's six kinds; Settings → Agents. Checked: vendors.test.ts 4, council.spec.ts 10. Not verified: a real vendor key; Amazon's endpoint.",
+      "issue": 276
+    },
+    {
+      "id": "today-tabs",
+      "title": "Today in tabs: a dashboard, company goals by super admins, assigned todos, a person's own goals linked to notes",
+      "kind": "plan",
+      "milestone": "today",
+      "area": "today",
+      "status": "review",
+      "body": "Josh, 2026-12-03: \"The Foundation Today panel needs a little clean up. and some sub-tabs. The first tab should show the top company goals which are set by a super admin … Todos should be self set by the account holder, and should be assigned by a super admin. There should be a personal page for everyone that has their goals which can be linked to a note but is set here.\" Plus fields outlined only on roll-over, an app's status on its mark, ⤢ inside its card. Built (SPEC §0.33): TodayPanel.tsx (Overview · Company · Todos · My goals · Notifications · Apps); super_admins (FOUNDATION_SUPER_ADMIN_EMAILS, default josh@formindustries.co, more added on the Company tab); goals.kind todo/goal with assigned_by; /api/today/assign, /super-admins, /notes. Checked: today.test.ts 7, e2e today-tabs.spec.ts, today/pages/extension specs updated. Not verified: a real Shiba turn; the desktop app until main ships.",
+      "issue": 281
+    },
+    {
+      "id": "cad-projects",
+      "title": "CAD projects as grids: the speed drone with its CFD, FEA and parts list, and Vision's Model Library",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "cad",
+      "status": "review",
+      "body": "Josh, 2026-12-02. A foundation.project/1 package (docs/project-packages.md) is imported as a grid: Overview, Model (a 3D card a part), Parts list, a section an analysis (CFD, FEA: results, tables, pictures, result files), Files; the same id again updates the same grid and leaves a person's work alone. Vision's Model Library is read in place (LOCAL_ONLY routes, by sha256), and Vision's tools/export-foundation-project.ts writes the speed drone with its CFD and FEA. 3MF draws on a CAD card. Checked: apps/server/test/projectpack.test.ts (5), network.test.ts; in Chromium with both racers and the Model Library imported, day and night; evidence in docs/evidence/2026-12-03_cad-projects. Left: a button and picker in the app, SolidCraft drawn via its CLI, Vision's Open in Foundation sending files (SPEC §7).",
+      "issue": 282
+    },
+    {
+      "id": "text-primitive",
+      "title": "Text: one line set large, with emoji, animations and particles; not a note",
+      "kind": "plan",
+      "milestone": "ship",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-12-04: a general Text primitive, a single line sized like a PowerPoint text box, not listed in Notes; presentation-focused, with particle effects or animations that interact with other elements, emoji inside, transparent by default. A note card with line: true (components/TextView.tsx). Checked: apps/server/test/notepages.test.ts; e2e/text.spec.ts day and night; docs/evidence/2026-12-04_text/. #/design (Text) shows every state and effect, day and night (03-04 in the evidence). Agents make one with add_text and change its size and effect with update_card (apps/server/test/notepages.test.ts)."
+    },
+    {
       "id": "trackpad-pan-section-lines",
       "title": "A trackpad pan the cards can't catch, smoother; section lines light whole and can be picked to resize together",
       "kind": "plan",
       "milestone": "polish",
       "area": "grid",
       "status": "review",
-      "body": "Josh, 2026-12-04: \"Panning on mac should be smoother with the touch pad, I see using two finger pan gets caught by primitives … the section size changer should be visualized better, highlighting the whole section line that gets affected … select all the vertical or horizontal section lines with ctrl + space + selecting a selection line to make it easier to resize everything.\" Built: lib/wheel.ts (a wheel stream is one gesture: its first event fixes pan or zoom and whose it is; cards inert while the grid has it; one camera write a frame); components/GridGutters.tsx (the whole boundary lights under the pointer and in a drag; click picks a line, Shift adds, ⌃/⌘(+Space)-click picks the axis, dragging moves the picked evenly with the line under the pointer, arrows resize 10/50 px, ⌃/⌘+arrow picks the next, Esc lets go); lib/gridLines.ts dragLines/clickPick/extendPick; store resizeTracks. Checked: test/grid-lines-pick.test.ts (8); in the browser on a data copy, synthetic trackpad stream, hover, picks, drag and keys measured (SPEC §0.32), evidence docs/evidence/2026-12-04_section-lines-trackpad/. A person checks: the feel on a real Mac trackpad and in the desktop app; ⌃+Space / ⌃+arrows may be macOS's (⌘ works the same).",
+      "body": "Josh, 2026-12-04: \"Panning on mac should be smoother with the touch pad, I see using two finger pan gets caught by primitives … the section size changer should be visualized better, highlighting the whole section line that gets affected … select all the vertical or horizontal section lines with ctrl + space + selecting a selection line to make it easier to resize everything.\" Built: lib/wheel.ts (a wheel stream is one gesture: its first event fixes pan or zoom and whose it is; cards inert while the grid has it; one camera write a frame); components/GridGutters.tsx (the whole boundary lights under the pointer and in a drag; click picks a line, Shift adds, ⌃/⌘(+Space)-click picks the axis, dragging moves the picked evenly with the line under the pointer, arrows resize 10/50 px, ⌃/⌘+arrow picks the next, Esc lets go); lib/gridLines.ts dragLines/clickPick/extendPick; store resizeTracks. Checked: test/grid-lines-pick.test.ts (8); in the browser on a data copy, synthetic trackpad stream, hover, picks, drag and keys measured (SPEC §0.40), evidence docs/evidence/2026-12-04_section-lines-trackpad/. A person checks: the feel on a real Mac trackpad and in the desktop app; ⌃+Space / ⌃+arrows may be macOS's (⌘ works the same).",
       "issue": 283
     },
     {
@@ -2819,7 +2907,7 @@
       "milestone": "polish",
       "area": "notes",
       "status": "review",
-      "body": "Josh, 2026-12-04: \"It's hard to resize things on the mac while creating them, especially on notes … make sure we can copy paste things here on the mac using the standard mac shortcuts as well\", \"Copy paste these notes would be helpful\", \"command b to bold in text mode would be helpful\". Built (SPEC §0.33): while a note's toolbar hangs under it, its bottom edge and corners sit at the toolbar's foot (they were hidden) and pulling them keeps the caret; ⌘C copies a card picked by its bar (focus on the shell's <main> no longer blocks it) and the note you're writing in when no words are picked, from the key itself (a copy the page starts) with WebKit's before-events answered for the Edit menu; the clipboard's plain text is the card's words, the marker beside it; ⌘B/⌘I/⌘U taken by the note on the live selection (WebKit has no Format menu in the app), and ⌘B/⌘I wrap ** and * in the markdown; a paste WebKit aims at words nobody is writing in is the grid's. Checked: e2e/note-keys.spec.ts in Chromium and WebKit (6/6), test/note-wrap.test.ts, test/keys.test.ts, card-chrome/files/cad-feed specs. Review: try it in the installed Mac app (WKWebView), including Edit → Copy/Paste from the menu bar.",
+      "body": "Josh, 2026-12-04: \"It's hard to resize things on the mac while creating them, especially on notes … make sure we can copy paste things here on the mac using the standard mac shortcuts as well\", \"Copy paste these notes would be helpful\", \"command b to bold in text mode would be helpful\". Built (SPEC §0.41): while a note's toolbar hangs under it, its bottom edge and corners sit at the toolbar's foot (they were hidden) and pulling them keeps the caret; ⌘C copies a card picked by its bar (focus on the shell's <main> no longer blocks it) and the note you're writing in when no words are picked, from the key itself (a copy the page starts) with WebKit's before-events answered for the Edit menu; the clipboard's plain text is the card's words, the marker beside it; ⌘B/⌘I/⌘U taken by the note on the live selection (WebKit has no Format menu in the app), and ⌘B/⌘I wrap ** and * in the markdown; a paste WebKit aims at words nobody is writing in is the grid's. Checked: e2e/note-keys.spec.ts in Chromium and WebKit (6/6), test/note-wrap.test.ts, test/keys.test.ts, card-chrome/files/cad-feed specs. Review: try it in the installed Mac app (WKWebView), including Edit → Copy/Paste from the menu bar.",
       "issue": 285
     },
     {
@@ -2829,7 +2917,7 @@
       "milestone": "polish",
       "area": "grid",
       "status": "review",
-      "body": "Josh, 2026-12-04: \"after you cancel out of a context menu click it grabs the grid for panning\", \"The formatting right context menu for notes is too long … clean up what happens after you dismiss it without action\", \"another visual indicator below the cursor that you are opening another type of context menu … please do that in other places of the interface as well\". Built (SPEC §0.34): the grid ends a press whose button is up or that became a menu (the Mac opens the menu on the press and its backdrop took the release); every right-click menu has a tab under the pointer naming its kind and which one, rings what it's for while open and blooms a ring under the pointer; a note's menu is four lines of buttons named on roll-over (marks, blocks, clipboard and size, the card's own), walked by the arrows; closed with nothing chosen the note is as it was (written in with its selection, or not with nothing selected). Checked: e2e pointer.spec 3, 3b, 3c and day/night, timeline-live, note-pages; test/menu.test.ts; a pan A/B in the browser pane. Review: right-click around the grid in the Mac app, and dismiss."
+      "body": "Josh, 2026-12-04: \"after you cancel out of a context menu click it grabs the grid for panning\", \"The formatting right context menu for notes is too long … clean up what happens after you dismiss it without action\", \"another visual indicator below the cursor that you are opening another type of context menu … please do that in other places of the interface as well\". Built (SPEC §0.42): the grid ends a press whose button is up or that became a menu (the Mac opens the menu on the press and its backdrop took the release); every right-click menu has a tab under the pointer naming its kind and which one, rings what it's for while open and blooms a ring under the pointer; a note's menu is four lines of buttons named on roll-over (marks, blocks, clipboard and size, the card's own), walked by the arrows; closed with nothing chosen the note is as it was (written in with its selection, or not with nothing selected). Checked: e2e pointer.spec 3, 3b, 3c and day/night, timeline-live, note-pages; test/menu.test.ts; a pan A/B in the browser pane. Review: right-click around the grid in the Mac app, and dismiss."
     }
   ]
 }

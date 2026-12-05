@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 process.env.FOUNDATION_DATA_DIR = mkdtempSync(join(tmpdir(), "foundation-test-"));
 process.env.FOUNDATION_ADMIN_EMAILS = "boss@formindustries.com";
+process.env.FOUNDATION_SUPER_ADMIN_EMAILS = "kai@formindustries.com";
 
 const { run, indexDoc } = await import("../src/db.ts");
 const { upsertUser } = await import("../src/auth.ts");
@@ -114,7 +115,7 @@ test("a viewer keeps their own goals through the tools, and still can't write a 
   await assert.rejects(runTool({ ...ctx, userId: kai.id }, "set_goal", { id: goal.id, status: "done" }), /no such goal of yours/);
 });
 
-test("company goals: everyone reads them, the company board's writers set them, and the owner has it in focus", async () => {
+test("company goals: everyone reads them, a super admin sets them, and the owner has it in focus", async () => {
   const g = saveCompanyGoal(kai, { title: "Fly the PTHP demonstrator", detail: "First hover by Q1", owner: "Ada", dueAt: Date.now() + 30 * 864e5 });
   assert.match(g.id, /^cgoal_/);
   assert.equal(g.board, "company");
@@ -122,8 +123,11 @@ test("company goals: everyone reads them, the company board's writers set them, 
   for (const who of [ada, kai, vic]) assert.deepEqual(todayFor(who).company.goals.map((x) => x.id), [g.id]);
   assert.equal(todayFor(kai).company.canSet, true);
   assert.equal(todayFor(vic).company.canSet, false);
-  assert.throws(() => saveCompanyGoal(vic, { title: "Not mine to set" }), /View only/);
-  assert.throws(() => saveCompanyGoal(vic, { id: g.id, progress: 1 }), /View only/);
+  // a member who isn't a super admin can't either
+  assert.equal(todayFor(ada).company.canSet, false);
+  assert.throws(() => saveCompanyGoal(ada, { title: "Not mine to set" }), /super admin/);
+  assert.throws(() => saveCompanyGoal(vic, { title: "Not mine to set" }), /super admin/);
+  assert.throws(() => saveCompanyGoal(vic, { id: g.id, progress: 1 }), /super admin/);
   // the board it belongs to says so
   assert.ok(boardMaps(getBoard("company").doc).activity.toArray().some((e) => e.who === "Kai" && e.text.includes("Fly the PTHP demonstrator")));
   // whoever carries it sees it in focus, right after their asks; others don't
@@ -132,19 +136,56 @@ test("company goals: everyone reads them, the company board's writers set them, 
   assert.ok(at >= 0 && focus[at].kind === "goal" && focus[at].why.includes("company goal you carry"));
   assert.ok(focus.slice(0, at).every((f) => f.kind === "ask"));
   assert.ok(!focusFor(kai).some((f) => f.kind === "goal"));
-  assert.match(todayDigest(todayFor(vic)), /Company goals \(1; this person can read them, not change them\)/);
+  assert.match(todayDigest(todayFor(vic)), /Company goals \(1; only a super admin sets them\)/);
   // the Shiba sets them through the tool for a writer, and is refused for a viewer
   const ctx = { boardId: "company", actor: "Foundation Agent", userId: kai.id };
   const { goal } = (await runTool(ctx, "set_company_goal", { id: g.id, progress: 0.4, request_id: "r1" })) as { goal: { progress: number } };
   assert.equal(goal.progress, 0.4);
-  await assert.rejects(runTool({ ...ctx, userId: vic.id }, "set_company_goal", { title: "Nope" }), /View only/);
+  await assert.rejects(runTool({ ...ctx, userId: vic.id }, "set_company_goal", { title: "Nope" }), /View only|super admin/);
   // and from another board the Shiba is on, it's still the company board that decides
   run("insert into board_roles (board_id, user_id, role, set_by, set_at) values ('company', ?, 'viewer', ?, ?)", kai.id, ada.id, Date.now());
-  await assert.rejects(runTool({ ...ctx, boardId: "motors" }, "set_company_goal", { title: "Nope" }), /View only/);
+  await assert.rejects(runTool({ ...ctx, boardId: "motors" }, "set_company_goal", { title: "Nope" }), /super admin/);
   run("delete from board_roles where board_id = 'company' and user_id = ?", kai.id);
   // done: it stays in sight a while, out of the owner's focus
   saveCompanyGoal(kai, { id: g.id, status: "done" });
   assert.equal(listCompanyGoals()[0].status, "done");
   assert.equal(listCompanyGoals()[0].progress, 1);
   assert.ok(!focusFor(ada).some((f) => f.kind === "goal"));
+});
+
+test("todos: a person sets their own, a super admin assigns them, and goals stay apart", async () => {
+  const { assignTodo, isSuperAdmin, setSuperAdmin, superAdmins, todosAssignedBy, notesToLink, peopleToAssign } = await import("../src/today.ts");
+  const mine = saveGoal(ada.id, { title: "Book the wind tunnel", kind: "todo" });
+  assert.equal(mine.kind, "todo");
+  assert.equal(mine.assignedBy, null);
+  assert.ok(!listGoals(ada.id).some((g) => g.id === mine.id), "a todo isn't one of their goals");
+  assert.ok(todayFor(ada).todos.some((g) => g.id === mine.id));
+  // only a super admin assigns; the configured one can, a member can't
+  assert.equal(isSuperAdmin(kai), true);
+  assert.equal(isSuperAdmin(ada), false);
+  assert.equal(todayFor(kai).superAdmin, true);
+  assert.throws(() => assignTodo(ada, kai.id, { title: "Do my work" }), /super admin/);
+  const given = assignTodo(kai, ada.id, { title: "Send the Part 33 plan", dueAt: Date.now() + 864e5 });
+  assert.equal(given.assignedBy, "Kai");
+  assert.ok(todayFor(ada).todos.some((g) => g.id === given.id && g.assignedBy === "Kai"));
+  assert.deepEqual(todosAssignedBy(kai.id).map((g) => [g.id, g.to]), [[given.id, "Ada Lovelace"]]);
+  // it's theirs to tick off; the giver can't change it as their own
+  assert.equal(saveGoal(ada.id, { id: given.id, status: "done" }).status, "done");
+  assert.throws(() => saveGoal(kai.id, { id: given.id, status: "active" }), /no such goal of yours/);
+  assert.ok(peopleToAssign().some((p) => p.id === ada.id));
+  // a super admin adds another; a configured one can't be taken off here, nor can you take yourself off
+  assert.throws(() => setSuperAdmin(ada, "ada@formindustries.com"), /super admin/);
+  setSuperAdmin(kai, "Ada@FormIndustries.com");
+  assert.equal(isSuperAdmin(ada), true);
+  assert.deepEqual(superAdmins().map((s) => [s.email, s.fixed]), [["kai@formindustries.com", true], ["ada@formindustries.com", false]]);
+  assert.throws(() => setSuperAdmin(ada, "kai@formindustries.com", true), /server's settings/);
+  assert.throws(() => setSuperAdmin(ada, "ada@formindustries.com", true), /Another super admin/);
+  setSuperAdmin(kai, "ada@formindustries.com", true);
+  assert.equal(isSuperAdmin(ada), false);
+  // a goal links to a note the person can see
+  const notes = notesToLink(ada, "bearing");
+  assert.ok(notes.length >= 1 && notes[0].board === "motors" && /Bearing loads/.test(notes[0].title));
+  const linked = saveGoal(ada.id, { title: "Sign off the bearings", board: notes[0].board, objectId: notes[0].objectId });
+  assert.equal(linked.kind, "goal");
+  assert.equal(linked.objectId, notes[0].objectId);
 });

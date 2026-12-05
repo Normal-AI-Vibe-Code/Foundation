@@ -310,6 +310,8 @@ for (const sql of [
   // note pages (2026-11-26, docs/notes.md): a note page is archived, never deleted; an archived space leaves every list
   "alter table boards add column archived_at integer",
   "alter table users add column flowform_user_id text",
+  // a person's own photo (2026-12-04, profile.ts): a file id in the archive (a file on no board, so everyone signed in sees it); null = initials
+  "alter table users add column photo text",
   // agent sessions: each tab is its own conversation, resumable after a restart
   "alter table agent_runs add column session_id text",
   "alter table agent_runs add column claude_session text",

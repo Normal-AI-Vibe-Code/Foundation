@@ -29,7 +29,7 @@ import { JobWhat } from "../panels/JobWhat";
 import { Mark } from "../brand/Mark";
 import { UpdateCard } from "../update/UpdateCard";
 import { ServerSwitchView, type ServerSwitchViewProps } from "../server/ServerSwitch";
-import { FOLDER_DEFAULT } from "../server/model";
+import { COMPANY_SERVERS_DEFAULT, FOLDER_DEFAULT } from "../server/model";
 import { ServerNoteView, type NetworkSectionProps } from "../server/ServerAbout";
 import type { NetworkSession, ServerInfo } from "../server/info";
 import type { UpdatePhase } from "../update/updater";
@@ -41,12 +41,13 @@ import { CouncilGlyph } from "../characters/CouncilGlyph";
 import { TrailSpecimen } from "../trail/TrailGrid";
 import { TraceView, type TraceRun } from "../characters/RunTrace";
 import type { TrailLane } from "../trail/model";
-import { FitGlyph, LayoutGlyph, OsGlyph } from "../components/SectionView";
-import { MoreGlyph, ToolSheetBody, sectionTools } from "../components/SectionTools";
+import { FitGlyph, LayoutGlyph } from "../components/SectionView";
+import { MoreGlyph, ToolSheetBody, VM_CHOICES, VmGlyph, VmMenuBody, sectionTools } from "../components/SectionTools";
 import { SectionStartBody } from "../components/SectionStartPicker";
 import type { Section } from "../state/store";
 import { ExpandGlyph } from "../components/Fullscreen";
 import { TOOLS } from "../shell/Tools";
+import { ChannelSpecimen, SheetSpecimen } from "./SheetSpecimen";
 import { pipeCrossings, polyline, route, routeSides, sideToward, type Side } from "../shell/wireGeometry";
 import { tunnelGeometry } from "../shell/wireGeometry";
 import { AppChip, AppRow, FocusRow, GoalRow, HyperFormLine, ShibaRoom } from "../today/Today";
@@ -54,6 +55,7 @@ import type { HyperFormState } from "../today/hyperformLogic";
 import type { CompanyApp, CompanyGoal, FocusItem, Goal, Mood } from "../today/model";
 import { IS_NOTICE } from "../today/Today";
 import { NoticeList, todayNotices } from "../today/TodayNotices";
+import { TodayPanel, type TodayActions, type TodayPanelData } from "../today/TodayPanel";
 import { BellButton } from "../chat/Bell";
 import type { Notice, Seen } from "../chat/notifyLogic";
 
@@ -104,6 +106,42 @@ const SAMPLE_HYPERFORM_APPS: CompanyApp[] = [
 ];
 const SAMPLE_HYPERFORM: HyperFormState = { connected: true, server: "dock.apps.normallab.co", readAt: Date.now() - 3 * 60_000, projects: 9, error: null };
 
+const SAMPLE_TODOS: Goal[] = [
+  { id: "t1", title: "Send the Part 33 test plan to the DER", detail: "", status: "active", progress: 0, dueAt: NOW + 2 * 864e5, board: null, objectId: null, source: "foundation", kind: "todo", assignedBy: "Josh Leong" },
+  { id: "t2", title: "Book the wind tunnel for January", detail: "", status: "active", progress: 0, dueAt: null, board: null, objectId: null, source: "foundation", kind: "todo" },
+];
+const SAMPLE_MY_GOALS: Goal[] = [
+  { ...SAMPLE_GOALS[0], board: "rim-drive", objectId: "note_m", link: { title: "Bearing loads", boardName: "Rim drive" } },
+  SAMPLE_GOALS[1],
+];
+const SAMPLE_PANEL: TodayPanelData = {
+  today: {
+    person: { name: "Ada Lovelace", email: "ada@formindustries.com", first: "Ada" },
+    profile: { title: "Propulsion engineer", team: "Rim drive", focus: "" },
+    company: { goals: SAMPLE_COMPANY, canSet: true },
+    goals: SAMPLE_MY_GOALS,
+    todos: SAMPLE_TODOS,
+    superAdmin: true,
+    focus: SAMPLE_FOCUS,
+    apps: [...SAMPLE_APPS, ...SAMPLE_HYPERFORM_APPS],
+    sources: { dataroom: { connected: false, note: "" } },
+    at: NOW,
+  },
+  wants: SAMPLE_FOCUS.filter((f) => !IS_NOTICE(f)).slice(0, 3),
+  notices: { rows: todayNotices({ notices: SAMPLE_NOTICES, seen: SAMPLE_SEEN, focus: SAMPLE_FOCUS }), unseen: 2, now: NOW, onOpen: () => {}, onAll: () => {} },
+  appStatus: {},
+  pointed: new Set(),
+};
+const DEMO_ACTIONS: TodayActions = {
+  saveGoal: async () => {},
+  saveCompanyGoal: async () => {},
+  findNotes: async (q) => [{ board: "rim-drive", boardName: "Rim drive", objectId: "note_m", title: "Bearing loads" }, { board: "motors", boardName: "Motors", objectId: "note_t", title: "Winding thermal model" }].filter((n) => n.title.toLowerCase().includes(q.toLowerCase())),
+  loadSuperAdmins: async () => [{ email: "josh@formindustries.co", fixed: true, addedBy: null }, { email: "mei@formindustries.com", fixed: false, addedBy: "Josh Leong" }],
+  setSuperAdmin: async () => [{ email: "josh@formindustries.co", fixed: true, addedBy: null }],
+  loadAssign: async () => ({ people: [{ id: "u_ada", name: "Ada Lovelace", email: "" }, { id: "u_kai", name: "Kai Moreno", email: "" }], assigned: [{ ...SAMPLE_TODOS[0], to: "Ada Lovelace" }] }),
+  assignTodo: async () => [],
+};
+
 function TodayDemo() {
   const [mood, setMood] = useState<Mood>("idle");
   return (
@@ -126,6 +164,12 @@ function TodayDemo() {
         ))}
       </div>
       <div className="design-today-state today-state">
+        {/* the panel's tabs (2026-12-03): Overview, then Company (a super admin sets the goals and keeps the list of
+            super admins), Todos (yours, and the ones given you; a super admin assigns), My goals (each may link a note),
+            Notifications, Apps. Press a tab: the actions here change nothing */}
+        <div data-design-today-panel>
+          <TodayPanel data={SAMPLE_PANEL} actions={DEMO_ACTIONS} initialTab="today" />
+        </div>
         <section className="today-group">
           <h2 className="f-eyebrow">
             Company goals <span className="today-count">2</span>
@@ -225,6 +269,7 @@ import { AgentSetupDemo } from "./AgentSetupDemo";
 import { CadFeedDemo } from "./CadFeedDemo";
 import { MediaNotesDemo } from "./MediaNotesDemo";
 import { TimelineDemo } from "../timeline/TimelineDesign";
+import { TextDemo } from "./TextDemo";
 
 const SURFACES = ["void", "abyss", "panel", "raise"];
 const INKS = ["frost", "mist", "dim"];
@@ -713,6 +758,11 @@ function DesignSections() {
         <FlowSpecimens />
       </Section>
 
+      <Section title="Sheet and channels" note="A table full size is a sheet over its grid (from the side menu's Tables, or its card's sheet button), with the path back. The bar names the cell and holds what was typed; while a formula is typed, the functions that begin with it are offered (Tab takes the first), then how the one being filled in is called, and a press on a cell or a drag over several writes the reference. What the active cell reads is outlined in the formula tone, dashed; a formula's cell wears a corner of that tone. Beside it: what the cell reads, what the table reads and feeds across the grid (a formula green, a map's rows blue, a wire in its tone), and the names a formula can use, each a press. The grid's tables are tabs along the foot, by section. Channels: every wire, map binding and formula reference is one road system that rests under the sections, at 45 %, seen through their paper and in the gaps between them; the pointer on an input or output (a port's pill, or the nub where a channel meets a table, a map or a note) lifts the layer over the cards, lights that side's channels with their flow, and steps the rest back to 10 %.">
+        <ChannelSpecimen />
+        <SheetSpecimen />
+      </Section>
+
       <Section title="Neuron view" note="A stage. A grid, a section or a card is a column outlined down the middle: its council on top, the subject, its console at the foot. What feeds it floats in the field to its left, what it feeds or could feed in the field to its right, each a node with its tags and a look at what it carries. A thick road runs from each node to a port on the column's edge on the grid's own rules (square out, one long 45°, square in), tinted by the type of data; packets ride it only while its source holds a value, and a road that isn't wired yet is dots. Each road carries its label on its last straight run before the column. Pick a node up: it lifts, its road follows, and let go it glides on and settles inside its field. Under 1040 px the stage folds: the subject first, plain lists, no roads.">
         <NeuronDemo />
       </Section>
@@ -868,12 +918,17 @@ function DesignSections() {
             </section>
             <footer className="pane-foot">
               <NightOrb onToggle={() => setNight(!isNight())} />
-              <span className="me-avatar" style={{ background: "var(--color-crew-2)" }}>
-                JL
-              </span>
-              <span className="pane-me">
-                <b>Josh Leong</b>
-                <span className="pane-signout">Sign out</span>
+              {/* you: one button; pressed, your profile opens above it (shell/Profile.tsx) */}
+              <span className="pane-me-wrap">
+                <span className="pane-me-button">
+                  <span className="me-avatar" style={{ background: "var(--color-crew-2)" }}>
+                    JL
+                  </span>
+                  <span className="pane-me">
+                    <b>Josh Leong</b>
+                    <span className="pane-me-email">josh@formindustries.co</span>
+                  </span>
+                </span>
               </span>
             </footer>
           </aside>
@@ -968,6 +1023,45 @@ function DesignSections() {
         <div className="floor-demo-caption">The bottom bar · search opens over its pill (the pin moves it to the right) · Ask is a line to every agent on the grid (a tap of Space puts the caret in it); beside it, the council and the panel with all the agents · when the grid's council stands at the bottom right, the bar steps to the bottom left</div>
       </Section>
 
+      <Section title="Your profile" note="2026-12-04, Josh: “I can't click on my sign in account at the bottom and go to my profile to see if I have the right account, or upload a photo.” You, at the side menu's foot, are one button: your photo (or initials on your colour), your name and your email under it in dim. Pressed, the profile rises above it on the spring, raised paper on the pane radius: your photo large (press it to add or change one: PNG, JPEG, WebP or GIF; a veil says Change), your name, your email in full, and your role and the server you are on in dim. Remove photo and Sign out are plain pills. Esc or a press elsewhere closes it. A photo is yours alone to set, and everyone on the server sees it where they see your name.">
+        <div style={{ display: "flex", gap: 24, alignItems: "flex-end", flexWrap: "wrap" }}>
+          {[false, true].map((photo) => (
+            <div key={String(photo)} style={{ width: 260 }}>
+              <div className="profile-card f-paper is-static">
+                <span className="profile-photo">
+                  <span className="me-avatar is-large" style={{ background: "var(--color-crew-2)", width: 72, height: 72 }}>
+                    JL
+                  </span>
+                  {photo && <span className="profile-photo-hint" style={{ opacity: 1 }}>Change</span>}
+                </span>
+                <div className="profile-who">
+                  <b>Josh Leong</b>
+                  <span className="profile-email">josh@formindustries.co</span>
+                  <span className="profile-meta">Admin · on localhost:4410</span>
+                </div>
+                <div className="profile-actions">
+                  {photo && <span className="f-pill">Remove photo</span>}
+                  <span className="f-pill">Sign out</span>
+                </div>
+              </div>
+              <div className="pane-foot" style={{ marginTop: 8 }}>
+                <span className="pane-me-wrap">
+                  <span className={`pane-me-button${photo ? " is-open" : ""}`}>
+                    <span className="me-avatar" style={{ background: "var(--color-crew-2)" }}>
+                      JL
+                    </span>
+                    <span className="pane-me">
+                      <b>Josh Leong</b>
+                      <span className="pane-me-email">josh@formindustries.co</span>
+                    </span>
+                  </span>
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Section>
+
       <Section title="Chrome on call" note="The grid runs edge to edge. Everything else waits to be called: search is a small pill at the bottom, a card's bar drops in on hover, and an image's icons slide out from behind it.">
         <div className="oncall-row">
           <div className="oncall-cell">
@@ -1054,8 +1148,7 @@ function DesignSections() {
                     <span className="sec-tool">⇪</span>
                   </div>
                   <div className="sec-group">
-                    <span className="sec-tool">▣</span>
-                    <span className="sec-tool"><OsGlyph /></span>
+                    <span className="sec-tool sec-has-menu"><VmGlyph /></span>
                     <span className="sec-tool">◱</span>
                     <span className="sec-tool"><ExpandGlyph /></span>
                   </div>
@@ -1115,9 +1208,38 @@ function DesignSections() {
               <ToolSheetBody title="Notes" tools={DEMO_FOLDED} onPick={() => {}} />
             </div>
             <div className="effect-label">
-              The tools on the right, too narrow for all of them: the ones it can spare (lowest first: the OS VM, the machine, the neuron view, the map,
-              the voice note) fold into <b>⋯ 5</b>. Pressed, a sheet on the screen (not scaled with the grid) under it: each tool as a tile, a 76 × 58
-              picture of what it makes on its group's tint (add pulse, machines moss, see volt), its name and a sentence. Arrows move, Esc closes
+              The tools on the right, too narrow for all of them: the ones it can spare (lowest first: the VM, the neuron view, the map, the voice
+              note) fold into <b>⋯ 4</b>. Pressed, a sheet on the screen (not scaled with the grid) under it: each tool as a tile, a 76 × 58 picture of
+              what it makes on its group's tint (add pulse, machines moss, see volt), its name and a sentence; the VM as its three kinds, each with its
+              weight. Arrows move, Esc closes
+            </div>
+          </div>
+          <div className="oncall-cell">
+            <div className="section-card oncall-static oncall-section is-hover" style={{ width: 460, height: 64 }}>
+              <div className="section-header" style={{ height: 42 }}>
+                <span className="section-name">Lab</span>
+                <span className="section-coords">D1</span>
+                <div className="section-tools is-sheet">
+                  <div className="sec-group">
+                    <span className="sec-tool">⊞</span>
+                    <span className="sec-tool">¶</span>
+                  </div>
+                  <div className="sec-group">
+                    <span className="sec-tool sec-has-menu is-on"><VmGlyph /></span>
+                  </div>
+                  <div className="sec-group">
+                    <span className="sec-tool sec-agent"><CouncilGlyph size={14} /></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="tool-sheet vm-menu is-static" role="menu" aria-label="VM for Lab">
+              <VmMenuBody choices={VM_CHOICES} onPick={() => {}} />
+            </div>
+            <div className="effect-label">
+              One <b>VM</b> button (a notch in its corner says it opens a menu), pressed: Docker, Kiri or QEMU, lightest first. Each carries its weight as
+              one, two or three bars in the machines' moss, the word beside its name, and a sentence. Docker and Kiri make a machine card set to that
+              engine; QEMU, the full-OS setup. Nothing starts until a person presses Start
             </div>
           </div>
           <div className="oncall-cell">
@@ -1574,7 +1696,7 @@ function DesignSections() {
         <AgentSetupDemo />
       </Section>
 
-      <Section title="The council" note="The agents that belong to a section, or to the whole grid, as characters standing on an edge, no panel (2026-11-24 pass). Each seat is as wide as its figure needs at 190 tall (a mesh avatar's picture is 896 × 1200, a 3D figure's frame 0.72, a still its own proportions): cut only at the edge it stands behind, never at the sides; six shrink evenly to fit the paper. Over each head, one opaque bar on raised paper with a hairline and the lift shadow: the model's mark, the name in full, a cloud or a computer, and a state dot (ok; breathing in the agent's colour at work; a pulled plug in red when it can't be reached). At work the same bar ringed in its colour says what it's doing behind three beating dots, a light running along its foot, with Follow, and Open and Stop for the one who asked. Beside the head, the run card: a chip with dots from the moment you send (Starting), then the plan (the goal, the steps, the active one breathing, done ones ticked) and the latest reasoning in dim italics; done is a ✓ chip for 2.4 s. Pressing an agent turns its bar into the line to it, opaque paper above the head in any room, and opens its pane, where the same card shows in full. Beside the agents, one silhouette asleep (closed eyes, breathing), and peeking from behind it a small one with the ＋ that adds an agent">
+      <Section title="The council" note="The agents that belong to a section, or to the whole grid, as characters standing on an edge, no panel (2026-11-24 pass). Each seat is as wide as its figure needs at 190 tall (a mesh avatar's picture is 896 × 1200, a 3D figure's frame 0.72, a still its own proportions): cut only at the edge it stands behind, never at the sides; six shrink evenly to fit the paper. Over each head, one opaque bar on raised paper with a hairline and the lift shadow: the model's mark, the name in full, a cloud or a computer, and a state dot (ok; breathing in the agent's colour at work; a pulled plug in red when it can't be reached). At work the same bar ringed in its colour says what it's doing behind three beating dots, a light running along its foot, with Follow, and Open and Stop for the one who asked. Beside the head, the run card: a chip with dots from the moment you send (Starting), then the plan (the goal, the steps, the active one breathing, done ones ticked) and the latest reasoning in dim italics; done is a ✓ chip for 2.4 s. Over each head, the bar stands at the figure's top-left corner. Pressing an agent at rest opens its pill into the line to it (the clip grows from the pill's outline on the spring, its mark staying put), opaque paper in any room, and opens its pane, where the same card shows in full. Beside the agents, one silhouette asleep (closed eyes, breathing), and peeking from behind it a small one with the ＋ that adds an agent">
         <CouncilDemo />
         <CharacterStudioDemo />
       </Section>
@@ -1616,6 +1738,10 @@ function DesignSections() {
 
       <Section title="Note" note={`One kind of note (2026-11-24: the text box and the markdown note are the same card). It is written as formatted text: what you see is what's kept. Click in it to write; a toolbar rides the card's foot while it has the caret (raised paper, card radius, 34 tall): the style (Body, Title, Heading, Subheading), the text size (a small A and a large A: a step smaller or larger, the whole note's, five sizes), bold, italic, underline, strikethrough, bulleted and numbered lists, quote, link, clear. A mark that's on is the pulse tint. ${keys("mod+B")}, ${keys("mod+I")} and ${keys("mod+U")} work as in any word processor. It is kept as markdown in the note's shared text, so search, agents and the other renderer read what was written; underline is kept as <u>. The card's bar carries two buttons of the note's own, at its right: Background (a sheet; dashed when the paper is off) takes the paper, edge and shadow away so the words stand on the section, and Markdown (the M and arrow) turns the card to its markdown, in the editor's mono on the abyss, and back. On, each is the pulse on its tint. From the right-click menu (Note), a section's toolbar, and an empty section's Write.`}>
         <NoteDemo />
+      </Section>
+
+      <Section title="Text" note={`2026-12-04 (components/TextView.tsx): one line set large, for showing, as a slide's text box rather than a note. Added from a section's tools (T) or ${keys("mod+K")} Add text; the maker's caret goes in. It stands on the section's own paper: no fill, edge or shadow by default; under the pointer, while it's written in and while it's carried, a dashed hairline (line-strong) shows its box, and its corner comes in 40 px above it so it never covers the words: ☺ an emoji at the caret (the chat picker; an emoji is one letter to every effect), ✦ the effect, ▭ paper (raised paper, the hairline, the sheet's shadow). Display face, 600, -0.02em, 1.2 line; 48 px when new; pulling its corner or an edge scales the type (12 to 480 px) and the box follows the words, never wrapping. Effects run on transform and opacity alone: the letters' (wave, rise, shimmer, typewriter) and particles on a canvas past the words (sparkle, embers, confetti), coloured from tokens, shying from the pointer and bouncing off the section's other cards, running only on screen and not at all for less motion. Two people write in it at once; it isn't listed in Notes, and an agent reading it is told it's text.`}>
+        <TextDemo />
       </Section>
 
       <Section title="Note pages and blocks" note={`2026-11-26 (docs/notes.md): a note is also a page of its own. The side menu's Notes lists them as a tree (a note inside a note, ＋ makes one inside); one opens full size on the floor's paper: the pages it sits inside, its title in display 32 (renaming it renames it everywhere), Put on a grid, People and activity, Archive (asks first; nothing is deleted). Dragged from Notes onto a section, or put there from the page, it is a card on that grid: the same note, not a copy, with Open the page (the sheet) in its bar; an edit in either place is in both, live. A grid's own note becomes a page from its card's menu (Make it a page). The words are written in blocks: a slash (/) at a word's start opens the block menu at the caret (raised paper, pane radius, 264 wide: a glyph tile, the name, a hint, its markdown shortcut; the picked row is the pulse tint; recent ones first), and markdown at a block's start turns it (# ## ### - 1. [] > >> ! \`\`\` ---). To-dos are a box in the item's gutter (the pulse, ticked; the words go quiet and struck), Tab and ${keys("shift+Tab")} take an item a level in or out, a callout is a box of its kind's state colour (note pulse, tip ok, important agent, warning warn, caution bad), a toggle folds what's under it from an arrow in its gutter, a page inside is a row with its sheet, a link card shows its host and opens on a press (nothing loads on sight). The handle (six dots, dim) sits beside the block under the pointer: drag it (a pulse line shows where it lands) or press it for Turn into, Duplicate, Move up and down, Delete. Kept as markdown: - [ ], > [!NOTE], <details>, [Title](note:id).`}>
@@ -2095,10 +2221,11 @@ function ElsewhereDemo() {
 /**
  * The note (one kind since 2026-11-24): at rest, while it's written in (the toolbar's marks on, the two As
  * of its text size), turned to its markdown (the bar's Markdown button on), and set large with its paper
- * taken away (the bar's Background button on).
+ * taken away (the bar's Background button on). Its emoji (2026-12-04) are the characters themselves, at the size of
+ * the line they're in; the bar's Emoji button picks one, and `:name:` types one.
  */
 function NoteDemo() {
-  const md = "# Launch plan\n\nShip the **desktop app** this week, _signed_ and <u>notarised</u>.\n\n- Sign the build\n- ~~Email the list~~ post in #launch\n\n> Nothing ships on a Friday.";
+  const md = "# Launch plan 🚀\n\nShip the **desktop app** this week 🎉, _signed_ and <u>notarised</u>.\n\n- Sign the build ✅\n- ~~Email the list~~ post in #launch\n- Tokyo 🇯🇵 signs off\n\n> Nothing ships on a Friday.";
   const html = renderMarkdown(md);
   const box = (writing: boolean) => (
     // writing (2026-11-25): the toolbar hangs under the card's foot, outside it, so the words keep their place
@@ -2108,7 +2235,7 @@ function NoteDemo() {
       </div>
       {writing && (
         <div className="rich-bar-slot is-under">
-          <RichToolbar marks={{ bold: true, italic: false, underline: false, strike: false, ul: false, ol: false, quote: false, style: "p" }} size="m" />
+          <RichToolbar marks={{ bold: true, italic: false, underline: false, strike: false, ul: false, ol: false, quote: false, style: "p" }} size="m" onEmoji={() => {}} />
         </div>
       )}
     </div>
@@ -2797,7 +2924,7 @@ function CouncilDemo() {
         <CouncilView title="Supply" kind="section" seats={seats} ghost={others[3]} canAsk onSay={() => {}} onAdd={() => {}} onAbout={() => {}} onPanel={() => {}} onClose={() => {}} inline />
       </div>
       {/* pressed: the bar stays as it is and the line to that agent is a pill of its own under it (2026-11-26) */}
-      <div className="f-eyebrow update-demo-label">Pressed: its bar stays, and the line to it is a pill under the bar (no box around them)</div>
+      <div className="f-eyebrow update-demo-label">Pressed: its pill opens into the line to it, from its top-left corner (at work, the line comes in under the bar)</div>
       <div data-design-council-say style={{ display: "flow-root" }}>
         <CouncilView title="Supply" kind="section" seats={[seats[2]]} ghost={others[3]} canAsk onSay={() => {}} onAdd={() => {}} onAbout={() => {}} onClose={() => {}} inline hot="c" />
       </div>
@@ -3148,9 +3275,12 @@ const SWITCH_BASE: ServerSwitchViewProps = {
   runningFolder: FOLDER_DEFAULT,
   folder: FOLDER_DEFAULT,
   remote: "https://server.formresearch.ai",
+  companies: COMPANY_SERVERS_DEFAULT,
+  companyReach: { office: "up", cloud: "down" },
 };
 const SWITCH_STATES: Array<{ label: string; props: Partial<ServerSwitchViewProps> }> = [
   { label: "Closed · connected", props: { open: false } },
+  { label: "On the Office server (the company's servers: one press each; Cloud not reached)", props: { current: "https://foundation-office.tailb45fad.ts.net", local: "stopped", localListening: false, localOurs: false, companyReach: { office: "up", cloud: "down" } } },
   { label: "Closed · not running", props: { open: false, reach: "down", local: "stopped", localListening: false, localOurs: false } },
   { label: "This computer, started from a checkout", props: {} },
   { label: "This computer, the built-in server", props: { kind: "builtIn", runningKind: "builtIn", runningFolder: "C:\\Users\\you\\AppData\\Roaming\\co.normallab.foundation" } },
@@ -3565,4 +3695,4 @@ function TraceSpecimen() {
 }
 
 /** the sheet specimen: what a 460-wide section folds */
-const DEMO_FOLDED = sectionTools({ id: "demo", name: "Notes" } as Section, { host: null, hostable: null, viewer: false, upload() {} }).filter((t) => ["map", "voice", "machine", "os", "neuron"].includes(t.id));
+const DEMO_FOLDED = sectionTools({ id: "demo", name: "Notes" } as Section, { host: null, hostable: null, viewer: false, upload() {} }).filter((t) => ["map", "voice", "vm", "neuron"].includes(t.id));

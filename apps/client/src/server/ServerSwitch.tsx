@@ -31,6 +31,7 @@ import {
   LOCAL_PORT,
   LOCAL_SERVER,
   REMOTE_DEFAULT,
+  companyServers,
   initialKind,
   isAbsoluteFolder,
   isLocalServer,
@@ -39,6 +40,7 @@ import {
   shortAddress,
   startHelp,
   startsAtLaunch,
+  type CompanyServer,
   type LocalKind,
   type LocalPhase,
   type Reach,
@@ -85,6 +87,11 @@ export interface ServerSwitchViewProps {
   onDismissError?: () => void;
   remote: string;
   remoteError?: string | null;
+  /** the company's own servers, one press each (model.ts `COMPANY_SERVERS_DEFAULT`) */
+  companies?: CompanyServer[];
+  /** how each answered when the panel opened, by id */
+  companyReach?: Record<string, Reach>;
+  onUseCompany?: (url: string) => void;
   /** a still for #/design: no glass motion */
   still?: boolean;
   /** in the top bar: the panel drops down from the pill instead of rising from the corner */
@@ -113,10 +120,22 @@ export interface ServerSwitchViewProps {
   now?: number;
 }
 
+const sameOrigin = (a: string, b: string) => {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+};
+
+/** the company's servers this build offers (VITE_FOUNDATION_SERVERS, else model.ts's defaults) */
+export const COMPANY_SERVERS = companyServers(import.meta.env.VITE_FOUNDATION_SERVERS as string | undefined);
+
 export function ServerSwitchView(p: ServerSwitchViewProps) {
   const currentIsLocal = isLocalServer(p.current);
   const pill = pillState(p.reach, p.local, currentIsLocal);
   const starting = p.local === "starting";
+  const onCompany = !!p.companies?.some((c) => sameOrigin(c.url, p.current));
   const panel = (
     <section
       className={`server-switch-panel${p.host !== undefined ? " is-inline" : " f-glass"}`}
@@ -136,6 +155,39 @@ export function ServerSwitchView(p: ServerSwitchViewProps) {
 
       {p.info && <ServerAboutView info={p.info} current={p.current} now={p.now} onRestart={currentIsLocal && p.localListening && (p.localOurs || p.localAdopted) ? p.onRestart : undefined} />}
       {p.info?.network && p.network && <NetworkSectionView info={p.info} {...p.network} now={p.now} />}
+      {/* the company's servers (2026-12-04): one press each, whatever else is folded */}
+      {!!p.companies?.length && (
+        <div className="server-switch-option server-switch-companies" data-companies>
+          <div className="server-switch-option-head">
+            <strong>Company servers</strong>
+            <span className="server-switch-hint">over Tailscale</span>
+          </div>
+          {p.companies.map((c) => {
+            const inUse = sameOrigin(c.url, p.current);
+            const reach = p.companyReach?.[c.id];
+            return (
+              <div key={c.id} className="server-switch-company" data-current={inUse || undefined} data-company={c.id}>
+                <i className="server-switch-dot" data-tone={reach === "up" ? "ok" : reach === "down" ? "bad" : "warn"} aria-hidden />
+                <span className="server-switch-company-name">
+                  <b>{c.name}</b>
+                  <span>
+                    <code>{shortAddress(c.url)}</code>
+                    {reach === "down" ? " · can't reach (on Tailscale?)" : reach === "up" ? "" : reach === "checking" ? " · checking…" : ""}
+                  </span>
+                  {c.about && <span className="server-switch-company-about">{c.about}</span>}
+                </span>
+                {inUse ? (
+                  <span className="server-switch-tag">In use</span>
+                ) : (
+                  <button type="button" className="f-pill" onClick={() => p.onUseCompany?.(c.url)} aria-label={`Use the ${c.name} server`}>
+                    Use
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {p.info && !p.optionsOpen && (
         <button type="button" className="server-switch-more" aria-expanded={false} onClick={p.onOptions}>
           Use another server <span aria-hidden>›</span>
@@ -233,7 +285,7 @@ export function ServerSwitchView(p: ServerSwitchViewProps) {
 
       <form
         className="server-switch-option"
-        data-current={!currentIsLocal || undefined}
+        data-current={(!currentIsLocal && !onCompany) || undefined}
         onSubmit={(e) => {
           e.preventDefault();
           p.onConnect?.();
@@ -241,7 +293,7 @@ export function ServerSwitchView(p: ServerSwitchViewProps) {
       >
         <div className="server-switch-option-head">
           <strong>Remote server</strong>
-          {!currentIsLocal && <span className="server-switch-tag">In use</span>}
+          {!currentIsLocal && !onCompany && <span className="server-switch-tag">In use</span>}
         </div>
         <div className="server-switch-row">
           <input
@@ -367,6 +419,25 @@ export function ServerSwitch({ day = false, where = "corner", host }: { day?: bo
   const [builtIn, setBuiltIn] = useState(false);
   const [kindPick, setKindPick] = useState<string | null>(() => read(KIND_KEY, "") || null);
   const kind = initialKind(kindPick, read(FOLDER_KEY, "") !== "", builtIn);
+  // the company's servers: whether each answers, asked each time the panel opens (an opaque answer is enough:
+  // it says the name resolved and something answered over HTTPS, which off the tailnet it doesn't)
+  const [companyReach, setCompanyReach] = useState<Record<string, Reach>>({});
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setCompanyReach(Object.fromEntries(COMPANY_SERVERS.map((c) => [c.id, "checking" as Reach])));
+    for (const c of COMPANY_SERVERS) {
+      const stop = new AbortController();
+      const t = setTimeout(() => stop.abort(), 5000);
+      fetch(`${c.url}/api/health`, { mode: "no-cors", cache: "no-store", signal: stop.signal })
+        .then(() => live && setCompanyReach((r) => ({ ...r, [c.id]: "up" })))
+        .catch(() => live && setCompanyReach((r) => ({ ...r, [c.id]: "down" })))
+        .finally(() => clearTimeout(t));
+    }
+    return () => {
+      live = false;
+    };
+  }, [open]);
   const [running, setRunning] = useState<{ kind: LocalKind | null; folder: string | null }>({ kind: null, folder: null });
   const [remote, setRemote] = useState(() => read(REMOTE_KEY, isLocalServer(current) ? REMOTE_DEFAULT : current));
   const [remoteError, setRemoteError] = useState<string | null>(null);
@@ -643,6 +714,9 @@ export function ServerSwitch({ day = false, where = "corner", host }: { day?: bo
         message={message}
         remote={remote}
         remoteError={remoteError}
+        companies={COMPANY_SERVERS}
+        companyReach={companyReach}
+        onUseCompany={(url) => chooseServer(url)}
         onToggle={() => setOpen((o) => !o)}
         onDismissError={() => {
           dismissedRef.current = message;
