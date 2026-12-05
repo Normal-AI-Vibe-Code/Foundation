@@ -8,6 +8,7 @@
  * | claude-account    | `claude`     | subscription   | the Claude plan signed in on the server      |
  * | claude-api        | `claude-api` | api            | the API key an admin stored (or the env one) |
  * | claude-federated  | `claude-fed` | federated      | the organization's workspace, by a short-lived token from its identity provider |
+ * | openai-api …      | `api:<vendor>` | vendor       | the vendor's API key an admin stored (vendors.ts: OpenAI, Gemini, Kimi, Amazon) |
  * | t3                | `t3:<id>`    | (T3 runs it)   | whatever that T3 agent is signed in to       |
  *
  * There is no fall-through between kinds: a `claude` seat never spends API credits, a `claude-api` seat
@@ -58,11 +59,16 @@ export function kindOfKey(key: string | undefined | null): AgentKind | null {
   if (key === CLAUDE_KEYS.api) return "claude-api";
   if (key === CLAUDE_KEYS.federated) return "claude-federated";
   if (key.startsWith("t3:")) return "t3";
+  if (key === "api:openai") return "openai-api";
+  if (key === "api:gemini") return "gemini-api";
+  if (key === "api:kimi") return "kimi-api";
+  if (key === "api:amazon") return "amazon-api";
   return null;
 }
 
 /** how a kind runs here (t3 runs in T3, never through agent.ts) */
 export function runtimeOfKind(kind: AgentKind): AgentRuntime | null {
+  if (kind === "openai-api" || kind === "gemini-api" || kind === "kimi-api" || kind === "amazon-api") return "vendor";
   return kind === "claude-account" ? "subscription" : kind === "claude-api" ? "api" : kind === "claude-federated" ? "federated" : null;
 }
 
@@ -75,6 +81,14 @@ export function runsSentence(kind: AgentKind, t3?: { service: string }): string 
       return "Foundation's own agent on the Anthropic API, paid by the API key an admin stored.";
     case "claude-federated":
       return "Foundation's own agent on the Anthropic API, paid by your organization's workspace through a short-lived token from its identity provider.";
+    case "openai-api":
+      return "Foundation's own agent on OpenAI's API (ChatGPT's models), paid by the OpenAI key an admin stored.";
+    case "gemini-api":
+      return "Foundation's own agent on Google's Gemini API, paid by the Gemini key an admin stored.";
+    case "kimi-api":
+      return "Foundation's own agent on Moonshot's Kimi API, paid by the Moonshot key an admin stored.";
+    case "amazon-api":
+      return "Foundation's own agent on Amazon Bedrock (its open-weight models), paid by the Bedrock key an admin stored.";
     case "t3":
       return `A T3 session on this computer, through ${t3?.service ?? "the agent T3 runs"}.`;
   }
@@ -95,11 +109,11 @@ function load() {
     }
   }
 }
-function stored(name: string): string {
+export function stored(name: string): string {
   load();
   return memo.get(name) ?? "";
 }
-function store(user: Pick<UserInfo, "id" | "name">, name: string, value: string, opts: { secret?: boolean } = {}) {
+export function store(user: Pick<UserInfo, "id" | "name">, name: string, value: string, opts: { secret?: boolean } = {}) {
   load();
   if (!value) {
     run("delete from agent_settings where name = ?", name);
@@ -378,6 +392,9 @@ export function defaultKind(subscription: boolean): AgentKind {
 export function scrub(s: string): string {
   return s
     .replace(/sk-ant-[A-Za-z0-9_-]+/g, "sk-ant-…")
+    .replace(/sk-[A-Za-z0-9_-]{16,}/g, "sk-…")
+    .replace(/AIza[A-Za-z0-9_-]{20,}/g, "AIza…")
+    .replace(/ABSK[A-Za-z0-9+/=_-]{16,}/g, "ABSK…")
     .replace(/\b(Bearer|Basic)\s+[^\s"']+/gi, "$1 …")
     .replace(/((?:api[_-]?key|token|secret|password|authorization)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, "$1…")
     .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*/g, "…jwt…")

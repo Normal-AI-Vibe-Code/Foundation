@@ -23,6 +23,10 @@ export * from "./avatars.ts";
 export * from "./localdev.ts";
 export * from "./flows.ts";
 export * from "./outlets.ts";
+// the spreadsheet engine (2026-12-04: one for the browser and the server, so an agent reads what a person sees)
+export * from "./sheet/formula.ts";
+export * from "./sheet/workbook.ts";
+export * from "./sheet/gridNames.ts";
 
 // ---------- board document layout ----------
 
@@ -82,7 +86,8 @@ export interface PostedAgent {
 }
 
 /** what an agent is, as the server knows it (docs/agent-harness.md §1) */
-export type AgentKind = "claude-account" | "claude-api" | "claude-federated" | "t3";
+/** the server's three Claudes; models from other labs on their APIs (apps/server/src/vendors.ts); and T3, its own harness */
+export type AgentKind = "claude-account" | "claude-api" | "claude-federated" | "openai-api" | "gemini-api" | "kimi-api" | "amazon-api" | "t3";
 
 /** a run's plan as everyone on the grid sees it: carried on the crew's awareness (docs/agent-harness.md §2) */
 export interface CrewPlan {
@@ -165,6 +170,13 @@ interface ObjectBaseDoc {
    * Unpinned, it is a card again. Tables first (a new section a person adds starts with one).
    */
   pinned?: boolean;
+  /**
+   * Docked to a side of its section (2026-12-04): it leaves the flow and stands at the section's left or right
+   * edge, top to bottom, drawn at the scale that makes it the section's height (so it grows and shrinks with the
+   * section); several on one side share the height, in the order they were made. The flow keeps to the room
+   * beside them. Only while docked (`float` false); picked up, it is a floating card again.
+   */
+  side?: "left" | "right";
   /** Minimized: drawn as its title bar alone, wherever it sits; its content is kept and comes back when restored */
   folded?: boolean;
 }
@@ -212,7 +224,31 @@ export interface NoteDoc extends ObjectBaseDoc {
    * grid (every note made before note pages).
    */
   ref?: string;
+  /**
+   * A Text (2026-12-04, Josh: "a general Text Primitive … just a single line, that can be increased in size more like
+   * a powerpoint text tool than a note, that also doesn't show up as a note in the notes interface"): one line of
+   * words set large, for showing, not a page of writing. Its words are its `noteText` like any note's (so two people
+   * type into it at once), but it isn't listed in Notes and has no paper unless it's asked for (`bare: false` is
+   * spelled `paper: true` here). Its size is `px`, set by pulling its corner; its width follows its words.
+   */
+  line?: boolean;
+  /** a Text's type size in px (unset: TEXT_PX) */
+  px?: number;
+  /** a Text drawn on paper (a Text stands on the section by default) */
+  paper?: boolean;
+  /** a Text's animation or particles (unset: none) */
+  fx?: TextFx;
 }
+/** a Text's size when it's made, and the most and least it can be set */
+export const TEXT_PX = 48;
+export const TEXT_PX_MIN = 12;
+export const TEXT_PX_MAX = 480;
+/**
+ * What a Text can do as it's shown: animations of its letters (wave, rise, shimmer, type) and particles around it
+ * (sparkle, embers, confetti), which shy from the pointer and bounce off the cards near it.
+ */
+export const TEXT_FX = ["wave", "rise", "shimmer", "type", "sparkle", "embers", "confetti"] as const;
+export type TextFx = (typeof TEXT_FX)[number];
 /** the one note on a note page's own board: the page's words */
 export const NOTE_BODY = "body";
 /** a page line in a note's markdown: `[Title](note:<id>)` alone on its line */
@@ -241,6 +277,13 @@ export interface MediaDoc extends ObjectBaseDoc {
    * or logo on a clear background that would vanish there. Day shows it as it is.
    */
   invert?: boolean;
+  /**
+   * A YouTube video (2026-12-04): `media` is "video", `src` its watch address, and the card shows YouTube's player
+   * (youtube-nocookie.com) in place of a <video>. It rests as its still and plays on a person's press; `autoplay`
+   * means it plays when a person focuses its section (or the card), and it stops when the focus leaves. `controls`:
+   * YouTube's own controls show and take the pointer while it plays; `loop`: it plays again at the end.
+   */
+  embed?: { site: "youtube"; id: string; short?: boolean; start?: number; controls?: boolean; loop?: boolean };
 }
 
 /**
@@ -1210,7 +1253,7 @@ export type AgentEvent =
  *   only): the same tools, no model.
  * Which one a run uses follows from its seat's kind (docs/agent-harness.md §1).
  */
-export type AgentRuntime = "subscription" | "api" | "federated" | "script";
+export type AgentRuntime = "subscription" | "api" | "federated" | "vendor" | "script";
 
 export interface SearchHit {
   source: "board" | "file" | "slack" | "github" | "app" | "activity" | "huddle" | "flowform" | "chat";
@@ -1245,6 +1288,8 @@ export interface UserInfo {
   color: string;
   /** account-wide; a board can set its own (viewer: may read, not change) */
   role: "admin" | "member" | "viewer";
+  /** their own photo (2026-12-04), a server path under `/files/`; none: their initials on their colour */
+  photo?: string;
 }
 export * from "./apps.ts";
 export * from "./design.ts";

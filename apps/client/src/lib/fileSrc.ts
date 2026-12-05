@@ -66,7 +66,16 @@ export interface FileSrcOptions {
  *   L1/L2 with ref-counting; non-image files (video, audio, PDF) keep
  *   temporary per-mount blob URLs.
  */
+/** server files this screen uploaded, still at hand as local blobs (a dropped video: never fetched back) */
+const localCopies = new Map<string, string>();
+
+/** show `url` (a blob of the file this screen uploaded) wherever the server's `src` is asked for, for this session */
+export function keepLocalCopy(src: string, url: string) {
+  localCopies.set(src, url);
+}
+
 export function useFileSrc(src: string | null | undefined, enabled = true, opts?: FileSrcOptions): string | undefined {
+  const local = src ? localCopies.get(src) : undefined;
   const width = opts?.width;
   const priority = opts?.priority ?? 1;
   const server = Boolean(src) && isServerFile(src!);
@@ -97,7 +106,7 @@ export function useFileSrc(src: string | null | undefined, enabled = true, opts?
   const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
 
   useEffect(() => {
-    if (!src || !enabled || targetTier === null) return;
+    if (!src || !enabled || targetTier === null || local) return;
 
     let alive = true;
     let releasePin: (() => void) | null = null;
@@ -194,9 +203,10 @@ export function useFileSrc(src: string | null | undefined, enabled = true, opts?
       releasePin?.();
       if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
     };
-  }, [src, enabled, targetTier, tiered, viaBearer, priority, reqKey, minWidth]);
+  }, [src, enabled, targetTier, tiered, viaBearer, priority, reqKey, minWidth, local]);
 
   if (!src) return undefined;
+  if (local) return local;
   if (!server) return src;
   if (tiered || viaBearer) {
     if (loaded && loaded.key === reqKey) return loaded.url;

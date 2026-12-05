@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { NAV_KEYS, layoutMenu, nextSpot, type Counts, type MenuItem, type NavKey, type Spot, type Zone } from "./menuLayout";
+import { NAV_KEYS, layoutMenu, nextLine, nextSpot, type Counts, type LineSpot, type MenuItem, type NavKey, type Spot, type Zone } from "./menuLayout";
 
 /**
  * App-wide right-click menu. Anyone can call openContextMenu(x, y, items);
@@ -18,24 +18,86 @@ import { NAV_KEYS, layoutMenu, nextSpot, type Counts, type MenuItem, type NavKey
 
 export type { MenuItem } from "./menuLayout";
 
+/**
+ * What a menu is for (2026-12-04, Josh: "There should be another visual indicator below the cursor that you are
+ * opening another type of context menu … comes up to the note to telegraph the different context menu, please do
+ * that in other places of the interface as well"). The menu says it in a tab across its top, just under the
+ * pointer ("Text · Meeting notes", "Section · B2", "Empty cell · C3"); the thing it's for takes a ring that closes
+ * in on it while the menu is open; and a ring blooms under the pointer as it opens. Every menu names its scope.
+ */
+export interface MenuScope {
+  /** what kind of thing: "Text", "Note", "Section", "Cell"… */
+  kind: string;
+  /** which one: its name or its place. A card menu's first heading, when it's the same, moves up into the tab */
+  name?: string;
+  /** the thing itself, ringed while its menu is open (by default: what was right-clicked) */
+  el?: Element | null;
+  /** the menu closed and nothing in it was chosen (Esc, a press outside it): put things back as they were */
+  onDismiss?: () => void;
+}
+
 interface MenuState {
   x: number;
   y: number;
   items: MenuItem[];
+  scope?: MenuScope;
+  /** counts opens, so the bloom plays again when one menu replaces another */
+  n: number;
 }
 
 let current: MenuState | null = null;
+let opened = 0;
+/** an item ran: the close that follows isn't a dismissal */
+let acted = false;
 const listeners = new Set<() => void>();
+const openers = new Set<() => void>();
 
-export function openContextMenu(x: number, y: number, items: MenuItem[]) {
-  current = { x, y, items };
+/** what had the focus when the last press began (window, capture: before the press itself moves it) */
+let pressFocus: { el: Element | null; t: number } | null = null;
+/**
+ * What had the focus before the menu was asked for: a right press on words can put the caret in them on its way to
+ * the menu, and a menu closed with nothing chosen puts that back as it was.
+ */
+export function focusBeforeMenu(): Element | null {
+  return pressFocus && performance.now() - pressFocus.t < 1500 ? pressFocus.el : document.activeElement;
+}
+if (typeof window !== "undefined")
+  window.addEventListener("pointerdown", () => void (pressFocus = { el: document.activeElement, t: performance.now() }), true);
+
+/** what was last right-clicked, while its menu is being opened (the scope's ring when it names no element) */
+let lastTarget: { el: Element; t: number } | null = null;
+if (typeof window !== "undefined")
+  window.addEventListener("contextmenu", (e) => {
+    if (e.target instanceof Element) lastTarget = { el: e.target, t: performance.now() };
+  }, true);
+
+export function openContextMenu(x: number, y: number, items: MenuItem[], scope?: MenuScope) {
+  // one menu replacing another: the first is dismissed
+  if (current && !acted) current.scope?.onDismiss?.();
+  acted = false;
+  // named (or named as none: a canvas draws what it's for itself), or else what was just right-clicked
+  const el = scope && "el" in scope ? scope.el : lastTarget && performance.now() - lastTarget.t < 100 ? lastTarget.el : null;
+  current = { x, y, items, scope: scope ? { ...scope, el } : undefined, n: ++opened };
+  for (const fn of openers) fn();
   for (const fn of listeners) fn();
 }
 
 export function closeContextMenu() {
   if (!current) return;
+  const was = current;
   current = null;
+  // the keyboard leaves the menu with it: a button fading out can't still be pressed by the next Enter
+  const f = document.activeElement as HTMLElement | null;
+  if (f?.closest?.(".context-menu")) f.blur();
+  if (!acted) was.scope?.onDismiss?.();
+  acted = false;
   for (const fn of listeners) fn();
+}
+
+/** told when a menu opens (the grid ends a press that hadn't become a pan: what follows is the menu's) */
+export function onContextMenuOpen(fn: () => void): () => void {
+  openers.add(fn);
+  return () => void openers.delete(fn);
 }
 
 /** glyphs the row draws itself (a string icon that tints with the text; an emoji wouldn't take the bad colour) */
@@ -53,33 +115,72 @@ function Glyph({ icon }: { icon?: string }) {
 export function MenuBody({ items, onRun }: { items: MenuItem[]; onRun?: () => void }) {
   const lay = layoutMenu(items);
   const run = (item: MenuItem) => () => {
+    acted = true;
     onRun?.();
     item.action?.();
   };
-  const cls = (item: MenuItem, base: string) => base + (item.danger ? " danger" : "") + (item.agent ? " is-agent" : "") + (item.disabled ? " disabled" : "");
-  const row = (item: MenuItem, i: number, zone: Zone) => (
-    <button key={i} className={cls(item, "menu-item")} data-zone={zone} disabled={item.disabled} onClick={run(item)}>
+  const cls = (item: MenuItem, base: string) => base + (item.danger ? " danger" : "") + (item.agent ? " is-agent" : "") + (item.disabled ? " disabled" : "") + (item.on ? " is-on" : "");
+  const row = (item: MenuItem, i: number, zone: Zone, line?: number) => (
+    <button key={i} className={cls(item, "menu-item")} data-zone={zone} data-line={line} data-at={0} disabled={item.disabled} onClick={run(item)}>
       <span className="menu-icon">
         <Glyph icon={item.icon} />
       </span>
       {item.label}
     </button>
   );
+  // no words on an icon button: it names itself on roll-over (shell/Tip.tsx), and to a screen reader
+  // (one that can't be used stays a live element, so it can still say what it is)
+  const iconBtn = (item: MenuItem, i: number, zone: Zone, line?: number, at?: number) => (
+    <button
+      key={i}
+      className={cls(item, "menu-iconbtn") + (item.short ? " is-word" : "") + (item.gap ? " is-gap" : "")}
+      data-zone={zone}
+      data-line={line}
+      data-at={at}
+      data-tip={item.label}
+      aria-label={item.label}
+      aria-pressed={item.on === undefined ? undefined : item.on}
+      aria-disabled={item.disabled || undefined}
+      onClick={item.disabled ? undefined : run(item)}
+    >
+      {item.short ?? item.glyph ?? <Glyph icon={item.icon} />}
+    </button>
+  );
+
+  // a plain list, its rows gathered into lines of buttons; each thing that takes the keyboard knows its line
+  const plain = () => {
+    const out: React.ReactNode[] = [];
+    let line = -1;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.divider) out.push(<div key={i} className="menu-divider" />);
+      else if (item.heading)
+        out.push(
+          <div key={i} className="menu-heading">
+            {item.heading}
+          </div>,
+        );
+      else if (item.row) {
+        const start = i;
+        const strip: MenuItem[] = [];
+        while (i < items.length && items[i].row === item.row && !items[i].divider && !items[i].heading) strip.push(items[i++]);
+        i--;
+        line++;
+        const l = line;
+        out.push(
+          <div key={start} className="menu-strip" role="group">
+            {strip.map((it, k) => iconBtn(it, start + k, "top", l, k))}
+          </div>,
+        );
+      } else out.push(row(item, i, "top", ++line));
+    }
+    return out;
+  };
 
   return (
     <>
         {!lay.grouped ? (
-          items.map((item, i) =>
-            item.divider ? (
-              <div key={i} className="menu-divider" />
-            ) : item.heading ? (
-              <div key={i} className="menu-heading">
-                {item.heading}
-              </div>
-            ) : (
-              row(item, i, "top")
-            ),
-          )
+          plain()
         ) : (
           <>
             {lay.top.map((item, i) => row(item, i, "top"))}
@@ -97,18 +198,22 @@ export function MenuBody({ items, onRun }: { items: MenuItem[]; onRun?: () => vo
             )}
             {lay.grid.length > 0 && (
               <div className="menu-iconrow" role="group" aria-label="This section on the grid">
-                {lay.grid.map((item, i) => (
-                  // no words: it names itself on roll-over (shell/Tip.tsx), and to a screen reader
-                  // (one that can't be used stays a live element, so it can still say what it is)
-                  <button key={i} className={cls(item, "menu-iconbtn")} data-zone="grid" data-tip={item.label} aria-label={item.label} aria-disabled={item.disabled || undefined} onClick={item.disabled ? undefined : run(item)}>
-                    <Glyph icon={item.icon} />
-                  </button>
-                ))}
+                {lay.grid.map((item, i) => iconBtn(item, i, "grid"))}
               </div>
             )}
           </>
         )}
     </>
+  );
+}
+
+/** the tab across a menu's top: what it's for, and which one */
+export function MenuScopeTab({ kind, name }: { kind: string; name?: string }) {
+  return (
+    <div className="menu-scope" aria-label={`${kind}${name ? `: ${name}` : ""}`}>
+      <span className="menu-scope-kind">{kind}</span>
+      {name && <span className="menu-scope-name">{name}</span>}
+    </div>
   );
 }
 
@@ -143,6 +248,19 @@ export function ContextMenuView() {
       // the menu has the arrows while it's open (the grid would pan with them)
       e.preventDefault();
       e.stopPropagation();
+      const focused0 = document.activeElement as HTMLButtonElement | null;
+      if (!layoutMenu(menu.items).grouped) {
+        // a plain menu: lines of one (a row) or of several (a line of buttons)
+        const usable = targets("top");
+        const lines: HTMLButtonElement[][] = [];
+        for (const b of usable) (lines[Number(b.dataset.line)] ??= []).push(b);
+        const lens = Array.from({ length: lines.length }, (_, r) => lines[r]?.length ?? 0);
+        const inMenu = focused0 && el.current?.contains(focused0) && focused0.dataset.line !== undefined;
+        const at: LineSpot | null = inMenu ? { r: Number(focused0!.dataset.line), c: Math.max(0, lines[Number(focused0!.dataset.line)]?.indexOf(focused0!) ?? 0) } : null;
+        const to = nextLine(lens, at, e.key as NavKey);
+        if (to) lines[to.r]?.[to.c]?.focus({ preventScroll: false });
+        return;
+      }
       const zones: Record<Zone, HTMLButtonElement[]> = { top: targets("top"), add: targets("add"), live: targets("live"), grid: targets("grid") };
       const counts: Counts = { top: zones.top.length, add: zones.add.length, live: zones.live.length, grid: zones.grid.length };
       const focused = document.activeElement as HTMLButtonElement | null;
@@ -174,14 +292,53 @@ export function ContextMenuView() {
     m.style.top = `${y}px`;
   }, [menu]);
 
+  // the thing the menu is for wears a ring while it's open
+  const scopeEl = menu?.scope?.el;
+  useEffect(() => {
+    if (!scopeEl) return;
+    // an attribute, not a class: the thing re-rendering (words losing the focus to the menu) would drop a class
+    scopeEl.setAttribute("data-menu-for", "");
+    return () => scopeEl.removeAttribute("data-menu-for");
+  }, [scopeEl, menu?.n]);
+
   const lay = menu ? layoutMenu(menu.items) : null;
+  const scope = menu?.scope;
+  // a card menu's first heading is its name: with the name in the tab, it isn't said twice
+  const items = menu && scope?.name && menu.items[0]?.heading === scope.name ? menu.items.slice(menu.items[1]?.divider ? 2 : 1) : menu?.items;
 
   return (
     <AnimatePresence>
       {menu && lay && (
         <>
-          <div className="menu-backdrop" onPointerDown={closeContextMenu} onContextMenu={(e) => { e.preventDefault(); closeContextMenu(); }} />
+          {/* a press outside closes it and does nothing else: it doesn't take the focus from where it was (the words
+              being written stay written in) and it doesn't reach the grid (no pan, no click) */}
+          <div
+            key="backdrop"
+            className="menu-backdrop"
+            onMouseDown={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              closeContextMenu();
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              closeContextMenu();
+            }}
+          />
+          {/* under the pointer, as it opens: a ring blooms, so a menu is seen to come from this spot */}
           <motion.div
+            key={`bloom${menu.n}`}
+            className="menu-bloom"
+            aria-hidden
+            style={{ left: menu.x, top: menu.y }}
+            initial={{ scale: 0.35, opacity: 0.9 }}
+            animate={{ scale: 1, opacity: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.42, ease: [0.2, 0.8, 0.2, 1] }}
+          />
+          <motion.div
+            key="menu"
             ref={el}
             className={"context-menu" + (lay.grouped ? " is-grouped" : "")}
             role="menu"
@@ -191,7 +348,8 @@ export function ContextMenuView() {
             exit={{ opacity: 0, scale: 0.94, y: -4 }}
             transition={{ type: "spring", stiffness: 550, damping: 32 }}
           >
-            <MenuBody items={menu.items} onRun={closeContextMenu} />
+            {scope && <MenuScopeTab kind={scope.kind} name={scope.name} />}
+            <MenuBody items={items ?? []} onRun={closeContextMenu} />
           </motion.div>
         </>
       )}

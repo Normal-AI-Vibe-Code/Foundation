@@ -376,7 +376,7 @@ export function CouncilPreload() {
 // ---------------------------------------------------------------- the view
 
 /** one line to say, typed or spoken: the only way to talk on the council (it takes the place of the bar over a head) */
-export function SayBox({ label, placeholder, onSay, focus, onClose }: { label: string; placeholder: string; onSay: (text: string) => void; focus?: boolean; onClose?: () => void }) {
+export function SayBox({ label, placeholder, onSay, focus, onClose, lead }: { label: string; placeholder: string; onSay: (text: string) => void; focus?: boolean; onClose?: () => void; lead?: React.ReactNode }) {
   const [text, setText] = useState("");
   const [hearing, setHearing] = useState<Listening | null>(null);
   useEffect(() => () => hearing?.cancel(), [hearing]);
@@ -411,6 +411,7 @@ export function SayBox({ label, placeholder, onSay, focus, onClose }: { label: s
         send(text);
       }}
     >
+      {lead}
       <input
         className="council-say-text"
         value={text}
@@ -573,67 +574,120 @@ export function SeatBar({ seat, onAbout, say, onLeave, answer, onAnswer }: { sea
   // a run this window follows is stoppable while it streams; one it never loaded (the design page) is shown as it would be
   const live = run.busy || !run.loaded;
   const state = seat.offline ? `not connected${seat.why ? ` (${seat.why})` : ""}` : seat.pending ? "starting" : SEAT_STATUS[seat.status];
+  // 2026-12-02 (Josh: "it should animate into the text box when clicking on the agent"): at rest, pressing the agent
+  // turns its pill into the line to it. Both stand on the head's bottom-left corner, so the pill's size is all the
+  // morph needs: the box is drawn whole and its clip opens from the pill's outline to its own on the spring, while
+  // the agent's mark stays where it was. At work the bar keeps Follow and Stop, and the line comes in under it.
+  const morph = Boolean(say) && !working;
+  const saying = Boolean(say);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const pill = useRef<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!morph && barRef.current) pill.current = { w: barRef.current.offsetWidth, h: barRef.current.offsetHeight };
+  });
+  useLayoutEffect(() => {
+    // the line grows to the right from the pill; where that would run under a pane (or off the window), it steps left
+    // just enough to stay on the paper the person sees
+    const wrap = wrapRef.current;
+    let dx = 0;
+    if (saying && wrap) {
+      wrap.style.left = "";
+      const r = wrap.getBoundingClientRect();
+      const inset = floorInsets(getUi());
+      dx = Math.min(0, window.innerWidth - inset.right - 12 - r.right);
+      dx = Math.max(dx, inset.left + 12 - r.left);
+      if (dx) wrap.style.left = `${Math.round(dx)}px`;
+    }
+    const box = boxRef.current;
+    const from = pill.current;
+    if (!morph || !box || !from || typeof box.animate !== "function") return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const w = box.offsetWidth;
+    const h = box.offsetHeight;
+    // the shadow lies outside the box: the clip ends a little outside it (and then goes), so nothing is cut at the end
+    const pad = 14;
+    const spring = getComputedStyle(box).getPropertyValue("--ease-spring").trim() || "cubic-bezier(0.22, 1.4, 0.36, 1)";
+    box.animate(
+      [
+        // the pill's outline inside the box: its bottom-left corner, moved right by however far the box stepped left
+        { clipPath: `inset(${Math.max(0, h - from.h)}px ${Math.max(0, w - from.w + dx)}px 0px ${Math.max(0, -dx)}px round ${from.h / 2}px)` },
+        { clipPath: `inset(${-pad}px ${-pad}px ${-pad}px ${-pad}px round ${h / 2 + pad}px)` },
+      ],
+      { duration: 420, easing: spring },
+    );
+    box.querySelectorAll<HTMLElement>(".council-say-text, .council-say-btn").forEach((el) =>
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 140, easing: "ease-out", fill: "backwards" }),
+    );
+  }, [morph, saying]);
   return (
     <div
-      className={`council-bar-wrap${say ? " is-saying" : ""}`}
+      ref={wrapRef}
+      className={`council-bar-wrap${say ? " is-saying" : ""}${morph ? " is-morph" : ""}`}
       onBlur={(e) => {
         // the field is put away when focus leaves the bar and its line with nothing in it
         if (!say || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
         if (!e.currentTarget.querySelector("input")?.value) onLeave?.();
       }}
     >
-     <div className={`council-bar f-paper${working ? " is-working" : ""}${seat.pending ? " is-pending" : ""}`} data-council-bar>
-      <button type="button" className="council-bar-who" onClick={onAbout} aria-label={`${seat.name}: ${state}. Open its details`}>
-        <ProviderMark provider={seat.provider} size={18} />
-        <b className="council-mark-name" data-council-name data-tip={working && seat.doing ? `${seat.name} · ${seat.doing}` : seat.name}>
-          {seat.name}
-        </b>
-        {seat.where && (
-          <span className="council-mark" role="img" aria-label={seat.where === "local" ? "Runs on this computer" : "Runs in the cloud"} data-tip={seat.where === "local" ? "Runs on this computer" : "Remote: runs in the cloud"} data-council-where={seat.where}>
-            {seat.where === "local" ? <ComputerGlyph size={12} /> : <CloudGlyph size={12} />}
-          </span>
-        )}
-        {seat.offline ? (
-          <span className="council-mark is-off" role="img" aria-label={`Not connected: ${seat.why ?? ""}`} data-tip={`Not connected${seat.why ? `: ${seat.why}` : ""}`} data-council-offline>
-            <OfflineGlyph size={12} />
-          </span>
-        ) : (
-          <span className={`council-mark is-state is-${seat.pending ? "working" : seat.status}`} role="img" aria-label={state} data-tip={`Connected · ${state}`} />
-        )}
-      </button>
-      {working && (
-        <>
-          <span className="council-bar-doing" data-council-doing>
-            <span className="council-bar-live" aria-hidden>
-              <i />
-              <i />
-              <i />
-            </span>
-            <span className="council-bar-doing-text">{seat.doing || "working"}</span>
-          </span>
-          <span className="council-bar-acts">
-            {seat.crewId && (
-              <button type="button" className={`council-bar-btn${following === seat.crewId ? " is-on" : ""}`} onClick={() => followCrew(following === seat.crewId ? null : seat.crewId!)} data-tip={following === seat.crewId ? "Stop following" : `Follow ${seat.name}: your view rides along until you move`} data-council-follow>
-                {following === seat.crewId ? "Following" : "Follow"}
-              </button>
+      {!morph && (
+        <div ref={barRef} className={`council-bar f-paper${working ? " is-working" : ""}${seat.pending ? " is-pending" : ""}`} data-council-bar>
+          <button type="button" className="council-bar-who" onClick={onAbout} aria-label={`${seat.name}: ${state}. Open its details`}>
+            <ProviderMark provider={seat.provider} size={22} />
+            <b className="council-mark-name" data-council-name data-tip={working && seat.doing ? `${seat.name} · ${seat.doing}` : seat.name}>
+              {seat.name}
+            </b>
+            {seat.where && (
+              <span className="council-mark" role="img" aria-label={seat.where === "local" ? "Runs on this computer" : "Runs in the cloud"} data-tip={seat.where === "local" ? "Runs on this computer" : "Remote: runs in the cloud"} data-council-where={seat.where}>
+                {seat.where === "local" ? <ComputerGlyph size={12} /> : <CloudGlyph size={12} />}
+              </span>
             )}
-            {seat.mine && session && (
-              <button type="button" className="council-bar-btn" onClick={() => openSession({ id: session, kind: "agent", title: titleOf(ask?.prompt ?? seat.name) })} data-tip="Open its session: what it did, step by step" data-council-open-run>
-                Open
-              </button>
+            {seat.offline ? (
+              <span className="council-mark is-off" role="img" aria-label={`Not connected: ${seat.why ?? ""}`} data-tip={`Not connected${seat.why ? `: ${seat.why}` : ""}`} data-council-offline>
+                <OfflineGlyph size={12} />
+              </span>
+            ) : (
+              <span className={`council-mark is-state is-${seat.pending ? "working" : seat.status}`} role="img" aria-label={state} data-tip={`Connected · ${state}`} />
             )}
-            {seat.mine && session && live && (
-              <button type="button" className="council-bar-btn is-stop" onClick={() => stopSession(session)} data-tip={`Stop ${seat.name}`} data-council-stop>
-                Stop
-              </button>
-            )}
-          </span>
-        </>
+          </button>
+          {working && (
+            <>
+              <span className="council-bar-doing" data-council-doing>
+                <span className="council-bar-live" aria-hidden>
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span className="council-bar-doing-text">{seat.doing || "working"}</span>
+              </span>
+              <span className="council-bar-acts">
+                {seat.crewId && (
+                  <button type="button" className={`council-bar-btn${following === seat.crewId ? " is-on" : ""}`} onClick={() => followCrew(following === seat.crewId ? null : seat.crewId!)} data-tip={following === seat.crewId ? "Stop following" : `Follow ${seat.name}: your view rides along until you move`} data-council-follow>
+                    {following === seat.crewId ? "Following" : "Follow"}
+                  </button>
+                )}
+                {seat.mine && session && (
+                  <button type="button" className="council-bar-btn" onClick={() => openSession({ id: session, kind: "agent", title: titleOf(ask?.prompt ?? seat.name) })} data-tip="Open its session: what it did, step by step" data-council-open-run>
+                    Open
+                  </button>
+                )}
+                {seat.mine && session && live && (
+                  <button type="button" className="council-bar-btn is-stop" onClick={() => stopSession(session)} data-tip={`Stop ${seat.name}`} data-council-stop>
+                    Stop
+                  </button>
+                )}
+              </span>
+            </>
+          )}
+        </div>
       )}
-     </div>
-      {/* pressed (2026-11-26, Josh: no box around it): the bar stays as it is, its name and marks where they were, and the
-          line to it is a pill of its own right under the bar */}
-      {say && <div className="council-bar-say f-paper">{say}</div>}
+      {/* pressed at rest, the pill itself became the line (its mark kept at the left); at work, the line is a pill under the bar */}
+      {say && (
+        <div ref={boxRef} className={`council-bar-say f-paper${morph ? " is-morph" : ""}`} data-council-say-box={morph ? "morph" : "under"}>
+          {say}
+        </div>
+      )}
       {/* what it said back to the last line, while it rests (2026-11-27, plan council-conversation): pressed, the whole conversation */}
       {!say && !working && answer && (
         <button type="button" className={`council-bar-answer f-paper${answer.withheld ? " is-withheld" : ""}`} onClick={onAnswer} data-council-answer={seat.name} data-tip="The whole conversation, in the agents panel">
@@ -643,7 +697,6 @@ export function SeatBar({ seat, onAbout, say, onLeave, answer, onAnswer }: { sea
     </div>
   );
 }
-
 
 
 interface ViewProps {
@@ -812,6 +865,7 @@ export function CouncilView({ title, kind, seats, ghost, canAsk, onSay, onAdd, o
                       say={
                         say ? (
                           <SayBox
+                            lead={s.status === "working" && !s.offline ? undefined : <span className="council-say-lead"><ProviderMark provider={s.provider} size={22} /></span>}
                             focus={hot !== s.id}
                             label={`Say something to ${s.name}`}
                             placeholder={s.offline ? `${s.why ?? "Not connected"}` : `To ${s.name}${s.agentName && s.agentName !== s.name ? ` (${s.agentName})` : ""}…`}

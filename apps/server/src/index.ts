@@ -17,7 +17,8 @@ import { one } from "./db.ts";
 import { HttpError, json, parseCookies, readJson, Router, sse, type Req } from "./http.ts";
 import { AGENT_TOKEN_DAYS, chatSessionFor, clearSession, createSession, devSignInRefusal, GOOGLE_STATE_COOKIE, googleCallback, googleSignIn, googleStart, hashToken, isAllowed, requireUser, setSessionCookie, signIn, upsertUser, userFromRequest } from "./auth.ts";
 import { BUILT_IN_APPS, SPACE_KINDS, cleanTheme, isPageKind, boardEpoch, cleanFolder, cleanPageUrl, createBoardRow, editBoard, ensureBoardRow, getBoard, isBoardOpen, listBoards, presence, setBoardParent, updateBoardRow, type SpaceKind } from "./boards.ts";
-import { gridNotesFor, makeNotePage, renameNoteBody } from "./notes.ts";
+import { gridNotesFor, gridTablesFor, makeNotePage, renameNoteBody } from "./notes.ts";
+import { backfillTableIndex } from "./tableindex.ts";
 import { backfillNoteIndex } from "./noteindex.ts";
 import { archiveFile, listFiles, reindexFilesIfNeeded, requireFileVisible, serveFile, uploadFile } from "./files.ts";
 import { integrationStatus, searchAll } from "./search.ts";
@@ -31,6 +32,7 @@ import { createAsk, listAsks, resolveAsk, startHermes } from "./hermes.ts";
 import { getJob, jobShown, listJobs, startJob } from "./jobs.ts";
 import { claudeAccount, followRun, listSessions, pickRuntime, runtimes, seatRuns, sessionTurns, settleOrphanRuns, startRun, stopAllRuns, stopEveryRun, stopRun } from "./agent.ts";
 import { apiState, claudeModels, clearApiKey, federationState, setApiKey, setDefaultModel, setFederation } from "./agentkinds.ts";
+import { clearVendorKey, parseVendor, setVendorKey, setVendorModel, vendorModels, vendorStates } from "./vendors.ts";
 import { t3Thread, t3Threads } from "./t3.ts";
 import { hostTerminals, requestHostTerminal } from "./hostterm.ts";
 import { cardPageOf, hostBrowserRunning, requestHostBrowser } from "./hostbrowser.ts";
@@ -133,6 +135,8 @@ r.get("/auth/config", (req) => {
   return { google: doors.google, devLogin: doors.devLogin, flowform: doors.flowform ? { url: flowform.flowformUrl() } : undefined, invite: doors.invite, provider: googleSignIn() ? "google" : "flowform", hosted: flowform.hostedServer(), version: SERVER_VERSION, minClient: minClient() || null };
 });
 r.get("/api/me", (req) => ({ user: userFromRequest(req) }));
+// a person's own photo (profile.ts): their own session only, an archived upload on no board; a viewer may (it writes no board: READ_POSTS)
+(await import("./profile.ts")).profileRoutes(r);
 /** what on this computer has a shell now, if anything: dev sign-in waits until it stops (auth.ts devSignInRefusal) */
 function shellRunning(): string | false {
   if (t3HostRunning()) return "T3";
@@ -334,6 +338,10 @@ r.get("/api/boards", (req) => {
  */
 r.get("/api/notes", (req) => {
   return { grids: gridNotesFor(requireUser(req)) };
+});
+/** Every grid's tables, for the side menu's Tables (tableindex.ts): the same grids, the same rule. Reads nothing else. */
+r.get("/api/tables", (req) => {
+  return { grids: gridTablesFor(requireUser(req)) };
 });
 r.get("/api/boards/:id/epoch", (req) => {
   requireBoard(requireUser(req), req.params.id);
@@ -1227,6 +1235,36 @@ r.delete("/api/agents/claude/federation", async (req) => {
   if (confirm !== true) throw new HttpError(400, "Forgetting federated identity needs confirm: true.");
   return { federated: setFederation(u, null) };
 });
+// ---------- models from other labs, by API (vendors.ts): OpenAI, Gemini, Kimi, Amazon ----------
+// the same rules as Claude's key: a person reads how each stands, an admin in person sets, picks or forgets; the key is
+// never in a response (last4 at most), a log line or a URL
+r.get("/api/agents/vendors", (req) => {
+  requirePerson(req, "Reading how the model vendors are set up");
+  return { vendors: vendorStates() };
+});
+r.on("PUT", "/api/agents/vendors/:vendor/key", async (req) => {
+  const u = claudeAdmin(req, "Setting a model vendor's API key");
+  const v = parseVendor(req.params.vendor);
+  const { key, region } = await readJson<{ key?: unknown; region?: unknown }>(req);
+  return { vendor: await setVendorKey(u, v, key, region) };
+});
+r.delete("/api/agents/vendors/:vendor/key", async (req) => {
+  const u = claudeAdmin(req, "Forgetting a model vendor's API key");
+  const v = parseVendor(req.params.vendor);
+  const { confirm } = await readJson<{ confirm?: unknown }>(req);
+  if (confirm !== true) throw new HttpError(400, "Forgetting the key needs confirm: true. Seats that run on it stop until another is added.");
+  return { vendor: clearVendorKey(u, v) };
+});
+r.get("/api/agents/vendors/:vendor/models", async (req) => {
+  requirePerson(req, "Listing a model vendor's models");
+  return vendorModels(parseVendor(req.params.vendor));
+});
+r.on("PUT", "/api/agents/vendors/:vendor/model", async (req) => {
+  const u = claudeAdmin(req, "Choosing a model vendor's model");
+  const v = parseVendor(req.params.vendor);
+  const { model } = await readJson<{ model?: unknown }>(req);
+  return { vendor: await setVendorModel(u, v, model) };
+});
 r.post("/api/boards/:id/agents", async (req) => {
   const u = requireUser(req);
   requireBoard(u, req.params.id);
@@ -1234,7 +1272,7 @@ r.post("/api/boards/:id/agents", async (req) => {
   const { place, agent, model } = await readJson<{ place?: string; agent?: string; model?: unknown }>(req);
   if (!place || !agent) throw new HttpError(400, "place (a section id, or * for the grid) and agent required");
   // a seat's own model (claude-api, claude-federated only; postAgent refuses it for the others)
-  return postAgent(req.params.id, place, agent, u, await seatModel(model));
+  return postAgent(req.params.id, place, agent, u, await seatModel(model, agent));
 });
 r.post("/api/boards/:id/agents/remove", async (req) => {
   const u = requireUser(req);
@@ -1644,7 +1682,7 @@ function requestActor(req: Req): ScopeActor | null {
  * and preferences (their goals, profile and settings are theirs, not a board's). The board is the
  * route's :id, or ?board=, else the person's account role decides.
  */
-const READ_POSTS = [/^\/api\/agent$/, /^\/api\/agent\/runs\/[^/]+\/stop$/, /^\/api\/agent\/token$/, /^\/api\/boards\/[^/]+\/tools\//, /^\/api\/boards\/[^/]+\/people$/, /^\/api\/ws-ticket$/, /^\/api\/chat-session$/, /^\/api\/today\//, /^\/api\/hyperform\/(link|unlink|refresh)$/, /^\/api\/prefs$/, /^\/api\/flowform\/(?!rooms\/[^/]+\/pull$|files\/[^/]+\/bring$)/, /^\/api\/chat\//];
+const READ_POSTS = [/^\/api\/agent$/, /^\/api\/agent\/runs\/[^/]+\/stop$/, /^\/api\/agent\/token$/, /^\/api\/boards\/[^/]+\/tools\//, /^\/api\/boards\/[^/]+\/people$/, /^\/api\/ws-ticket$/, /^\/api\/chat-session$/, /^\/api\/today\//, /^\/api\/hyperform\/(link|unlink|refresh)$/, /^\/api\/prefs$/, /^\/api\/me\/photo$/, /^\/api\/flowform\/(?!rooms\/[^/]+\/pull$|files\/[^/]+\/bring$)/, /^\/api\/chat\//];
 function gateWrites(req: Req, path: string) {
   if (req.method === "GET" || req.method === "OPTIONS" || !path.startsWith("/api/")) return;
   if (READ_POSTS.some((p) => p.test(path))) return;
@@ -1727,6 +1765,8 @@ const server = createServer(async (rawReq, res: ServerResponse) => {
     else res.end();
   }
 });
+// a phone's video (gigabytes) over Wi-Fi takes longer than Node's 5 minutes to arrive; headers still have their 60 s
+server.requestTimeout = 60 * 60 * 1000;
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
 // every socket (sync, huddles, a machine's terminal) and how it proves who opens it: sockets.ts
@@ -1744,6 +1784,7 @@ server.on("upgrade", (req, socket, head) => {
 reindexFilesIfNeeded();
 // the side menu's Notes: boards not opened since the notes index began are read once, after the server is up
 setTimeout(() => backfillNoteIndex(isBoardOpen), 1500).unref?.();
+setTimeout(() => backfillTableIndex(isBoardOpen), 1700).unref?.();
 watchFactoryForm();
 watchFactoryTwin();
 // the Vision loop: bring back what hand-off threads export, and ask the reviewers once they have

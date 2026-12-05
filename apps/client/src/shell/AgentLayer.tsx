@@ -12,7 +12,7 @@
  * crossings are recomputed only when the set of routes changes.
  */
 
-import { portHover, setPortHover, usePortHover } from "./portHover";
+import { portHover, setPortHover, usePortHover, useCardHover, useLift } from "./portHover";
 import { peek, ValueSample } from "./flowPeek";
 import { flowWork, type FlowWork } from "./flowWork";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -346,6 +346,8 @@ export const PortWires = memo(function PortWires() {
   const slice = useStoreSlice(portWiresSlice);
   // the port under the pointer: its wires light up, wherever they run
   const onPort = usePortHover();
+  // …or the input or output of a card without ports (a table's rows, a note's text)
+  const onCard = useCardHover();
   const peerFocus = usePeerFocus(useActiveBoard());
   const d = useDrag();
   const groups = useRef(new Map<string, SVGGElement>());
@@ -506,6 +508,13 @@ export const PortWires = memo(function PortWires() {
   }, [links, agentFocus, d !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const size = gridSize(slice.grid);
+  /** lit: under the pointer, or one of its two ends is */
+  const isHot = (l: LinkDoc) =>
+    hover?.id === l.id ||
+    Boolean(onPort && ((l.from.panel === onPort.panel && l.from.port === onPort.port) || (l.to.panel === onPort.panel && l.to.port === onPort.port))) ||
+    Boolean(onCard && (onCard.dir === "out" ? l.from.panel === onCard.id : l.to.panel === onCard.id));
+  // the channels run under the sections; the layer comes over them while one is lit, picked or being drawn
+  const lifted = useLift(Boolean(selected) || d !== null || links.some(isHot));
   if (links.length === 0 && !d && agentFocus.size === 0) return null;
   const state = getState();
   const hovered = hover ? state.links[hover.id] : undefined;
@@ -513,7 +522,7 @@ export const PortWires = memo(function PortWires() {
   return (
     <>
       <svg
-        className={`port-layer${d ? " is-dragging" : ""}`}
+        className={`port-layer${d ? " is-dragging" : ""}${lifted ? " is-lifted" : ""}`}
         width={size.w}
         height={size.h}
         style={{ overflow: "visible" }}
@@ -522,18 +531,6 @@ export const PortWires = memo(function PortWires() {
           if (el && camera.scale < FAR_ZOOM) el.dataset.far = "1";
         }}
       >
-        {[...agentFocus.entries()].map(([id, a]) => (
-          <g key={`ring-${id}`} className="agent-ring">
-            <rect
-              rx={14}
-              ref={(el) => {
-                if (el) rings.current.set(id, el);
-                else rings.current.delete(id);
-              }}
-            />
-            <title>{a.name} is working here</title>
-          </g>
-        ))}
         {links.map((l) => {
           const type = portType(l.from.panel, l.from.port);
           // a character wire always carries its characters (into Foundation's avatars, a collection): it flows
@@ -542,7 +539,7 @@ export const PortWires = memo(function PortWires() {
           return (
             <g
               key={l.id}
-              className={`pipe${live ? " is-live" : ""}${selected === l.id ? " is-selected" : ""}${hover?.id === l.id || (onPort && ((l.from.panel === onPort.panel && l.from.port === onPort.port) || (l.to.panel === onPort.panel && l.to.port === onPort.port))) ? " is-hover" : ""}${backstage ? " is-backstage" : ""}`}
+              className={`pipe${live ? " is-live" : ""}${selected === l.id ? " is-selected" : ""}${isHot(l) ? " is-hover" : ""}${backstage ? " is-backstage" : ""}`}
               style={{ ["--wire-tone" as string]: toneOf(type) }}
               ref={(el) => {
                 if (el) groups.current.set(l.id, el);
@@ -619,12 +616,29 @@ export const PortWires = memo(function PortWires() {
         })}
         {d && <path ref={ghost} className={`pipe-ghost${d.snap ? " is-snapped" : ""}`} style={{ ["--wire-tone" as string]: toneOf(d.type) }} />}
       </svg>
+      {/* an agent's ring stands round its card, over the sections: it isn't a channel */}
+      {agentFocus.size > 0 && (
+        <svg className="port-layer port-over" width={size.w} height={size.h} style={{ overflow: "visible" }}>
+        {[...agentFocus.entries()].map(([id, a]) => (
+          <g key={`ring-${id}`} className="agent-ring">
+            <rect
+              rx={14}
+              ref={(el) => {
+                if (el) rings.current.set(id, el);
+                else rings.current.delete(id);
+              }}
+            />
+            <title>{a.name} is working here</title>
+          </g>
+        ))}
+        </svg>
+      )}
       <div className="flow-chips">
         {links.map((l) => (
           <FlowChip
             key={l.id}
             link={l}
-            hot={hover?.id === l.id || selected === l.id}
+            hot={isHot(l) || selected === l.id}
             ref={(el) => {
               if (el) chips.current.set(l.id, el);
               else chips.current.delete(l.id);

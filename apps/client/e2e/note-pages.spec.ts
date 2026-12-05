@@ -143,7 +143,7 @@ test("a grid's own note becomes a page from its card's menu: the card stays, sho
   const slot = a.locator(`.obj-slot[data-obj-id="${id}"]`);
   await expect(slot.locator(".note-rendered strong")).toHaveText("Kept");
   await slot.locator(".note-rendered").click({ button: "right" });
-  await a.locator(".context-menu .menu-item", { hasText: "Make it a page" }).click();
+  await a.locator(".context-menu").getByRole("button", { name: /^Make it a page/ }).click();
   await expect.poll(() => a.evaluate((nid) => (window as unknown as { __foundation: { getState(): { notes: Record<string, { ref?: string }> } } }).__foundation.getState().notes[nid]?.ref ?? null, id), { timeout: 8000 }).not.toBeNull();
   const page = await a.evaluate((nid) => (window as unknown as { __foundation: { getState(): { notes: Record<string, { ref?: string }> } } }).__foundation.getState().notes[nid]!.ref!, id);
   expect(await markdownOf(ada, page)).toBe(words);

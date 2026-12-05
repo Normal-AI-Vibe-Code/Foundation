@@ -34,6 +34,7 @@ interface Job {
   file: File;
   board: string;
   onProgress?: (f: number) => void;
+  onFail?: (error: string) => void;
   resolve: (f: UploadedFile) => void;
   reject: (e: Error) => void;
 }
@@ -92,7 +93,7 @@ export function uploadTotals(items: UploadItem[]) {
  * Upload a file through the queue. Resolves when it lands; a failure waits
  * for Retry (the promise stays open) and rejects only when it's given up.
  */
-export function queueUpload(file: File, board: string, opts: { path?: string; onProgress?: (f: number) => void } = {}): Promise<UploadedFile> {
+export function queueUpload(file: File, board: string, opts: { path?: string; onProgress?: (f: number) => void; onFail?: (error: string) => void } = {}): Promise<UploadedFile> {
   if (hideTimer) {
     clearTimeout(hideTimer);
     hideTimer = null;
@@ -103,7 +104,7 @@ export function queueUpload(file: File, board: string, opts: { path?: string; on
   const item: UploadItem = { id: ++seq, name: file.name, path: opts.path, size: file.size, loaded: 0, state: "waiting" };
   emit({ items: [...state.items, item] });
   return new Promise((resolve, reject) => {
-    const job: Job = { item, file, board, onProgress: opts.onProgress, resolve, reject };
+    const job: Job = { item, file, board, onProgress: opts.onProgress, onFail: opts.onFail, resolve, reject };
     jobs.set(item.id, job);
     queue.push(job);
     pump();
@@ -133,6 +134,7 @@ function pump() {
         // a refusal (view only, too big) won't change on retry; a dropped connection might
         patch(job.item.id, { state: "failed", error: e.message || "upload failed" });
         emit({ folded: false });
+        job.onFail?.(e.message || "upload failed");
       })
       .finally(() => {
         active--;
@@ -158,6 +160,7 @@ export function retryUpload(id: number) {
   const job = jobs.get(id);
   if (!job || job.item.state !== "failed") return;
   patch(id, { state: "waiting", loaded: 0, error: undefined });
+  job.onProgress?.(0);
   queue.push(job);
   pump();
 }
@@ -179,4 +182,37 @@ export function dismissUploads() {
     job?.reject(new Error(it.error ?? "upload failed"));
   }
   emit({ items: state.items.filter((it) => it.state === "waiting" || it.state === "sending") });
+}
+
+// ---------- a card's own upload (this screen only, never the board) ----------
+//
+// A picture or video shows at once from its local copy while it uploads; its card carries a bar of how far
+// it has got, so a big video plainly says it's still going up (the tray says it too, for every file).
+
+export interface CardUpload {
+  fraction: number;
+  /** why it stopped: it waits in the tray for Retry */
+  error?: string;
+}
+
+const cardUploads = new Map<string, CardUpload>();
+const cardListeners = new Set<() => void>();
+
+export function setCardUpload(id: string, up: CardUpload | null) {
+  if (up) cardUploads.set(id, up);
+  else cardUploads.delete(id);
+  for (const l of cardListeners) l();
+}
+
+function onCardUploads(fn: () => void) {
+  cardListeners.add(fn);
+  return () => {
+    cardListeners.delete(fn);
+  };
+}
+
+/** how far this card's file has got up to the server, or null when it isn't uploading from here */
+export function useCardUpload(id: string): CardUpload | null {
+  const get = () => cardUploads.get(id) ?? null;
+  return useSyncExternalStore(onCardUploads, get, get);
 }

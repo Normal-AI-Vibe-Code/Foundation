@@ -5,7 +5,7 @@
  * grid while you look (AgentLayer.tsx reads this).
  */
 
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { getState, inputValue, subscribe, type PanelMeta } from "../state/store";
 import type { Port } from "@foundation/protocol";
@@ -36,10 +36,31 @@ export function usePortHover(): PortRef | null {
   );
 }
 
+/**
+ * Hold a hover while the pointer is inside an element's box, whatever comes over it. A port's wire rests under
+ * the sections and is lifted over everything while the port is lit: the lifted wire then lies over the port, the
+ * port gets a pointerleave though the pointer never moved, and letting go on that would drop the wire, uncover
+ * the port and light it again, for ever. So the leave is judged by where the pointer is, not by what is on top.
+ */
+export function holdWhileInside(el: Element, isMine: () => boolean, letGo: () => void) {
+  const watch = (e: PointerEvent) => {
+    const r = el.getBoundingClientRect();
+    const inside = el.isConnected && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (inside && isMine()) return;
+    window.removeEventListener("pointermove", watch, true);
+    if (isMine()) letGo();
+  };
+  window.addEventListener("pointermove", watch, true);
+}
+
 /** the pointer handlers a port wears */
 export const portHoverProps = (panel: string, port: string) => ({
-  onPointerEnter: () => setPortHover({ panel, port }),
-  onPointerLeave: () => hover?.panel === panel && hover.port === port && setPortHover(null),
+  onPointerEnter: (e: React.PointerEvent) => {
+    const mine = () => hover?.panel === panel && hover.port === port;
+    if (mine()) return;
+    setPortHover({ panel, port });
+    holdWhileInside(e.currentTarget, mine, () => setPortHover(null));
+  },
 });
 
 const linksOf = () => getState().links;
@@ -141,4 +162,52 @@ function PortLinks({ panel, port }: { panel: string; port: Port }) {
       <span className="port-link is-none">press its wire to see what flows, or to disconnect it</span>
     </>
   );
+}
+
+// ---------- a card's own input or output (a table's, a map's, a note's) ----------
+
+/**
+ * A table, a map and a note have no port pills: their channels (a formula's, a map's rows, a wire into rows or
+ * text) meet the card level with its header. The nub drawn there (components/ChannelNubs.tsx) puts the card
+ * and the side here while the pointer is on it, and both wire layers light that card's channels on that side.
+ */
+export interface CardEnd {
+  id: string;
+  dir: "in" | "out";
+}
+let cardEnd: CardEnd | null = null;
+const cardSubs = new Set<() => void>();
+export function setCardHover(next: CardEnd | null) {
+  if (cardEnd?.id === next?.id && cardEnd?.dir === next?.dir) return;
+  cardEnd = next;
+  cardSubs.forEach((f) => f());
+}
+export const cardHover = () => cardEnd;
+export function useCardHover(): CardEnd | null {
+  return useSyncExternalStore(
+    (f) => {
+      cardSubs.add(f);
+      return () => cardSubs.delete(f);
+    },
+    () => cardEnd,
+  );
+}
+
+/**
+ * Whether a wire layer stands over the sections. At rest the channels run under them (2026-12-03, Josh: "the
+ * data channels … should go under the sections, and really only be faintly visible, but shown more clearly if
+ * you roll over one of the outputs or inputs"); while one is lit the layer is lifted, and for a beat after, so
+ * the pointer can travel from a port onto its wire without the wire dropping from under it.
+ */
+export function useLift(hot: boolean, lingerMs = 180): boolean {
+  const [up, setUp] = useState(hot);
+  useEffect(() => {
+    if (hot) {
+      setUp(true);
+      return;
+    }
+    const t = setTimeout(() => setUp(false), lingerMs);
+    return () => clearTimeout(t);
+  }, [hot, lingerMs]);
+  return hot || up;
 }

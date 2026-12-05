@@ -556,6 +556,131 @@ html[data-theme="room"] .window-controls:not(.f-day, .is-demo) .win-btn.is-close
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* you, at the foot: one button that opens your profile (Profile.tsx, 2026-12-04) */
+.pane-me-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.pane-me-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  margin: calc(-1 * var(--space-2)) 0;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pane);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pane-me-button:hover,
+.pane-me-button.is-open {
+  background: var(--color-pulse-dim);
+}
+.pane-me-button:focus-visible {
+  outline: 2px solid var(--color-pulse);
+  outline-offset: 1px;
+}
+.pane-me-email {
+  color: var(--color-dim);
+  font-size: var(--text-11);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.me-avatar {
+  overflow: hidden;
+}
+.me-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.me-avatar.is-large {
+  font-size: var(--text-20);
+  border-width: 3px;
+}
+.profile-card {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--space-3));
+  width: max(100%, 248px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pane);
+  background: var(--color-raise);
+  color: var(--color-frost);
+  box-shadow: var(--shadow-pane);
+  transform-origin: 24px 100%;
+}
+.profile-card.is-static {
+  position: relative;
+  bottom: auto;
+}
+.profile-photo {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.profile-photo-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-room-shade) 50%, transparent);
+  color: var(--color-over-room);
+  font: 600 var(--text-11) / 1 var(--font-sans);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.profile-photo:hover .profile-photo-hint,
+.profile-photo:focus-visible .profile-photo-hint,
+.profile-photo:disabled .profile-photo-hint {
+  opacity: 1;
+}
+.profile-who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  text-align: center;
+}
+.profile-who b {
+  font: 600 var(--text-14) / 1.3 var(--font-sans);
+}
+.profile-email {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--text-12);
+  color: var(--color-mist);
+  user-select: text;
+}
+.profile-meta {
+  font-size: var(--text-11);
+  color: var(--color-dim);
+}
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
 .pane-signout {
   align-self: flex-start;
   padding: 0;
@@ -1988,6 +2113,7 @@ body.is-presenting .side-pane,
 body.is-presenting .hud,
 body.is-presenting .track-label,
 body.is-presenting .gutter,
+body.is-presenting .gutter-trace,
 body.is-presenting .add-btn,
 body.is-presenting .empty-cell {
   opacity: 0 !important;
@@ -2025,12 +2151,25 @@ body.is-presenting .empty-cell {
 
 /* ---------- port wires (the meta layer) ---------- */
 
+/* The channels run under the sections (2026-12-03): the layer sits beneath the section cards, so a road shows
+   in the gaps between sections and, through a section's translucent paper, faintly inside it; cards cover it.
+   It comes over everything while one of its wires is lit, picked or being drawn (.is-lifted), and the wires
+   that aren't lit step back so the lit ones read alone. DESIGN §5.1.13 */
 .port-layer {
   position: absolute;
   left: 0;
   top: 0;
   pointer-events: none;
+  z-index: -1;
+}
+.port-layer.is-lifted,
+.port-layer.port-over {
   z-index: 55;
+}
+.port-layer.is-lifted:not(.is-dragging) .pipe:not(.is-hover):not(.is-selected),
+.wire-layer.is-lifted .pipe:not(.is-hover):not(.rebinding) {
+  --pipe-opacity: 0.1;
+  pointer-events: none;
 }
 
 /* Wires, after Vision's data pipes: a translucent road, an ink wire on it,
@@ -2038,7 +2177,7 @@ body.is-presenting .empty-cell {
    drawn round. A wire that passes under another is cut there, with portal
    marks either side and a faint trace through. */
 .pipe {
-  --pipe-opacity: 0.38;
+  --pipe-opacity: 0.45;
 }
 /* both ends stepped back for an expanded section: the wire steps back with them.
    An animation, not a transition: the router rewrites the group every frame,
@@ -2087,6 +2226,11 @@ body.is-presenting .empty-cell {
 .pipe.is-live .pipe-pulse {
   opacity: var(--pipe-opacity);
   animation: pipe-flow 4s linear infinite;
+}
+/* a sheet's channel under the pointer shows its flow: a table always holds its rows */
+.wire-layer .pipe.is-hover .pipe-pulse {
+  opacity: 1;
+  animation: pipe-flow 2.4s linear infinite;
 }
 /* the pulse is a repaint a frame: it rests while the board is drawn small (a few pixels there) and while the camera
    moves, so a Mac's WebKit isn't repainting every wire under its mask as you pan and zoom (GridViewport markCamera) */
@@ -2292,7 +2436,9 @@ body.is-presenting .empty-cell {
     0 1px 3px color-mix(in srgb, var(--color-frost) 14%, transparent);
   pointer-events: auto;
   opacity: 0.7;
-  z-index: 3;
+  /* over the card's resize edges (.frame-edge, 5 and 6): a port stands on the edge, and the band along it had
+     covered the pill's middle since 2026-11-26, so a port could be rolled over or pulled only by its outer sliver */
+  z-index: 7;
   transition:
     transform var(--dur-quick) var(--ease-spring),
     opacity var(--dur-quick) var(--ease-out-soft),
@@ -4831,6 +4977,7 @@ body.is-viewer .empty-cell-add,
 body.is-viewer .add-btn,
 body.is-viewer .section-tools,
 body.is-viewer .gutter-knob,
+body.is-viewer .gutter-trace,
 body.is-viewer .map-resize,
 body.is-viewer .frame-edge,
 body.is-viewer .frame-header .header-actions,

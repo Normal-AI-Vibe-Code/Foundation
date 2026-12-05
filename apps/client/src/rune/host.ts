@@ -261,7 +261,7 @@ export function mountRune(canvas: HTMLCanvasElement, opts: { transparent: boolea
         setActiveSection(section.id);
         const now = getState();
         const s = now.sections[section.id];
-        if (s) openContextMenu(e.x, e.y, sectionMenuItems(s, toWorld(e.x - camera.left, e.y - camera.top), { ...sectionContext(now, s), screen: { x: e.x, y: e.y } }));
+        if (s) openContextMenu(e.x, e.y, sectionMenuItems(s, toWorld(e.x - camera.left, e.y - camera.top), { ...sectionContext(now, s), screen: { x: e.x, y: e.y } }), { kind: "Section", name: s.name, el: null });
       };
       if (right.down) right.onUp = open;
       else open();

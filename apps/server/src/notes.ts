@@ -16,6 +16,7 @@ import { one, run } from "./db.ts";
 import { HttpError } from "./http.ts";
 import { hiddenBoards } from "./members.ts";
 import { notesByGrid, type IndexedNote } from "./noteindex.ts";
+import { tablesByGrid, type IndexedTable } from "./tableindex.ts";
 import type { UserInfo } from "@foundation/protocol";
 
 /** a page's title as kept: trimmed, one line, at most 80 characters */
@@ -117,6 +118,18 @@ export const isArchivedNote = (id: string) => Boolean(one<{ archived_at: number 
  * they can see (a members-only grid they aren't on isn't there), not Foundation's own grids, and a card showing
  * a note page they can't see, or one archived, left out.
  */
+/**
+ * Every grid's tables as this person may see them (the side menu's Tables; tableindex.ts): the same grids as
+ * its Notes, and nothing of a grid they can't see.
+ */
+export function gridTablesFor(user: UserInfo): Record<string, IndexedTable[]> {
+  const hidden = hiddenBoards(user);
+  const grids = listBoards()
+    .filter((b) => !hidden.has(b.id) && (b.kind === "grid" || b.kind === "deck") && !b.id.startsWith("foundation-"))
+    .map((b) => b.id);
+  return tablesByGrid(grids);
+}
+
 export function gridNotesFor(user: UserInfo): Record<string, IndexedNote[]> {
   const hidden = hiddenBoards(user);
   const rows = listBoards().filter((b) => !hidden.has(b.id));

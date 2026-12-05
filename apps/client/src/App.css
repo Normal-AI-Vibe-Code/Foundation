@@ -66,6 +66,12 @@ body.resizing-v {
   cursor: grabbing;
 }
 
+/* a trackpad's stream of wheel events is the grid's from first to last (GridViewport, lib/wheel.ts): what
+   slides under the fingers takes no pointer, lights nothing and catches nothing until the stream ends */
+.grid-viewport.wheeling .world * {
+  pointer-events: none !important;
+}
+
 .gl-bg {
   position: absolute;
   inset: 0;
@@ -940,9 +946,43 @@ body.is-connecting .sec-layout,
 }
 
 .gutter:hover .gutter-line,
-.gutter:active .gutter-line {
+.gutter:active .gutter-line,
+.gutter.is-lit .gutter-line {
   background: color-mix(in srgb, var(--color-pulse) 55%, transparent);
   transform: scale(1.6);
+}
+
+/* The whole line a resize moves (2026-12-04, Josh: "highlighting the whole section line that gets affected"):
+   every stretch of the boundary, through the corners between sections, while it is under the pointer or being
+   dragged; lines picked to move together stay lit in the selection colour (components/GridGutters.tsx) */
+.gutter-trace {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-pulse) 70%, transparent);
+  box-shadow: 0 0 0 var(--w) color-mix(in srgb, var(--color-pulse) 16%, transparent);
+  animation: gutter-trace-in var(--dur-quick) var(--ease-out-soft);
+}
+.gutter-trace-col {
+  width: var(--w);
+  margin-left: calc(var(--w) / -2);
+}
+.gutter-trace-row {
+  height: var(--w);
+  margin-top: calc(var(--w) / -2);
+}
+.gutter-trace.is-picked {
+  background: var(--select);
+  box-shadow: 0 0 0 var(--w) var(--select-soft);
+}
+.gutter-trace.is-picked.is-hot {
+  box-shadow: 0 0 0 calc(var(--w) * 1.7) var(--select-soft);
+}
+@keyframes gutter-trace-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* ============ grid chrome: frame, lines, labels, empty cells ============ */
@@ -1090,18 +1130,64 @@ body.is-connecting .sec-layout,
 
 /* ============ data-flow wires ============ */
 
+/* under the sections at rest, over them while one of its wires is lit or moved (shell.css, .port-layer) */
 .wire-layer {
   position: absolute;
   left: 0;
   top: 0;
   pointer-events: none;
-  z-index: 30;
+  z-index: -1;
+}
+.wire-layer.is-lifted {
+  z-index: 54;
 }
 
 /* sheet wires (table → map, formulas) are pipes — DESIGN.md §5.1; styles in shell.css.
-   They read stronger than app wires at rest: they're the spreadsheet's own data flow. */
-.wire-layer .pipe {
-  --pipe-opacity: 0.85;
+   One system with the app wires (2026-12-03): the same road, the same rest, the same lift. */
+
+/* ---------- a card's input and output nubs (ChannelNubs.tsx) ---------- */
+.nub {
+  position: absolute;
+  top: 26px;
+  width: 12px;
+  height: 12px;
+  translate: 0 -50%;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--wire-tone) 45%, var(--color-raise));
+  background: color-mix(in srgb, var(--wire-tone) 22%, var(--color-raise));
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-frost) 14%, transparent);
+  opacity: 0.75;
+  /* over a card's resize edges, as a port is */
+  z-index: 7;
+  cursor: default;
+  transition:
+    transform var(--dur-quick) var(--ease-spring),
+    opacity var(--dur-quick) var(--ease-out-soft);
+}
+/* a larger target than it looks */
+.nub::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.nub-in {
+  left: -6px;
+}
+.nub-out {
+  right: -6px;
+}
+.nub:hover,
+.nub:focus-visible {
+  opacity: 1;
+  transform: scale(1.3);
+  background: color-mix(in srgb, var(--wire-tone) 70%, var(--color-raise));
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nub {
+    transition: none;
+  }
 }
 .wire-layer .pipe.rebinding .pipe-wire {
   stroke-dasharray: 6 6;
@@ -1365,6 +1451,119 @@ body.rewiring {
   color: var(--danger);
 }
 
+/* A plain menu's line of buttons (menuLayout.ts `row`, 2026-12-04): a note's marks, its blocks, the clipboard and the
+   card's own actions, each a line instead of a column of rows. Each names itself on roll-over; a mark that's on
+   shows pressed, in the accent, the way the writing toolbar shows it. */
+.menu-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1);
+}
+.menu-strip .menu-iconbtn {
+  font-size: var(--text-13);
+}
+.menu-iconbtn.is-word {
+  width: auto;
+  padding: 0 var(--space-3);
+  font: 500 var(--text-13) / 1 var(--font-sans);
+}
+.menu-iconbtn.is-gap {
+  margin-left: var(--space-3);
+}
+.menu-iconbtn.is-on {
+  color: var(--select);
+  background: var(--select-soft);
+}
+.menu-iconbtn.is-on:hover {
+  background: var(--ink);
+  color: var(--paper-raised);
+}
+.menu-iconbtn > svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* What a menu is for (ContextMenu.tsx MenuScope, 2026-12-04, Josh: "another visual indicator below the cursor that
+   you are opening another type of context menu"). A tab across the menu's top, just under the pointer: the kind
+   of thing, small and dim ("TEXT", "SECTION", "EMPTY CELL"), and which one, in ink. */
+.menu-scope {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 320px;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) var(--space-2);
+  padding: 6px 10px 7px;
+  border-bottom: 1px solid var(--line);
+}
+.menu-scope::before {
+  /* the dot answers the ring on the thing itself */
+  content: "";
+  flex-shrink: 0;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--select);
+}
+.menu-scope-kind {
+  flex-shrink: 0;
+  color: var(--color-dim);
+  font: 600 var(--text-11) / 1.2 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.menu-scope-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font: 600 var(--text-12) / 1.2 var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-menu.is-grouped .menu-scope {
+  max-width: none;
+}
+
+/* under the pointer as a menu opens: a ring blooms out and fades (ContextMenu.tsx) */
+.menu-bloom {
+  position: fixed;
+  z-index: 200;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border: 1.5px solid var(--select);
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+
+/* the thing a menu is for, while it's open: a ring closes in on it */
+[data-menu-for] {
+  outline: 1.5px solid var(--select);
+  outline-offset: 3px;
+  animation: menu-scope-in var(--dur-lift) var(--ease-out-soft);
+}
+/* a block in the words: the ring sits close on it */
+.rich-text [data-menu-for] {
+  outline-offset: 1px;
+  border-radius: var(--radius-paper);
+}
+@keyframes menu-scope-in {
+  from {
+    outline-color: transparent;
+    outline-offset: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-menu-for] {
+    animation: none;
+  }
+  .menu-bloom {
+    display: none;
+  }
+}
+
 /* ---------- a section at rest: its agents chip, and the way into its own grid ---------- */
 
 .section-rest {
@@ -1514,6 +1713,20 @@ body.rewiring {
 .frame-card .rich-text:focus-visible,
 .frame-card .rich-text.is-writing {
   box-shadow: none;
+}
+/* the words' own menu is open (ContextMenu.tsx MenuScope): the words wear the ring, inside the card, so it reads
+   as the text's menu and not the card's */
+.rich-text[data-menu-for] {
+  outline: 1.5px solid var(--select);
+  outline-offset: -3px;
+  border-radius: var(--radius-paper);
+  animation-name: menu-scope-words;
+}
+@keyframes menu-scope-words {
+  from {
+    outline-color: transparent;
+    outline-offset: 10px;
+  }
 }
 .frame-card:fullscreen > .rich-bar-slot.is-under {
   top: auto;
@@ -2531,6 +2744,43 @@ body.is-viewer .chrome-icons .frame-card {
   position: relative;
   display: block;
 }
+/* a picture or video still going up from this screen (lib/ingest.ts): a bar along its foot, and how far */
+.media-upload {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  pointer-events: none;
+}
+.media-upload-label {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+  color: var(--color-frost);
+  font: 600 var(--text-12) / 1.3 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.media-upload-bar {
+  align-self: stretch;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-line);
+  overflow: hidden;
+}
+.media-upload-bar i {
+  display: block;
+  height: 100%;
+  background: var(--color-pulse);
+  transform-origin: left center;
+  transition: transform var(--dur-quick) var(--ease-out-soft);
+}
+.media-upload.is-bad .media-upload-bar i {
+  background: var(--color-bad);
+}
+
 /* the well, until a picture's first level lands (or a video comes near the screen) */
 .media-host:empty {
   background: var(--color-panel);
@@ -3333,9 +3583,24 @@ body.is-viewer .chrome-icons .frame-card {
   transition-delay: 0s;
   border-color: var(--color-pulse);
 }
-/* the bottom edge gives way to the toolbar hanging under a note while it's written in */
+/* while a note is written in, its toolbar hangs under it and the box is that much taller: the bottom edge, the
+   corners and the sides' bands go with the box's foot, under the toolbar, instead of hiding (2026-12-04, Josh:
+   "It's hard to resize things on the mac while creating them, especially on notes"). Pulled, the words grow; the
+   toolbar stays under them. --rich-bar-h is the toolbar's height (.rich-bar-slot.is-under .rich-bar). */
+.frame-card:has(> .rich-bar-slot.is-under) {
+  --rich-bar-h: 40px;
+}
 .frame-card:has(> .rich-bar-slot.is-under) > :is(.frame-edge.is-s, .frame-edge.is-sw, .map-resize) {
-  display: none;
+  z-index: 7;
+}
+.frame-card:has(> .rich-bar-slot.is-under) > .frame-edge.is-s {
+  bottom: calc(-4px - var(--rich-bar-h));
+}
+.frame-card:has(> .rich-bar-slot.is-under) > :is(.frame-edge.is-sw, .map-resize) {
+  bottom: calc(-2px - var(--rich-bar-h));
+}
+.frame-card:has(> .rich-bar-slot.is-under) > :is(.frame-edge.is-e, .frame-edge.is-w) {
+  bottom: calc(18px - var(--rich-bar-h));
 }
 
 /* The mark that says a card scrolls (lib/scrollHint.ts, 2026-11-17): on the card's right edge, by its scroll
@@ -3752,4 +4017,184 @@ body.is-viewer .chrome-icons .frame-card {
 .wiring-arrow {
   color: var(--wire-tone, var(--color-pulse));
   font-weight: 700;
+}
+
+/* a YouTube card (components/YouTubeCard.tsx): its still at rest, a quiet play mark over it, and the player while it
+   plays. Its options show in the corner while its section (or it) is focused, without a hover */
+.yt-host {
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--color-panel);
+}
+.yt-host .yt-still {
+  display: block;
+  object-fit: cover;
+}
+.yt-player {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  display: block;
+  background: var(--color-abyss);
+  /* a picture unless its controls are on: the card keeps the press (it moves, a tap stops it) */
+  pointer-events: none;
+}
+.frame-card.yt-card.is-live .yt-player {
+  pointer-events: auto;
+}
+.yt-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 2px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-edge);
+  background: color-mix(in srgb, var(--color-abyss) 70%, transparent);
+  box-shadow: var(--shadow-glass);
+  color: var(--color-frost);
+  opacity: 0;
+  scale: 0.92;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-quick) var(--ease-out-soft),
+    scale var(--dur-quick) var(--ease-out-soft);
+}
+.frame-anchor:hover .yt-card .yt-play,
+.frame-card.yt-card.is-focused .yt-play {
+  opacity: 1;
+  scale: 1;
+}
+.frame-anchor.chrome-icons .frame-card.yt-card.is-focused .frame-corner {
+  opacity: 1;
+  margin-right: 0;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+.frame-anchor.chrome-icons.dragging .frame-card.yt-card .frame-corner {
+  opacity: 0;
+  pointer-events: none;
+}
+.yt-swap {
+  position: absolute;
+  z-index: 5;
+  left: 8px;
+  right: 8px;
+  top: 44px;
+}
+.yt-swap input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-edge);
+  background: color-mix(in srgb, var(--color-abyss) 95%, transparent);
+  box-shadow: var(--shadow-glass);
+  color: var(--color-frost);
+  font: inherit;
+  font-size: var(--text-12);
+  outline: none;
+}
+.yt-swap input:focus-visible {
+  border-color: var(--select);
+}
+
+/* A card's name, changed on its bar (ObjectFrame `onRename`; 2026-12-04): a double-click on it turns it into a
+   field the bar's own height, the name's own type; Enter or leaving keeps it, Esc drops it. */
+.frame-title.is-renamable {
+  cursor: text;
+}
+input.frame-title.frame-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--space-2);
+  margin-left: calc(var(--space-2) * -1);
+  border: 0;
+  outline: 1px solid var(--color-pulse);
+  border-radius: var(--radius-paper);
+  background: var(--color-raise);
+  color: var(--color-frost);
+  font-family: inherit;
+  text-overflow: clip;
+  user-select: text;
+  cursor: text;
+}
+
+/* A note without its paper keeps its bar without paper too (2026-12-04, Josh: "when in invisible mode, the top bar
+   of the note should also be transparent background and outlined, until you go and mouse over the individual
+   elements"): the bar is the card's dashed outline carried up, clear; each thing on it (the grip, the name, a
+   button) gets its own ground only under the pointer or the keyboard's focus. */
+.frame-anchor.bar-rise:not(.is-folded) > .frame-card.note-card.is-bare > .frame-header {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  border-bottom-color: transparent;
+}
+.frame-card.note-card.is-bare > .frame-header :is(.icon-btn, .frame-title, .grip) {
+  border-radius: var(--radius-paper);
+}
+.frame-card.note-card.is-bare > .frame-header .frame-title {
+  padding: var(--space-1) var(--space-2);
+  margin-left: calc(var(--space-2) * -1);
+}
+.frame-card.note-card.is-bare > .frame-header :is(.icon-btn, .frame-title, .grip):is(:hover, :focus-visible) {
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+}
+/* a button that is on (Background, here) says so in the pulse alone: its tint comes with the pointer */
+.frame-card.note-card.is-bare > .frame-header .icon-btn.is-on:not(:hover, :focus-visible) {
+  background: transparent;
+}
+
+/* A card docked to a side of its section (ObjectBase.side; store flowAt): its slot stands where the flow put it,
+   at the left or right edge, and scales it to the section's height from its own top-left corner. */
+.obj-slot.side-slot {
+  transform-origin: 0 0;
+}
+/* Where a carried card can dock (components/DockGuides.tsx, lib/dockGuide.ts): each place drawn the size the card
+   would be there, a dashed outline on a faint wash; the one under the pointer is the pulse, filled a little, its
+   name showing. While they show, the section's dots are stronger, so the places read against the paper. */
+.dock-guides {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+.dock-guide {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--color-frost) 3%, transparent);
+  color: var(--color-dim);
+}
+.dock-guide.is-over {
+  border-color: var(--color-pulse);
+  border-style: solid;
+  background: var(--color-pulse-dim);
+  color: var(--color-pulse);
+}
+.dock-guide-name {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line);
+  font: 600 var(--text-12) / 1.4 var(--font-sans);
+  white-space: nowrap;
+  opacity: 0.7;
+}
+.dock-guide.is-over .dock-guide-name {
+  opacity: 1;
+  box-shadow: 0 0 0 1px var(--color-pulse);
+}
+.section-body:has(> .section-content.is-docking) {
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--color-frost) 34%, transparent) 1.3px, transparent 1.6px);
 }

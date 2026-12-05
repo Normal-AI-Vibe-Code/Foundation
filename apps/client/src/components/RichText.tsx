@@ -31,13 +31,16 @@ import { AnimatePresence, motion } from "motion/react";
 import { NOTE_SIZES, type NoteSize } from "@foundation/protocol";
 import { setNoteSize, takeFreshNote, updateNoteText, type NoteMeta } from "../state/store";
 import { getUi, toast } from "../state/ui";
-import { openContextMenu, type MenuItem } from "./ContextMenu";
+import { focusBeforeMenu, openContextMenu, type MenuItem } from "./ContextMenu";
 import { cardMenuItems } from "./cardMenu";
-import { IS_MAC, keys } from "../lib/keys";
+import { cardPastesInWords } from "../lib/cardClipboard";
+import { formatKey, IS_MAC, keys } from "../lib/keys";
 import { renderNote } from "../notes/blocks";
 import { NoteBlocks } from "../notes/BlockUi";
 import { openExternal } from "../utils/media";
 import { useSlackSection } from "./SlackMark";
+import { EmojiPicker } from "../chat/EmojiPicker";
+import { shortcodeAt } from "../chat/emoji";
 
 // ---------- formatted text → markdown ----------
 
@@ -181,6 +184,27 @@ export function htmlToMarkdown(root: HTMLElement): string {
   return out.join("\n\n");
 }
 
+// ---------- formatted text from the clipboard ----------
+
+/**
+ * What was copied with its formatting, as these words would hold it (2026-12-04, Josh: "copying text as well from
+ * one note to the other should carry its formatting"). The clipboard's HTML is never put on the page: it is parsed
+ * apart from it (nothing in it runs or loads), read as the note's markdown, which keeps only what a note can say
+ * (bold, italic, underline, strike, code, links, headings, lists, quotes, tables), and drawn the way a note draws
+ * its own. One plain paragraph comes back as its inside, so it joins the line the caret is on. Null when there is
+ * nothing in it to keep.
+ */
+export function pastedHtml(html: string): string | null {
+  if (!html.trim() || typeof DOMParser === "undefined") return null;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("script, style, meta, link, title, template, noscript, iframe, object, embed").forEach((n) => n.remove());
+  const md = htmlToMarkdown(doc.body).trim();
+  if (!md) return null;
+  const drawn = new DOMParser().parseFromString(surfaceHtml(md), "text/html").body;
+  const only = drawn.children.length === 1 ? drawn.children[0] : null;
+  return only && only.tagName === "P" ? only.innerHTML : drawn.innerHTML;
+}
+
 // ---------- the caret, across a re-render ----------
 
 /** how many characters of text come before the caret */
@@ -282,8 +306,10 @@ export const SIZE_NAMES: Record<NoteSize, string> = { s: "Small", m: "Normal", l
  * With `size` it carries the text size: the whole note's, a step smaller or
  * larger (markdown has no sizes of its own, so it is the card's, not a word's).
  */
-export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, linkAsk = 0 }: { marks: Marks; size?: NoteSize; onCommand?: (cmd: string, value?: string) => void; onStyle?: (s: Style) => void; onLink?: (url: string) => void; onSize?: (s: NoteSize) => void; /** bumped to open the link field (the right-click menu's Link…) */ linkAsk?: number }) {
+export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, onEmoji, onEmojiAway, linkAsk = 0 }: { marks: Marks; size?: NoteSize; onCommand?: (cmd: string, value?: string) => void; onStyle?: (s: Style) => void; onLink?: (url: string) => void; onSize?: (s: NoteSize) => void; /** with it, the bar has an Emoji button: the picked one goes in at the caret */ onEmoji?: (char: string) => void; /** the picker was put away with Esc (the caret goes back to the words) */ onEmojiAway?: () => void; /** bumped to open the link field (the right-click menu's Link…) */ linkAsk?: number }) {
   const [linking, setLinking] = useState(false);
+  /** the Emoji button the picker hangs from, while it shows */
+  const [emojiAt, setEmojiAt] = useState<HTMLElement | null>(null);
   const [url, setUrl] = useState("https://");
   useEffect(() => {
     if (linkAsk) setLinking(true);
@@ -374,6 +400,25 @@ export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, l
     { key: "clear", node: btn("removeFormat", <ClearGlyph />, "Clear formatting", false) },
   ];
   const { barRef, fit, more, setMore, moreUp } = useToolbarFit(items.map((i) => i.key), linking);
+  /** Emoji is pinned at the line's right end, never folded under More (a note is usually too narrow for every item) */
+  const emojiBtn = onEmoji && (
+    <button
+      type="button"
+      data-rich-pin
+      className={"rich-btn rich-emoji-btn" + (emojiAt ? " is-on" : "")}
+      aria-label="Emoji"
+      aria-haspopup="dialog"
+      aria-expanded={!!emojiAt}
+      data-tip="Emoji, or type :name:"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        const at = e.currentTarget;
+        setEmojiAt((was) => (was ? null : at));
+      }}
+    >
+      <EmojiGlyph />
+    </button>
+  );
   // one line: what doesn't fit goes under "More", last first; a line never ends on a divider
   let shown = items.slice(0, fit);
   while (shown.length && shown[shown.length - 1].sep) shown = shown.slice(0, -1);
@@ -413,6 +458,7 @@ export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, l
           {shown.map((i) => (
             <Fragment key={i.key}>{i.node}</Fragment>
           ))}
+          {emojiBtn}
           {rest.length > 0 && (
             <>
               <button
@@ -438,6 +484,21 @@ export function RichToolbar({ marks, size, onCommand, onStyle, onLink, onSize, l
             </>
           )}
         </>
+      )}
+      {emojiAt && onEmoji && (
+        // on the page, not in the card: the grid's zoom doesn't shrink it and the card doesn't clip it
+        <EmojiPicker
+          className="rich-emoji"
+          anchor={emojiAt}
+          onPick={(c) => {
+            setEmojiAt(null);
+            onEmoji(c);
+          }}
+          onClose={(how) => {
+            setEmojiAt(null);
+            if (how === "key") onEmojiAway?.();
+          }}
+        />
       )}
     </div>
   );
@@ -473,13 +534,15 @@ function useToolbarFit(keys: string[], paused: boolean) {
       return el.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
     };
     kids.forEach((el, i) => {
-      if (i < ks.length && !el.matches("[data-rich-more], .rich-more-menu")) widths.current.set(ks[i], span(el));
+      if (i < ks.length && !el.matches("[data-rich-more], .rich-more-menu, [data-rich-pin]")) widths.current.set(ks[i], span(el));
     });
     const bs = getComputedStyle(bar);
     const hs = getComputedStyle(holder);
     const gap = parseFloat(bs.columnGap) || 0;
     const chrome = parseFloat(bs.paddingLeft) + parseFloat(bs.paddingRight) + parseFloat(bs.borderLeftWidth) + parseFloat(bs.borderRightWidth);
-    const room = holder.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight) - chrome;
+    // a button pinned at the line's end (Emoji) is always there: the items share what's left
+    const pinned = Array.from(bar.querySelectorAll<HTMLElement>(":scope > [data-rich-pin]")).reduce((s, el) => s + span(el) + gap, 0);
+    const room = holder.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight) - chrome - pinned;
     const w = (key: string) => widths.current.get(key) ?? (key.startsWith("sep") ? 7 : 32);
     const all = ks.reduce((s, key) => s + w(key), 0) + gap * (ks.length - 1);
     let n = ks.length;
@@ -566,6 +629,14 @@ function MoreGlyph() {
     </svg>
   );
 }
+function EmojiGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden {...stroke}>
+      <circle cx="7" cy="7" r="5.4" />
+      <path d="M4.9 8.4c.5.8 1.2 1.2 2.1 1.2s1.6-.4 2.1-1.2M5.2 5.6h.01M8.8 5.6h.01" />
+    </svg>
+  );
+}
 function ClearGlyph() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden {...stroke}>
@@ -592,6 +663,10 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
    */
   const drawn = useRef<string | null>(null);
   const wrote = useRef(false);
+  /** the paste on its way is the words alone (Shift was down with the V) */
+  const plainPaste = useRef(false);
+  /** pastes the words have taken: ⌘⇧V waits one turn for its paste event */
+  const pastes = useRef(0);
   const [focused, setFocused] = useState(false);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
   const [linkAsk, setLinkAsk] = useState(0);
@@ -678,10 +753,26 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
     return () => document.removeEventListener("selectionchange", read);
   }, [focused]);
 
+  /** the `:name:` the caret has just closed, as its emoji (chat/emoji.ts `shortcodeAt` says which ones count) */
+  const emojiFromShortcode = () => {
+    const sel = window.getSelection();
+    const node = sel?.focusNode;
+    if (!sel?.isCollapsed || !(node instanceof Text) || !el.current?.contains(node)) return;
+    const hit = shortcodeAt(node.data.slice(0, sel.focusOffset));
+    if (!hit) return;
+    const r = document.createRange();
+    r.setStart(node, sel.focusOffset - hit.length);
+    r.setEnd(node, sel.focusOffset);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    document.execCommand("insertText", false, hit.char);
+  };
+
   const command = useCallback(
-    (cmd: string, value?: string) => {
+    (cmd: string, value?: string, live = false) => {
       if (!el.current) return;
-      restore();
+      // a key is pressed with the selection as it is now; a toolbar press has taken it away, so it's put back
+      if (!live) restore();
       if (cmd === "quote") document.execCommand("formatBlock", false, readMarks().quote ? "p" : "blockquote");
       else document.execCommand(cmd, false, value);
       commit();
@@ -693,40 +784,63 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
 
   /**
    * Right-click in the words (2026-11-26, Josh: "you should be able to right click format selections, in addition
-   * to other things to the note"): the selection's formatting first, then the clipboard, the text's size, and the
-   * note's own card menu (frame it, full screen, float, copy a link, remove). A reader gets the card's menu only.
+   * to other things to the note"): the selection's formatting, the clipboard, the text's size, and the note's own
+   * card menu (frame it, full screen, float, copy a link, remove). A reader gets the card's menu only.
+   *
+   * Short (2026-12-04, Josh: "The formatting right context menu for notes is too long … also clean up what happens
+   * after you dismiss it without action"): each kind of thing is one line of buttons that name themselves on
+   * roll-over, the way a section's grid actions are: the marks and the link, the blocks and lists, the clipboard
+   * and the size, then the card's own. Its tab says it's the words' menu, and which words. Closed with nothing
+   * chosen, the note is as it was: being written in, with the same selection, or not, with nothing selected.
    */
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    const words = el.current;
     const sel = window.getSelection();
     // the selection in these words, or none (never one left over from before)
-    range.current = sel?.rangeCount && el.current?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+    range.current = sel?.rangeCount && words?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
     const card = cardMenuItems(note.id, { x: e.clientX, y: e.clientY }) ?? [];
-    if (!canWrite) return openContextMenu(e.clientX, e.clientY, card);
+    const name = note.name || "Note";
+    if (!canWrite) return openContextMenu(e.clientX, e.clientY, card, { kind: "Note", name, el: words?.closest(".frame-card") ?? words });
+    // writing before the press (the press itself may have put the caret here on its way to the menu)
+    const writing = !!words && focusBeforeMenu() === words;
+    const before = writing ? range.current : null;
     const m = readMarks();
     const picked = !!range.current && !range.current.collapsed;
-    const tick = (on: boolean) => (on ? "✓" : "");
+    const said = picked ? range.current!.toString().replace(/\s+/g, " ").trim() : "";
     const mod = (k: string) => `  ${keys(`mod+${k}`)}`;
-    const fmt = (label: string, cmd: string, on: boolean, kbd = ""): MenuItem => ({ icon: tick(on), label: label + kbd, action: () => command(cmd) });
+    const pasteFrom = (plain: boolean) => {
+      const put = (html: string | null, text: string) => {
+        restore();
+        if (html) document.execCommand("insertHTML", false, html);
+        else document.execCommand("insertText", false, text);
+        commit();
+      };
+      const asText = () => void navigator.clipboard.readText().then((t) => put(null, t), () => toastPaste());
+      if (plain || !navigator.clipboard.read) return asText();
+      void navigator.clipboard.read().then(async (items) => {
+        const rich = items.find((i) => i.types.includes("text/html"));
+        const text = items.find((i) => i.types.includes("text/plain"));
+        const html = rich ? pastedHtml(await (await rich.getType("text/html")).text()) : null;
+        put(html, text ? await (await text.getType("text/plain")).text() : "");
+      }, asText);
+    };
+    const fmt = (row: string, label: string, cmd: string, on: boolean, look: Partial<MenuItem>): MenuItem => ({ row, label, on, action: () => command(cmd), ...look });
     const step = NOTE_SIZES.indexOf(note.size ?? "m");
     const smaller = NOTE_SIZES[step - 1] as NoteSize | undefined;
     const larger = NOTE_SIZES[step + 1] as NoteSize | undefined;
+    const STYLE_SHORT: Record<Style, string> = { p: "¶", h1: "H1", h2: "H2", h3: "H3" };
     const items: MenuItem[] = [
-      { heading: picked ? "Format the selection" : "Format" },
-      fmt("Bold", "bold", m.bold, mod("B")),
-      fmt("Italic", "italic", m.italic, mod("I")),
-      fmt("Underline", "underline", m.underline, mod("U")),
-      fmt("Strikethrough", "strikeThrough", m.strike),
-      { divider: true },
-      ...STYLES.map((st): MenuItem => ({ icon: tick(m.style === st.id), label: st.label, action: () => command("formatBlock", st.id) })),
-      fmt("Bulleted list", "insertUnorderedList", m.ul),
-      fmt("Numbered list", "insertOrderedList", m.ol),
-      fmt("Quote", "quote", m.quote),
-      { divider: true },
+      fmt("marks", `Bold${mod("B")}`, "bold", m.bold, { glyph: <b>B</b> }),
+      fmt("marks", `Italic${mod("I")}`, "italic", m.italic, { glyph: <i>I</i> }),
+      fmt("marks", `Underline${mod("U")}`, "underline", m.underline, { glyph: <u>U</u> }),
+      fmt("marks", "Strikethrough", "strikeThrough", m.strike, { glyph: <s>S</s> }),
       {
-        icon: "⌁",
-        label: "Link…",
+        row: "marks",
+        gap: true,
+        glyph: <LinkGlyph />,
+        label: picked ? "Link the selected words…" : "Link: select some words first",
         disabled: !picked,
         action: () => {
           restore();
@@ -734,28 +848,40 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
           setLinkAsk((n) => n + 1);
         },
       },
-      { icon: "⌫", label: "Clear formatting", disabled: !picked, action: () => command("removeFormat") },
-      { divider: true },
-      { label: `Cut${mod("X")}`, disabled: !picked, action: () => (restore(), document.execCommand("cut"), commit()) },
-      { label: `Copy${mod("C")}`, disabled: !picked, action: () => (restore(), document.execCommand("copy")) },
-      {
-        label: `Paste${mod("V")}`,
-        action: () =>
-          void navigator.clipboard.readText().then(
-            (t) => {
-              restore();
-              document.execCommand("insertText", false, t);
-              commit();
-            },
-            () => toastPaste(),
-          ),
-      },
-      { divider: true },
-      { icon: "A", label: "Smaller text", disabled: !smaller, action: () => smaller && setNoteSize(note.id, smaller) },
-      { icon: "A", label: "Larger text", disabled: !larger, action: () => larger && setNoteSize(note.id, larger) },
+      { row: "marks", glyph: <ClearGlyph />, label: picked ? "Clear formatting" : "Clear formatting: select some words first", disabled: !picked, action: () => command("removeFormat") },
+      ...STYLES.map((st): MenuItem => ({ row: "blocks", short: STYLE_SHORT[st.id], label: st.label, on: m.style === st.id, action: () => command("formatBlock", st.id) })),
+      fmt("blocks", "Bulleted list", "insertUnorderedList", m.ul, { glyph: <ListGlyph />, gap: true }),
+      fmt("blocks", "Numbered list", "insertOrderedList", m.ol, { glyph: <ListGlyph numbered /> }),
+      fmt("blocks", "Quote", "quote", m.quote, { glyph: <QuoteGlyph /> }),
+      { row: "clip", short: "Cut", label: `Cut${mod("X")}`, disabled: !picked, action: () => (restore(), document.execCommand("cut"), commit()) },
+      { row: "clip", short: "Copy", label: `Copy${mod("C")}`, disabled: !picked, action: () => (restore(), document.execCommand("copy")) },
+      { row: "clip", short: "Paste", label: `Paste${mod("V")}`, action: () => pasteFrom(false) },
+      { row: "clip", short: "Plain", label: `Paste without formatting  ${keys("mod+shift+V")}`, action: () => pasteFrom(true) },
+      { row: "clip", gap: true, short: "A−", label: smaller ? `Smaller text: ${SIZE_NAMES[smaller].toLowerCase()}` : "Smaller text: this is the smallest", disabled: !smaller, action: () => smaller && setNoteSize(note.id, smaller) },
+      { row: "clip", short: "A+", label: larger ? `Larger text: ${SIZE_NAMES[larger].toLowerCase()}` : "Larger text: this is the largest", disabled: !larger, action: () => larger && setNoteSize(note.id, larger) },
     ];
-    // the note itself: its card's menu, under its name
-    openContextMenu(e.clientX, e.clientY, card.length ? [...items, { divider: true }, ...card] : items);
+    // the note itself: its card's menu, as one more line of buttons (its name is in the tab)
+    const own = card.filter((it) => !it.divider && !it.heading).map((it): MenuItem => ({ ...it, row: "card" }));
+    openContextMenu(e.clientX, e.clientY, own.length ? [...items, { divider: true }, ...own] : items, {
+      kind: picked ? "Selected text" : "Text",
+      name: picked ? `“${said.length > 28 ? `${said.slice(0, 27)}…` : said}”` : name,
+      el: words,
+      onDismiss: () => {
+        const w = el.current;
+        if (!w) return;
+        if (writing) {
+          // still writing, the caret or the selection where it was
+          if (document.activeElement !== w) w.focus({ preventScroll: true });
+          range.current = before;
+          restore();
+          return;
+        }
+        // not writing before: nothing the press put here stays (the caret, a word it selected)
+        const s = window.getSelection();
+        if (s?.anchorNode && w.contains(s.anchorNode)) s.removeAllRanges();
+        if (document.activeElement === w) w.blur();
+      },
+    });
   };
 
   return (
@@ -784,21 +910,67 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
         }}
         onBlur={(e) => {
           // the toolbar is part of the box: pressing it isn't leaving
-          if ((e.relatedTarget as HTMLElement | null)?.closest(".rich-bar")) return;
+          // nor is its emoji picker (on the page, apart from the card)
+          if ((e.relatedTarget as HTMLElement | null)?.closest(".rich-bar, .rich-emoji")) return;
           commit();
           setFocused(false);
+          // WebKit keeps the selection in the words after they lose focus, and sends the next ⌘V to them: a note
+          // nobody is writing in holds no selection (2026-12-04, found pasting a card after Esc on the Mac's engine)
+          const sel = window.getSelection();
+          if (sel?.anchorNode && e.currentTarget.contains(sel.anchorNode)) sel.removeAllRanges();
         }}
-        onInput={commit}
+        onInput={(e) => {
+          // `:tada:` becomes 🎉 as its second colon is typed (one undo step, like any typing)
+          if ((e.nativeEvent as InputEvent).data?.endsWith(":")) emojiFromShortcode();
+          commit();
+        }}
         // the board's one-key shortcuts and the grid's keys stand down while writing
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") (e.currentTarget as HTMLElement).blur();
+          // ⌘B / ⌘I / ⌘U (2026-12-04, Josh: "command b to bold in text mode"): ours, not the engine's. Chrome does
+          // them itself, but the Mac app's WebKit only through a Format menu it doesn't have, so they did nothing there
+          const fmtKey = formatKey(e);
+          if (fmtKey) {
+            e.preventDefault();
+            command(fmtKey, undefined, true);
+          }
+          // ⌘⇧V / Ctrl+Shift+V: the paste that follows is the words alone
+          if (e.key.toLowerCase() === "v" && (e.metaKey || e.ctrlKey) && !e.altKey) {
+            plainPaste.current = e.shiftKey;
+            if (e.shiftKey) {
+              // on a Mac ⌘⇧V is the Edit menu's Paste and Match Style: where there is no such menu (a browser
+              // without one, the app's WebKit) no paste follows the key, so the words are read from the clipboard
+              const box = e.currentTarget as HTMLElement;
+              const seen = pastes.current + cardPastesInWords();
+              setTimeout(() => {
+                if (pastes.current + cardPastesInWords() !== seen || document.activeElement !== box) return;
+                plainPaste.current = false;
+                void navigator.clipboard?.readText?.().then(
+                  (t) => {
+                    if (!t || document.activeElement !== box) return;
+                    document.execCommand("insertText", false, t);
+                    commit();
+                  },
+                  () => toastPaste(),
+                );
+              }, 0);
+            }
+          }
         }}
         onKeyUp={(e) => e.stopPropagation()}
         onPaste={(e) => {
-          // words only: what's pasted takes the box's own formatting
+          // only while it's written in (a paste WebKit aims at the words after they've lost focus is the grid's)
+          if (document.activeElement !== e.currentTarget) return;
+          pastes.current++;
+          // what was copied keeps its formatting, as far as a note can hold it (pastedHtml); with Shift, or when
+          // there's none, the words alone, in the formatting of where they land
           e.preventDefault();
-          document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
+          const plain = plainPaste.current;
+          plainPaste.current = false;
+          const html = plain ? null : pastedHtml(e.clipboardData.getData("text/html"));
+          if (html) document.execCommand("insertHTML", false, html);
+          else document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
         }}
         onClick={(e) => {
           const a = (e.target as HTMLElement).closest("a[href]") as HTMLAnchorElement | null;
@@ -826,7 +998,7 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
               onBlur={(e) => {
                 // leaving the toolbar for anywhere but the text puts it away
                 const to = e.relatedTarget as HTMLElement | null;
-                if (to && (to === el.current || to.closest(".rich-bar"))) return;
+                if (to && (to === el.current || to.closest(".rich-bar, .rich-emoji"))) return;
                 if (!to && e.currentTarget.contains(document.activeElement)) return;
                 setFocused(false);
               }}
@@ -836,6 +1008,13 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
                 size={note.size ?? "m"}
                 onSize={(s) => setNoteSize(note.id, s)}
                 linkAsk={linkAsk}
+                onEmoji={(c) => {
+                  // in at the caret (or over the selection), kept in the markdown as the character itself
+                  restore();
+                  document.execCommand("insertText", false, c);
+                  commit();
+                }}
+                onEmojiAway={restore}
                 onCommand={command}
                 onStyle={(s) => command("formatBlock", s)}
                 onLink={(url) => {

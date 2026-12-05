@@ -48,6 +48,7 @@ import {
   type Port,
   type TableDoc,
 } from "@foundation/protocol";
+import { cellValue, tableValues } from "./sheetvalues.ts";
 import { editBoard, getBoard, onBoardOpen } from "./boards.ts";
 import { execRaw, execSh, machineHooks } from "./machines.ts";
 
@@ -85,9 +86,13 @@ export function ensureMachinePorts(boardId: string, panelId: string): { in: Port
 
 // ---------- what a wire's end carries ----------
 
-/** a table's rows as typed: an array of rows, each an array of cells, trimmed to what's filled */
+/**
+ * a table's rows as a person sees them: an array of rows, each an array of cells, trimmed to what's filled.
+ * A formula is what it comes to (sheetvalues.ts, 2026-12-04), everything else as typed.
+ */
 export function tableRows(doc: Y.Doc, table: TableDoc): string[][] {
-  const cells = tableCellsOf(doc, table.id);
+  const cells: Record<string, string> = tableCellsOf(doc, table.id);
+  for (const [k, v] of Object.entries(tableValues(doc, table.id))) if (k in cells) cells[k] = String(v);
   let maxC = -1;
   let maxR = -1;
   for (const k of Object.keys(cells)) {
@@ -101,7 +106,7 @@ export function tableRows(doc: Y.Doc, table: TableDoc): string[][] {
   return rows;
 }
 
-/** the value at a wire's source end: an app's last output, a note's text, a table's rows or one cell */
+/** the value at a wire's source end: an app's last output, a note's text, a table's rows or one cell (a formula as its value) */
 export function sourceValue(doc: Y.Doc, end: LinkDoc["from"]): unknown {
   const o = boardMaps(doc).objects.get(end.panel);
   if (!o) return undefined;
@@ -109,7 +114,7 @@ export function sourceValue(doc: Y.Doc, end: LinkDoc["from"]): unknown {
   if (o.kind === "note") return noteTextOf(doc, o);
   if (o.kind === "table") {
     const ref = cellRef(end.port);
-    return ref ? (tableCellsOf(doc, o.id)[`${ref.c},${ref.r}`] ?? "") : tableRows(doc, o);
+    return ref ? String(cellValue(doc, o.id, ref.c, ref.r)) : tableRows(doc, o);
   }
   return undefined;
 }

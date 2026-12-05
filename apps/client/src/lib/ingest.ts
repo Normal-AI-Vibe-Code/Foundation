@@ -14,7 +14,8 @@ import { addMedia, addNote, addPanel, getState, placeAtWorld, removeMedia, reque
 import { activeBoard } from "../sync/board";
 import { getUi, toast } from "../state/ui";
 import { toWorld } from "../state/camera";
-import { queueUpload } from "./uploads";
+import { queueUpload, setCardUpload } from "./uploads";
+import { keepLocalCopy } from "./fileSrc";
 
 /** a dropped folder brings at most this many files (the rest are named in a notice) */
 export const FOLDER_MAX = 400;
@@ -81,15 +82,25 @@ export async function ingest(sectionId: string, files: FileList | File[], opts: 
       const kind = file.type.startsWith("video/") ? "video" : "image";
       const m = addMedia(sectionId, probe.src, kind, file.name, probe.w, probe.h, { focus });
       id = m.id;
+      setCardUpload(m.id, { fraction: 0 });
       made.push(
-        queueUpload(file, board, { path })
-          .then((up) => setMediaSrc(m.id, up.url))
+        queueUpload(file, board, {
+          path,
+          onProgress: (f) => setCardUpload(m.id, { fraction: f }),
+          onFail: (error) => setCardUpload(m.id, { fraction: 0, error }),
+        })
+          .then((up) => {
+            // a video keeps playing from the file on this computer: the server's copy (maybe gigabytes) isn't fetched back
+            if (kind === "video") keepLocalCopy(up.url, probe.src);
+            setMediaSrc(m.id, up.url, { keepBlob: kind === "video" });
+          })
           .catch((e: Error) => {
             // given up: its picture was only ever on this screen
             removeMedia(m.id);
             URL.revokeObjectURL(probe.src);
             toast(`${file.name} wasn't added: ${e.message}`, "bad");
-          }),
+          })
+          .finally(() => setCardUpload(m.id, null)),
       );
     } else {
       const p = addPanel(sectionId, { panel: "file", name: file.name, mime: file.type, status: "running", text: "0" }, { focus });

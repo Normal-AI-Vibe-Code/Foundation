@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { EMOJI_GROUPS, loadRecents, matchEmoji, saveRecent, type Emoji } from "./emoji";
+import "./emoji-picker.css";
 
 const GAP = 6; // between the picker and the button that opened it
 const EDGE = 8; // kept from the column's edges
@@ -16,7 +17,7 @@ const EDGE = 8; // kept from the column's edges
  * and the composer would cover it. It opens under the button, or over it when there is no room below, and is held
  * inside the conversation's column (the thread, or the channel with its composer), following the button as it scrolls.
  */
-export function EmojiPicker({ onPick, onClose, className = "", anchor }: { onPick(char: string): void; onClose(): void; className?: string; anchor?: HTMLElement | null }) {
+export function EmojiPicker({ onPick, onClose, className = "", anchor }: { onPick(char: string): void; /** by Esc ("key") or a press outside it ("away") */ onClose(how: "key" | "away"): void; className?: string; anchor?: HTMLElement | null }) {
   const [q, setQ] = useState("");
   const [recent] = useState(loadRecents);
   const box = useRef<HTMLDivElement>(null);
@@ -62,12 +63,12 @@ export function EmojiPicker({ onPick, onClose, className = "", anchor }: { onPic
     const off = (e: PointerEvent) => {
       const t = e.target as Node;
       // the button that opened it toggles it itself
-      if (!box.current?.contains(t) && !anchor?.contains(t)) onClose();
+      if (!box.current?.contains(t) && !anchor?.contains(t)) onClose("away");
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        onClose("key");
       }
     };
     window.addEventListener("pointerdown", off, true);
@@ -108,7 +109,7 @@ export function EmojiPicker({ onPick, onClose, className = "", anchor }: { onPic
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && found?.[0]) pick(found[0].char);
-          if (e.key === "Escape") onClose();
+          if (e.key === "Escape") onClose("key");
         }}
       />
       <div className="chat-emoji-scroll">

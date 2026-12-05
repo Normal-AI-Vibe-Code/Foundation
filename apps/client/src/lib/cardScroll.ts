@@ -157,8 +157,9 @@ export const cardRootOf = (el: Element | null) => el?.closest<HTMLElement>(CARD_
  * (scrolled, or held at its end), false when there is nothing there to scroll
  * and the wheel is the grid's. `onScroll` hears each wheel that scrolled.
  */
-export function cardWheel(e: WheelEvent, onScroll?: () => void): boolean {
-  const target = e.target instanceof Element ? e.target : null;
+export function cardWheel(e: WheelEvent, onScroll?: () => void, at: EventTarget | null = e.target): boolean {
+  // `at`: what's under the pointer when the event's own target is the grid (its cards inert mid-gesture)
+  const target = at instanceof Element ? at : null;
   const card = cardRootOf(target);
   if (!target || !card) return false;
   const panes = panesUnder(target, card);

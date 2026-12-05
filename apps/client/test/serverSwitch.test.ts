@@ -60,3 +60,20 @@ test("only a server a person started and didn't stop starts again with the app",
   assert.equal(startsAtLaunch("builtIn", false, false), null, "the app uses a remote server");
   assert.equal(startsAtLaunch("other", true, false), null);
 });
+
+test("the company's servers: Office and Cloud on the tailnet by default; a build's own list when it's good", async () => {
+  const { companyServers, COMPANY_SERVERS_DEFAULT } = await import("../src/server/model");
+  assert.deepEqual(
+    companyServers(undefined).map((c) => [c.id, c.url]),
+    [
+      ["office", "https://foundation-office.tailb45fad.ts.net"],
+      ["cloud", "https://foundation-cloud.tailb45fad.ts.net"],
+    ],
+  );
+  assert.equal(companyServers(""), COMPANY_SERVERS_DEFAULT);
+  assert.equal(companyServers("not json"), COMPANY_SERVERS_DEFAULT);
+  assert.equal(companyServers("{}"), COMPANY_SERVERS_DEFAULT);
+  const own = companyServers(JSON.stringify([{ name: "Lab", url: "https://lab.example.com/x/" }, { name: "Plain", url: "http://10.0.0.5:4410" }, { url: "https://nameless.example.com" }]));
+  assert.deepEqual(own, [{ id: "lab", name: "Lab", url: "https://lab.example.com", about: "" }], "https only, an origin, a name each");
+  assert.equal(companyServers(JSON.stringify([{ name: "x", url: "javascript:alert(1)" }])), COMPANY_SERVERS_DEFAULT);
+});

@@ -8,6 +8,10 @@ import {
   useState,
 } from "react";
 import { TableFeed } from "./TableFeed";
+import { ChannelNubs } from "./ChannelNubs";
+import { SheetGlyph } from "../sheets/GridTablesTree";
+import { setUi } from "../state/ui";
+import { activeBoard } from "../sync/board";
 import { AgentPill } from "../characters/AgentPill";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
@@ -337,7 +341,7 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
           danger: true,
           action: () => removeTable(table.id),
         },
-      ]);
+      ], { kind: "Cell", name: `${colLabel}${row + 1} in ${table.name || "the table"}`, el: (e.target as HTMLElement).closest("td, [role=gridcell], .cell") ?? (e.currentTarget as HTMLElement) });
     },
     [table.id, table.rows, table.cols, editing, commitEdit],
   );
@@ -558,6 +562,7 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
         transition={{ type: "spring", stiffness: 230, damping: 19, mass: 1.05 }}
         onPointerDown={() => setActiveObject(table.id)}
       >
+        <ChannelNubs id={table.id} />
         {/* header / drag handle */}
         <div
           className="table-header"
@@ -609,6 +614,10 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
                 ▢
               </button>
             )}
+            {/* full size, as a sheet: the formula bar, many cells at once, what it reads and feeds (sheets/SheetPage.tsx) */}
+            <button className="icon-btn sheet-open-btn" data-tip="Open as a sheet" aria-label={`Open ${table.name} as a sheet`} onClick={() => openSheetHere(table.id)} data-table-sheet>
+              <SheetGlyph />
+            </button>
             {/* pinned: it spans its section; unpinned, it is a card that docks or floats */}
             <button className={"icon-btn pin-btn" + (table.pinned ? " is-on" : "")} data-tip={table.pinned ? "Unpin: back to a card" : "Pin to the section: span it"} aria-label={table.pinned ? "Unpin" : "Pin to the section"} aria-pressed={!!table.pinned} onClick={() => setObjectPinned(table.id, !table.pinned)} data-table-pin>
               <PinGlyph />
@@ -717,6 +726,12 @@ export const TableView = memo(function TableView({ table, framePos, isActive, ge
   );
 });
 
+/** open this grid's table full size, over the grid it is on */
+function openSheetHere(table: string) {
+  const board = activeBoard()?.boardId;
+  if (board) setUi({ tableOpen: { board, table }, noteOpen: null });
+}
+
 /** a pin: the card is held to its section */
 function PinGlyph() {
   return (
@@ -733,7 +748,7 @@ function useCellSrc(src: string): string | undefined {
   return server ? got : src;
 }
 
-function CellPicture({ src, name }: { src: string; name: string }) {
+export function CellPicture({ src, name }: { src: string; name: string }) {
   const url = useCellSrc(src);
   if (!url) return <span className="cell-img is-loading" aria-label={name} />;
   return (

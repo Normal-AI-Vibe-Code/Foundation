@@ -188,7 +188,8 @@ export function obstaclesFor(rects: Map<string, Rect>, from: string, to: string)
   const out: Rect[] = [];
   for (const [id, r] of rects) if (id !== from && id !== to) out.push(r);
   // a section a wire leaves from is its end, not something in its way
-  const homes = new Set([st.panels[from]?.sectionId ?? from, st.panels[to]?.sectionId ?? to]);
+  // (any card's own section, a table's and a note's too: the wire starts under it)
+  const homes = new Set([a?.sectionId ?? from, b?.sectionId ?? to]);
   for (const sec of Object.values(st.sections)) if (!homes.has(sec.id)) out.push(sectionCardRect(st.grid, sec));
   return out;
 }

@@ -6,7 +6,7 @@
  * colours stay out of the chrome (as Slack's do on the Slack mark).
  */
 
-export type Provider = "claude" | "chatgpt" | "kimi" | "deepseek" | "gemini" | "grok" | "cursor" | "local" | "agent";
+export type Provider = "claude" | "chatgpt" | "kimi" | "deepseek" | "gemini" | "grok" | "amazon" | "cursor" | "local" | "agent";
 
 export const PROVIDER_NAME: Record<Provider, string> = {
   claude: "Claude",
@@ -15,6 +15,7 @@ export const PROVIDER_NAME: Record<Provider, string> = {
   deepseek: "DeepSeek",
   gemini: "Gemini",
   grok: "Grok",
+  amazon: "Amazon",
   cursor: "Cursor",
   local: "A local model",
   agent: "An agent",
@@ -29,6 +30,7 @@ export function providerOf(a: { name?: string; driver?: string; added?: { preset
   if (d.includes("codex") || d.includes("openai")) return "chatgpt";
   if (d.includes("antigravity") || d.includes("gemini")) return "gemini";
   if (d.includes("grok")) return "grok";
+  if (d.includes("bedrock") || d.includes("amazon")) return "amazon";
   if (d.includes("cursor")) return "cursor";
   if (d.includes("claude")) return "claude";
   const n = (a.name ?? "").toLowerCase();
@@ -37,6 +39,7 @@ export function providerOf(a: { name?: string; driver?: string; added?: { preset
   if (n.startsWith("codex") || n.includes("gpt")) return "chatgpt";
   if (n.startsWith("gemini") || n.startsWith("antigravity")) return "gemini";
   if (n.startsWith("grok")) return "grok";
+  if (n.startsWith("amazon") || n.startsWith("bedrock")) return "amazon";
   if (n.startsWith("cursor")) return "cursor";
   if (n.startsWith("claude")) return "claude";
   return "agent";
@@ -70,6 +73,13 @@ function Glyph({ provider }: { provider: Provider }) {
         <>
           <circle {...s} cx="8" cy="8" r="4.6" />
           <path {...s} d="M12.8 3.2L3.2 12.8" />
+        </>
+      );
+    case "amazon": // an A over an open-weight's curve (a monogram, never the vendor's own mark)
+      return (
+        <>
+          <path {...s} d="M4.4 10.6L8 2.8l3.6 7.8M5.7 7.8h4.6" />
+          <path {...s} d="M3 12.6c3 1.6 7 1.6 10 0" />
         </>
       );
     case "cursor": // a pointer

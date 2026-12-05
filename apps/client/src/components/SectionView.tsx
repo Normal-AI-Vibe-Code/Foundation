@@ -26,6 +26,9 @@ import {
   subscribe,
   holdSectionFit,
   pinnedScale,
+  sectionFlow,
+  sideSized,
+  type AnyObject,
   setActiveObject,
   liveFit,
   moveSectionTo,
@@ -42,17 +45,20 @@ import {
   splitSection,
   useSection,
 } from "../state/store";
+import { useDockGuide } from "../lib/dockGuide";
+import { DockGuides } from "./DockGuides";
 import { Spring, presets } from "../physics/spring";
 import { TableView } from "./TableView";
 // MapLibre is ~1 MB: load it only when a board has a map
 const MapView = lazy(() => import("./MapView").then((m) => ({ default: m.MapView })));
 import { NoteView } from "./NoteView";
+import { TextView } from "./TextView";
 import { MediaView } from "./MediaView";
 import { PANEL_GLYPH, PanelView } from "../panels/PanelView";
 import { SlackMark } from "./SlackMark";
 import { SectionCrew } from "./SectionCrew";
 import { isHostable } from "@foundation/protocol";
-import { isPanel } from "../state/store";
+import { getObject, isPanel } from "../state/store";
 import { ingest, ingestDrop } from "../lib/ingest";
 import { SectionEmpty } from "../panels/SectionEmpty";
 import { SectionStartPicker, addSectionAs, startAt, type AddSide } from "./SectionStartPicker";
@@ -68,7 +74,7 @@ import { NOTE_PAGE_MIME, placeNote } from "../notes/noteSync";
 import { openContextMenu } from "./ContextMenu";
 import { sectionMenuItems } from "./sectionMenu";
 import { SectionTools } from "./SectionTools";
-import { cardMenuItems } from "./cardMenu";
+import { cap, cardMenuItems, kindWord } from "./cardMenu";
 import { countRender } from "../state/renders";
 import { askGrid, gridOfSection, makeSectionAGrid, openAsGrid, putGridBack, staysBehind, useGridAsk } from "../lib/subgrid";
 import { openGrid } from "../lib/grids";
@@ -219,8 +225,16 @@ export const SectionView = memo(function SectionView({
       return m;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [objects, view.availW, section.id],
+    [objects, view.availW, view.sides, section.id],
   );
+  // the cards docked to a side of the section: the scale each is drawn at there (store flowAt), and a getScale
+  // for each that holds still between renders (a card's props don't change when a neighbour moves)
+  const sideK = useMemo(() => sectionFlow(section.id).scale, [view.sides, objects, section.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sideScales = useRef(new Map<string, { k: number; get: () => number }>());
+  // a card made the section's height at its side: the same object between renders while neither it nor the height changes
+  const sideCards = useRef(new Map<string, { of: AnyObject; as: AnyObject }>());
+  // where a carried card can dock in here (lib/dockGuide.ts)
+  const dock = useDockGuide(section.id);
 
   // ----- fitted content: a section never takes the wheel -----
   // It shows its cards as large as its body allows (store: sectionFlow) and
@@ -265,6 +279,7 @@ export const SectionView = memo(function SectionView({
   }, [fitSpring, section.id]);
   // cards convert pointer moves with the scale they're drawn at: the camera's times the fit
   const getContentScale = useCallback(() => getScale() * fitSpring.value, [getScale, fitSpring]);
+  const getFlowScale = getContentScale;
 
   // pressing inside holds the fit, so the card under the finger never rescales mid-gesture
   const onBodyPointerDown = useCallback(() => {
@@ -327,7 +342,11 @@ export const SectionView = memo(function SectionView({
       e.preventDefault();
       e.stopPropagation();
       setActiveSection(section.id);
-      openContextMenu(e.clientX, e.clientY, sectionMenuItems(section, worldPoint(e.clientX, e.clientY), { host, hostable, isOpen, isGrid, canRemove, upload: () => fileRef.current?.click(), screen: { x: e.clientX, y: e.clientY } }));
+      openContextMenu(e.clientX, e.clientY, sectionMenuItems(section, worldPoint(e.clientX, e.clientY), { host, hostable, isOpen, isGrid, canRemove, upload: () => fileRef.current?.click(), screen: { x: e.clientX, y: e.clientY } }), {
+        kind: isGrid ? "Section grid" : "Section",
+        name: `${sectionPlace(section)} · ${section.name}`,
+        el: (e.currentTarget as HTMLElement).closest(".section-card") ?? e.currentTarget,
+      });
     },
     [section.id, canRemove, host, hostable, worldPoint, section, isOpen, isGrid],
   );
@@ -340,7 +359,9 @@ export const SectionView = memo(function SectionView({
     e.preventDefault();
     e.stopPropagation();
     setActiveObject(id);
-    openContextMenu(e.clientX, e.clientY, items);
+    const o = getObject(id);
+    const at = e.currentTarget as HTMLElement;
+    openContextMenu(e.clientX, e.clientY, items, { kind: o ? cap(kindWord(o)) : "Card", name: o?.name || undefined, el: at.querySelector(".frame-card") ?? at.closest(".frame-card") ?? at });
   }, []);
 
   // the card pinned to this section: it spans it, on the section's own paper, under the flow
@@ -662,18 +683,43 @@ export const SectionView = memo(function SectionView({
             <TableView table={pinned} framePos={PIN_POS} isActive={view.activeObjectId === pinned.id} getScale={getPinnedScale} />
           </div>
         )}
-        <div ref={contentRef} className="section-content">
+        <div ref={contentRef} className={`section-content${dock ? " is-docking" : ""}`}>
+          {dock && !mini && <DockGuides guide={dock} />}
           {/* a clock card off "now": this section as it was, for this viewer only (ReplayView.tsx) */}
           {!mini && <SectionRewind sectionId={section.id} />}
           {/* a timeline off "now" (the grid's, or this section's own): this section as it was, for this viewer only */}
           {!mini && <TimelinePast sectionId={section.id} />}
           {/* the voice and video note recorder, when it's open for this section (drawn on the screen, not the grid) */}
           {!mini && <NoteRecorderHost sectionId={section.id} />}
-          {objects.map((o) => {
-            const pos = layout.get(o.id) ?? { x: o.x, y: o.y };
+          {objects.map((own) => {
+            let o = own;
+            if (own.side && !own.float) {
+              const sized = sideSized(own);
+              const held = sideCards.current.get(own.id);
+              if (sized === own) o = own;
+              else if (held && held.of === own && "h" in held.as && "h" in sized && held.as.h === sized.h) o = held.as;
+              else sideCards.current.set(own.id, { of: own, as: (o = sized) });
+            }
+            const at = layout.get(o.id) ?? { x: o.x, y: o.y };
             const isObjActive = view.activeObjectId === o.id;
+            // docked to a side: its slot stands where the flow put it and scales it; the card inside is at the slot's corner
+            const k = o.side && !o.float ? sideK.get(o.id) : undefined;
+            const pos = k ? PIN_POS : at;
+            let getContentScale = getFlowScale;
+            if (k) {
+              let held = sideScales.current.get(o.id);
+              if (!held || held.k !== k) sideScales.current.set(o.id, (held = { k, get: () => getFlowScale() * k }));
+              getContentScale = held.get;
+            }
             const slot = (child: React.ReactNode) => (
-              <div key={o.id} className="obj-slot" data-obj-id={o.id} style={{ left: CONTENT_PAD, top: CONTENT_PAD }} onContextMenu={mini ? undefined : (e) => onCardContextMenu(e, o.id)}>
+              <div
+                key={o.id}
+                className={k ? "obj-slot side-slot" : "obj-slot"}
+                data-obj-id={o.id}
+                data-side={k ? o.side : undefined}
+                style={k ? { left: CONTENT_PAD + at.x, top: CONTENT_PAD + at.y, transform: `scale(${k})` } : { left: CONTENT_PAD, top: CONTENT_PAD }}
+                onContextMenu={mini ? undefined : (e) => onCardContextMenu(e, o.id)}
+              >
                 {child}
               </div>
             );
@@ -695,6 +741,8 @@ export const SectionView = memo(function SectionView({
                   />
                 </Suspense>,
               );
+            if ("text" in o && o.line)
+              return slot(<TextView note={o} pos={pos} isActive={isObjActive} getScale={getContentScale} />);
             if ("text" in o)
               return slot(
                 <NoteView note={o} pos={pos} isActive={isObjActive} getScale={getContentScale} />,
@@ -970,6 +1018,12 @@ export function LayoutGlyph() {
       <path d="M8 3v10" />
     </svg>
   );
+}
+
+/** where a section is, as its header says it: "B2", or "B2:C3" */
+function sectionPlace(s: { c0: number; r0: number; c1: number; r1: number }): string {
+  const one = `${colName(s.c0)}${s.r0 + 1}`;
+  return s.c1 !== s.c0 || s.r1 !== s.r0 ? `${one}:${colName(s.c1)}${s.r1 + 1}` : one;
 }
 
 function colName(col: number): string {

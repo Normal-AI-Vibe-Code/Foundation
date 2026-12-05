@@ -39,6 +39,20 @@ interface Slash {
   pick: number;
 }
 
+/** what a block is called, for the tab on its menu ("Heading", "To-do", "Paragraph") */
+function blockName(block: HTMLElement): string {
+  const t = block.tagName.toLowerCase();
+  if (/^h[1-3]$/.test(t)) return NOTE_BLOCKS.find((b) => b.id === t)?.name ?? "Heading";
+  if (t === "ul" && block.querySelector("li.md-todo")) return "To-do list";
+  if (t === "ul") return "Bulleted list";
+  if (t === "ol") return "Numbered list";
+  if (t === "blockquote") return "Quote";
+  if (t === "pre") return "Code";
+  if (block.classList.contains("md-toggle")) return "Toggle";
+  if (block.classList.contains("md-callout")) return "Callout";
+  return "Paragraph";
+}
+
 const TURNS: BlockKind[] = ["p", "h1", "h2", "h3", "ul", "ol", "todo", "toggle", "quote", "callout-note", "code"];
 
 /** make a note page for a page block: inside the page being written, when it is one */
@@ -389,7 +403,7 @@ export function NoteBlocks({ surface, canWrite, commit, page }: { surface: HTMLD
         },
       },
     ];
-    openContextMenu(x, y, items);
+    openContextMenu(x, y, items, { kind: "Block", name: blockName(block), el: block });
   };
 
   const onHandleDown = (e: React.PointerEvent) => {

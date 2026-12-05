@@ -32,7 +32,7 @@ const FED_SET: FederationState = { configured: true, source: "stored", organizat
 const URL_ = "http://localhost:4410/mcp?board=company";
 const TOKEN = "fnd_9c1e…d07a";
 const COMMANDS = { plain: `claude mcp add foundation --transport http "${URL_}" --header "Authorization: Bearer ${TOKEN}"`, code: `claude mcp add foundation --transport http "${URL_}&mode=code" --header "Authorization: Bearer ${TOKEN}"` };
-const kindWords = (id: "claude" | "t3") => (id === "claude" ? { ok: true, words: "ready" } : { ok: false, words: "T3 is off" });
+const kindWords = (id: string) => (id === "claude" ? { ok: true, words: "ready" } : id === "openai" ? { ok: true, words: "ready" } : id === "t3" ? { ok: false, words: "T3 is off" } : { ok: false, words: "needs a key" });
 
 function Flow({ open }: { open: "api" | "federated" }) {
   return (

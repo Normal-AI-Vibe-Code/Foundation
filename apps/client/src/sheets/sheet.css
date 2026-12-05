@@ -1,0 +1,563 @@
+/* A table, full size: the spreadsheet (sheets/SheetPage.tsx; DESIGN §5 Sheet). Tokens only. Over its grid, as a
+   grid's note opens full size: the same floor, the same path back. */
+
+.sheet-page {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-void);
+  container-type: inline-size;
+  min-height: 0;
+}
+.sheet-head {
+  flex: none;
+  padding: var(--space-3) var(--space-5) 0;
+}
+.sheet-wait {
+  flex: 1;
+  padding: var(--space-6);
+}
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--space-4);
+  padding: 0 var(--space-5) var(--space-3);
+}
+.sheet-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* its name, large; its size and what can be done to the whole of it */
+.sheet-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+.sheet-title.note-page-title {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  font-size: var(--text-24);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid transparent;
+  text-overflow: ellipsis;
+}
+.sheet-title:not([readonly]):hover {
+  border-bottom-color: var(--color-line);
+}
+.sheet-title:focus {
+  border-bottom-color: var(--color-pulse);
+}
+.sheet-size {
+  color: var(--color-dim);
+  font: 500 var(--text-12) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  margin-right: var(--space-2);
+  white-space: nowrap;
+}
+
+/* the formula bar */
+.sheet-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--h-control);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-paper);
+  background: var(--color-panel);
+}
+.sheet-bar:focus-within {
+  border-color: var(--color-pulse);
+}
+.sheet-name-box {
+  flex: none;
+  min-width: 76px;
+  padding: 0 var(--space-3);
+  color: var(--ink);
+  font: 600 var(--text-12) / 1 var(--font-code);
+  text-align: center;
+  border-right: 1px solid var(--color-line);
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sheet-fx {
+  flex: none;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  color: var(--color-dim);
+  font: italic 600 var(--text-12) / 1 var(--font-display);
+}
+.sheet-bar-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: 500 var(--text-13) / 1 var(--font-code);
+  padding: 0 var(--space-3) 0 0;
+}
+.sheet-bar-input::placeholder {
+  color: var(--color-dim);
+  font-family: var(--font-sans);
+}
+
+/* what's being typed: the functions that begin with it, or how the one being filled in is called */
+.sheet-hint {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: 24px;
+  font: 500 var(--text-12) / 1.3 var(--font-sans);
+  color: var(--color-mist);
+}
+.sheet-suggest {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-raise);
+  color: var(--color-mist);
+  font: 500 var(--text-12) / 1 var(--font-code);
+  cursor: pointer;
+}
+.sheet-suggest b,
+.sheet-signature b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.sheet-suggest.is-first {
+  border-color: var(--color-line-strong);
+}
+.sheet-signature {
+  font-family: var(--font-code);
+}
+.sheet-signature i {
+  font: 500 var(--text-12) / 1.3 var(--font-sans);
+  font-style: normal;
+  color: var(--color-dim);
+  margin-left: var(--space-3);
+}
+.sheet-point {
+  color: var(--color-wire-formula);
+  margin-left: auto;
+}
+
+/* the grid of cells */
+.sheet-scroll {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-paper);
+  background: var(--paper-raised);
+  outline: none;
+  cursor: cell;
+  user-select: none;
+}
+.sheet-scroll:focus-visible {
+  border-color: var(--color-line-strong);
+}
+.sheet-scroll.wants-ref {
+  cursor: crosshair;
+}
+.sheet-plane {
+  position: relative;
+}
+.sheet-heads {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+}
+.sheet-corner,
+.sheet-colhead,
+.sheet-num {
+  flex: none;
+  border: 0;
+  border-right: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-panel);
+  color: var(--color-dim);
+  font: 600 var(--text-11) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+  cursor: pointer;
+}
+.sheet-corner {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+}
+.sheet-colhead.is-on,
+.sheet-num.is-on {
+  color: var(--ink);
+  background: var(--color-raise);
+}
+.sheet-row {
+  position: absolute;
+  left: 0;
+  display: flex;
+}
+.sheet-num {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  height: 100%;
+}
+.sheet-cell {
+  flex: none;
+  width: 136px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-3);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font: 400 var(--text-13) / 1 var(--font-sans);
+  overflow: hidden;
+}
+.sheet-cell.is-header {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--color-panel) 60%, transparent);
+}
+.sheet-cell.is-num {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-cell.is-err {
+  color: var(--color-bad);
+  font-family: var(--font-code);
+  font-size: var(--text-12);
+}
+.sheet-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* a formula's cell wears a small mark of the formula tone in its corner: what is computed is told from what is typed */
+.sheet-cell.is-formula {
+  background-image: linear-gradient(225deg, color-mix(in srgb, var(--color-wire-formula) 70%, transparent) 5px, transparent 5px);
+}
+.sheet-cell .cell-img {
+  max-height: 24px;
+  border-radius: 3px;
+}
+
+/* the selection, the active cell, and what it reads: drawn over the cells, under the heads */
+.sheet-range,
+.sheet-active,
+.sheet-reads {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+}
+.sheet-range {
+  background: var(--select-soft);
+  border: 1px solid color-mix(in srgb, var(--color-pulse) 60%, transparent);
+}
+.sheet-active {
+  border: 2px solid var(--color-pulse);
+  border-radius: 2px;
+}
+.sheet-reads {
+  background: color-mix(in srgb, var(--color-wire-formula) 10%, transparent);
+  border: 1.5px dashed color-mix(in srgb, var(--color-wire-formula) 75%, transparent);
+  border-radius: 2px;
+}
+.sheet-editor {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  border: 2px solid var(--color-pulse);
+  border-radius: 2px;
+  outline: none;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: 500 var(--text-13) / 1 var(--font-code);
+  padding: 0 var(--space-3);
+  min-width: 136px;
+  box-shadow: var(--shadow-lift);
+}
+
+/* under the grid: the selection's totals, or what's wrong with the cell */
+.sheet-status {
+  flex: none;
+  display: flex;
+  gap: var(--space-4);
+  min-height: 18px;
+  color: var(--color-dim);
+  font: 500 var(--text-11) / 1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.sheet-status .is-err {
+  color: var(--color-bad);
+}
+
+/* beside it: what the cell reads, what the table reads and feeds, the names a formula can use */
+.sheet-side {
+  flex: none;
+  width: 264px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-1) 0 var(--space-4);
+}
+.sheet-side-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+.sheet-side-part:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.sheet-eyebrow {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--color-moss);
+  font: 600 var(--text-11) / 1.2 var(--font-sans);
+  letter-spacing: var(--track-eyebrow);
+  text-transform: uppercase;
+}
+.sheet-eyebrow i {
+  color: var(--color-dim);
+  font-style: normal;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 500;
+}
+.sheet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.sheet-none {
+  margin: 0;
+  color: var(--color-dim);
+  font: 500 var(--text-12) / 1.3 var(--font-sans);
+}
+.sheet-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: 24px;
+  padding: 3px var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-paper);
+  background: var(--color-raise);
+  color: var(--ink);
+  font: 500 var(--text-12) / 1.3 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-chip:hover {
+  border-color: var(--color-line-strong);
+}
+.sheet-chip i {
+  color: var(--color-dim);
+  font-style: normal;
+  font-size: var(--text-11);
+}
+.sheet-chip.is-reads,
+.sheet-chip.is-formula {
+  border-left: 3px solid var(--color-wire-formula);
+}
+.sheet-chip.is-map {
+  border-left: 3px solid var(--color-wire);
+}
+.sheet-chip.is-wire {
+  border-left: 3px solid var(--viz-3);
+}
+.sheet-chip.is-reads {
+  font-family: var(--font-code);
+}
+.sheet-find {
+  height: var(--h-pill);
+  border: 1px solid transparent;
+  border-radius: var(--radius-paper);
+  background: var(--color-panel);
+  color: var(--ink);
+  font: 500 var(--text-12) / 1 var(--font-sans);
+  padding: 0 var(--space-2);
+  outline: none;
+}
+.sheet-find:hover {
+  border-color: var(--color-line);
+}
+.sheet-find:focus {
+  border-color: var(--color-pulse);
+}
+.sheet-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.sheet-names-label {
+  flex-basis: 100%;
+  color: var(--color-dim);
+  font: 500 var(--text-11) / 1.4 var(--font-sans);
+}
+
+/* the grid's tables along the foot, section by section */
+.sheet-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+  min-height: 36px;
+  border-top: 1px solid var(--color-line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sheet-tab-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.sheet-tab-section {
+  color: var(--color-dim);
+  font: 600 var(--text-11) / 1 var(--font-sans);
+  letter-spacing: var(--track-eyebrow);
+  text-transform: uppercase;
+  margin-right: var(--space-2);
+  white-space: nowrap;
+}
+.sheet-tab {
+  height: 100%;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-top: 2px solid transparent;
+  background: transparent;
+  color: var(--color-mist);
+  font: 500 var(--text-12) / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sheet-tab:hover {
+  color: var(--ink);
+}
+.sheet-tab.is-on {
+  color: var(--ink);
+  font-weight: 600;
+  border-top-color: var(--color-frost);
+}
+
+/* the card's own way in */
+.table-card .sheet-open-btn svg {
+  display: block;
+}
+
+/* narrow: the side lists go under the sheet */
+@container (max-width: 860px) {
+  .sheet-body {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .sheet-side {
+    width: auto;
+    overflow: visible;
+  }
+  .sheet-scroll {
+    min-height: 320px;
+  }
+}
+
+/* ---------- #/design: channels under the sections, at rest and lit (design/SheetSpecimen.tsx) ---------- */
+.design-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+}
+.design-channel {
+  position: relative;
+  width: 440px;
+  height: 208px;
+  isolation: isolate;
+}
+.design-channel em {
+  position: absolute;
+  left: 14px;
+  bottom: 0;
+  color: var(--color-mist);
+  font: 500 var(--text-12) / 1.3 var(--font-sans);
+  font-style: normal;
+}
+.design-channel-wires {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.design-channel-wires.is-lifted {
+  z-index: 5;
+}
+.design-channel-section {
+  position: absolute;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pane);
+  background: color-mix(in srgb, var(--color-raise) 72%, transparent);
+}
+.design-channel-section > span {
+  position: absolute;
+  left: var(--space-3);
+  top: var(--space-2);
+  color: var(--color-mist);
+  font: 600 var(--text-11) / 1 var(--font-sans);
+}
+.design-channel-card {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-card);
+}
+.design-channel-card > b {
+  position: absolute;
+  left: var(--space-3);
+  top: var(--space-2);
+  color: var(--ink);
+  font: 600 var(--text-12) / 1 var(--font-sans);
+}
+.design-channel-card .nub {
+  top: 14px;
+}
+.design-sheet {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pane);
+  overflow: hidden;
+}

@@ -19,6 +19,7 @@ import "./panels/live.css";
 import "./shell/crew.css";
 import "./shell/spaces.css";
 import { initScrollbars } from "./lib/scrollbars";
+import { ME_EVENT } from "./shell/Profile";
 import "./settings/settings.css";
 
 initNight();
@@ -55,6 +56,13 @@ function App() {
   const [arrive] = useState(() => new URLSearchParams(window.location.search).has("arrive"));
   /** the sign-in page is still dissolving over the shell */
   const [veil, setVeil] = useState(arrive);
+
+  // a new photo (shell/Profile.tsx) is who's signed in, a little changed
+  useEffect(() => {
+    const changed = (e: Event) => setUser((e as CustomEvent<UserInfo>).detail);
+    window.addEventListener(ME_EVENT, changed);
+    return () => window.removeEventListener(ME_EVENT, changed);
+  }, []);
 
   useEffect(() => {
     void whoAmI().then((r) => setUser(r.user));

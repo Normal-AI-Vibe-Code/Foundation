@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { MenuBody } from "../components/ContextMenu";
+import { MenuBody, MenuScopeTab } from "../components/ContextMenu";
 import type { MenuGroup, MenuItem } from "../components/menuLayout";
 import { hintLabel, hintMarkup } from "../lib/scrollHint";
 import { FullscreenButton } from "../components/Fullscreen";
@@ -19,6 +19,33 @@ import { keys } from "../lib/keys";
  * The same classes and the same components the grid uses (ObjectFrame's
  * markup, lib/scrollHint's mark, ContextMenu's MenuBody), held still.
  */
+
+/** a note's words' menu (RichText.tsx), held still: lines of buttons under the tab */
+const NOTE_MENU: MenuItem[] = [
+  { row: "marks", glyph: <b>B</b>, label: "Bold", on: true },
+  { row: "marks", glyph: <i>I</i>, label: "Italic" },
+  { row: "marks", glyph: <u>U</u>, label: "Underline" },
+  { row: "marks", glyph: <s>S</s>, label: "Strikethrough" },
+  { row: "marks", gap: true, icon: "⌁", label: "Link the selected words…" },
+  { row: "blocks", short: "¶", label: "Body", on: true },
+  { row: "blocks", short: "H1", label: "Title" },
+  { row: "blocks", short: "H2", label: "Heading" },
+  { row: "blocks", short: "H3", label: "Subheading" },
+  { row: "blocks", gap: true, short: "•", label: "Bulleted list" },
+  { row: "blocks", short: "1.", label: "Numbered list" },
+  { row: "clip", short: "Cut", label: "Cut" },
+  { row: "clip", short: "Copy", label: "Copy" },
+  { row: "clip", short: "Paste", label: "Paste" },
+  { row: "clip", gap: true, short: "A−", label: "Smaller text" },
+  { row: "clip", short: "A+", label: "Larger text" },
+  { divider: true },
+  { row: "card", icon: "@", label: "Ping someone about this…" },
+  { row: "card", icon: "◎", label: "Frame it" },
+  { row: "card", icon: "⤢", label: "Full screen" },
+  { row: "card", icon: "✥", label: "Float freely" },
+  { row: "card", icon: "⌁", label: "Copy a link to it" },
+  { row: "card", icon: "🗑", label: "Remove this note", danger: true },
+];
 
 const LINES = [
   "Rim drive, rev C",
@@ -141,6 +168,13 @@ export function PointerDemo() {
             <MenuBody items={MENU} />
           </div>
           <div className="effect-label">On a window too narrow for two columns they stack, and the row wraps</div>
+        </div>
+        <div className="pointer-demo-menu">
+          <div className="context-menu is-specimen" role="menu" data-menu-specimen="note">
+            <MenuScopeTab kind="Selected text" name="“reamed to H7”" />
+            <MenuBody items={NOTE_MENU} />
+          </div>
+          <div className="effect-label">A note's words: the tab says it's the text's menu and which words; each kind of thing is a line of buttons that name themselves on roll-over (marks, blocks, clipboard and size, then the card's own). The words wear the ring while it's open</div>
         </div>
         <div className="pointer-demo-menu">
           <div className="context-menu is-specimen" role="menu" data-menu-specimen="cell">

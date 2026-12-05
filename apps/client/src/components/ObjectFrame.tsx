@@ -1,7 +1,8 @@
 import { ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { getUi } from "../state/ui";
-import { MINI_HEADER, getObject, liveObjPos, setActiveObject, setObjectFloat, setObjectFolded } from "../state/store";
+import { MINI_HEADER, effectivePos, getObject, liveObjPos, setActiveObject, setObjectFloat, setObjectFolded, setObjectSide } from "../state/store";
+import { dockClear, dockDrop, dockHover } from "../lib/dockGuide";
 import { CARD_REMOVE } from "./cardMenu";
 import { Spring2D, presets } from "../physics/spring";
 import { countRender } from "../state/renders";
@@ -84,6 +85,8 @@ interface Props {
   confirmRemove?: { name: string; note: string };
   /** `bar` chrome: the bar rises above the card's top edge and the content holds still (see above) */
   barRise?: boolean;
+  /** its name can be changed on its bar: a double-click on the name turns it into a field (Enter keeps, Esc drops) */
+  onRename?(name: string): void;
 }
 
 /** how long a risen bar's lift outlasts the pointer: its 140 ms linger and its fade (App.css) */
@@ -112,7 +115,11 @@ export function ObjectFrame({
   openUrl,
   confirmRemove,
   barRise = false,
+  onRename,
 }: Props) {
+  const [renaming, setRenaming] = useState(false);
+  const renameDropped = useRef(false);
+  const titleRef = useRef<HTMLSpanElement>(null);
   countRender("ObjectFrame");
   const fullscreen = useFullscreenCard() === id;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -191,7 +198,7 @@ export function ObjectFrame({
     if (!dragRef.current.active) spring.to(pos.x, pos.y);
   }, [pos.x, pos.y, spring]);
 
-  const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0, lastX: 0, lastT: 0, lean: 0, carry: null as Carry | null, dragged: false });
+  const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0, lastX: 0, lastT: 0, lean: 0, carry: null as Carry | null, dragged: false, fromFlow: false });
 
   /** the held card lifts and leans into its motion: a little physicality, not a ton (DESIGN.md §6: lean ≤ 2.5°) */
   const setLean = (deg: number, lifted: boolean) => {
@@ -237,13 +244,25 @@ export function ObjectFrame({
       if (!d.moved) {
         if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 4) return; // still a tap
         d.moved = true;
-        if (!float) setObjectFloat(id, true); // grabbing undocks it from the flow
+        const was = getObject(id);
+        // out of the flow it isn't offered the flow's place back (lib/dockGuide.ts)
+        d.fromFlow = !float && !was?.side;
+        if (was?.side && !was.float) {
+          // off a side it is drawn at its own place and scale again: it starts from where it stood
+          const p = effectivePos(was);
+          d.origX = p.x;
+          d.origY = p.y;
+          spring.set(p.x, p.y);
+        }
+        if (!float) setObjectFloat(id, true); // grabbing undocks it from the flow (or from its side)
         const anchor = rootRef.current;
         const card = anchor?.querySelector<HTMLElement>(".frame-card");
         // out of its section, it lifts out and can land in another (lib/carry.ts)
         if (anchor && card) d.carry = startCarry(id, anchor, card, e.clientX, e.clientY);
       }
-      if (d.carry?.move(e.clientX, e.clientY)) return;
+      if (d.carry?.move(e.clientX, e.clientY)) return dockClear();
+      // where it can dock in its section, lit as the pointer nears one (lib/dockGuide.ts)
+      dockHover(id, e.clientX, e.clientY, rootRef.current, !d.fromFlow);
       const s = getScale();
       spring.to(
         Math.max(0, d.origX + (e.clientX - d.startX) / s),
@@ -267,9 +286,20 @@ export function ObjectFrame({
     setLean(0, false);
     const carry = d.carry;
     d.carry = null;
+    const zone = e.type === "pointercancel" ? (dockClear(), null) : dockDrop();
     if (carry && (e.type === "pointercancel" ? (carry.cancel(), false) : carry.end(e.clientX, e.clientY))) {
       // it went somewhere else (or flew back): it rests where it was picked up
       spring.set(d.origX, d.origY);
+      return;
+    }
+    if (d.moved && zone) {
+      // let go over a place to dock: a side of the section, or the flow
+      d.dragged = true;
+      setObjectSide(id, zone === "flow" ? null : zone);
+      // it settles into the place it was given: its slot's corner at a side, its place in the flow otherwise
+      const now = getObject(id);
+      const rest = now && !(now.side && !now.float) ? effectivePos(now) : { x: 0, y: 0 };
+      spring.to(rest.x, rest.y);
       return;
     }
     if (d.moved) {
@@ -277,7 +307,7 @@ export function ObjectFrame({
       d.dragged = true;
       onMove(spring.x.goal, spring.y.goal);
     }
-  }, [spring, onMove]);
+  }, [spring, onMove, id]);
 
   // ----- resize -----
   // by its corner and by its edges (2026-11-26, Josh: "Most of the edges of notes and other panels should be
@@ -328,6 +358,9 @@ export function ObjectFrame({
     if (grew && d.active && d.dir.includes("w")) spring.set(spring.x.goal - grew, spring.y.goal);
   }, [width, spring]);
   const resizeHandlers = {
+    // pulling an edge isn't leaving the words: a note being written stays written in, its toolbar where it was
+    // (2026-12-04, Josh: "It's hard to resize things on the mac while creating them, especially on notes")
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
     onPointerDown: onResizeDown,
     onPointerMove: onResizeMove,
     onPointerUp: onResizeUp,
@@ -381,12 +414,58 @@ export function ObjectFrame({
       >
         {fullscreen && <FullscreenBar id={id} title={title} url={openUrl} />}
         {chrome === "bar" && (
-          <div className="frame-header" style={rise ? undefined : { height: MINI_HEADER - 4 }} {...dragHandlers}>
+          <div
+            className="frame-header"
+            style={rise ? undefined : { height: MINI_HEADER - 4 }}
+            {...dragHandlers}
+            // a press on the bar is the bar's (it holds the pointer to drag by), so the double-click on the name arrives here
+            onDoubleClick={
+              onRename
+                ? (e) => {
+                    const r = titleRef.current?.getBoundingClientRect();
+                    if (!r || e.clientX < r.left - 4 || e.clientX > r.right + 4 || e.clientY < r.top - 6 || e.clientY > r.bottom + 6) return;
+                    e.stopPropagation();
+                    renameDropped.current = false;
+                    setRenaming(true);
+                  }
+                : undefined
+            }
+          >
             <div className="grip mini">
               <span />
               <span />
             </div>
-            <span className="frame-title">{title}</span>
+            {renaming && onRename ? (
+              <input
+                className="frame-title frame-rename"
+                aria-label={`Rename ${title}`}
+                defaultValue={title}
+                autoFocus
+                spellCheck={false}
+                maxLength={120}
+                onFocus={(e) => e.target.select()}
+                onPointerDown={(e) => e.stopPropagation()}
+                onBlur={(e) => {
+                  const next = e.target.value.trim();
+                  setRenaming(false);
+                  if (!renameDropped.current && next && next !== title) onRename(next);
+                }}
+                onKeyDown={(e) => {
+                  // the grid's own keys (and the card's) stay out of a name being typed
+                  e.stopPropagation();
+                  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  else if (e.key === "Escape") {
+                    renameDropped.current = true;
+                    (e.target as HTMLInputElement).blur();
+                  }
+                }}
+                data-card-rename
+              />
+            ) : (
+              <span ref={titleRef} className={"frame-title" + (onRename ? " is-renamable" : "")} data-tip={onRename ? "Double-click to rename" : undefined}>
+                {title}
+              </span>
+            )}
             <div className="header-actions">
               {!folded && headerExtras}
               {folded ? (

@@ -74,6 +74,9 @@ export function mountNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Note
     keymap.of([
       { key: "Escape", run: () => (o.onDone?.(), true) },
       { key: "Mod-Enter", run: () => (o.onDone?.(), true) },
+      // ⌘B / ⌘I in the markdown too (2026-12-04): the selection wrapped in ** or *, or unwrapped when it already is
+      { key: "Mod-b", run: (v) => wrapSelection(v, "**") },
+      { key: "Mod-i", run: (v) => wrapSelection(v, "*") },
       ...defaultKeymap,
     ]),
     EditorView.lineWrapping,
@@ -134,6 +137,45 @@ export function mountNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Note
       view.destroy();
     },
   };
+}
+
+/**
+ * ⌘B / ⌘I in the markdown (pure): `mark` (** or *) put round from..to, or taken off when it's already round it
+ * (just outside the selection, or its own first and last characters). A bare caret gets an empty pair, the caret
+ * between them. Stars are read as runs: `***x***` is bold and italic, so either key takes its own off.
+ */
+export function toggleWrap(doc: string, from: number, to: number, mark: "**" | "*"): { changes: { from: number; to: number; insert: string }[]; anchor: number; head: number } {
+  const m = mark.length;
+  const stars = (i: number, step: 1 | -1, stop: number) => {
+    let n = 0;
+    while (i + n * step !== stop && doc[i + n * step] === "*") n++;
+    return n;
+  };
+  // a run of stars carries italic when it's odd, bold when it's two or more
+  const has = (l: number, r: number) => (m === 1 ? l % 2 === 1 && r % 2 === 1 : l >= 2 && r >= 2);
+  // round it, outside the selection: take off the stars next to the words
+  if (has(stars(from - 1, -1, -1), stars(to, 1, doc.length))) {
+    return { changes: [{ from: from - m, to: from, insert: "" }, { from: to, to: to + m, insert: "" }], anchor: from - m, head: to - m };
+  }
+  // its own first and last characters, round some words
+  const l = stars(from, 1, to);
+  const r = stars(to - 1, -1, from - 1);
+  if (l + r < to - from && has(l, r)) {
+    return { changes: [{ from: from + l - m, to: from + l, insert: "" }, { from: to - r, to: to - r + m, insert: "" }], anchor: from, head: to - 2 * m };
+  }
+  return { changes: [{ from, to: from, insert: mark }, { from: to, to, insert: mark }], anchor: from + m, head: to + m };
+}
+
+function wrapSelection(view: EditorView, mark: "**" | "*"): boolean {
+  if (view.state.readOnly) return false;
+  const doc = view.state.doc.toString();
+  view.dispatch(
+    view.state.changeByRange((r) => {
+      const w = toggleWrap(doc, r.from, r.to, mark);
+      return { changes: w.changes, range: EditorSelection.range(w.anchor, w.head) };
+    }),
+  );
+  return true;
 }
 
 /**

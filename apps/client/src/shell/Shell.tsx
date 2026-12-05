@@ -22,7 +22,7 @@ import { DetailPane } from "./DetailPane";
 import { Council, CouncilPreload } from "../characters/Council";
 import { AgentInfoPane } from "../characters/AgentInfo";
 import { TrailGrid } from "../trail/TrailGrid";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { UserInfo } from "@foundation/protocol";
 import { GridViewport } from "../components/GridViewport";
@@ -50,11 +50,12 @@ export { KIND_GLYPH, KIND_NAME, type BoardRow, type SpaceKind } from "../lib/gri
 import { SpaceInfo } from "./SpaceInfo";
 import { PageCanvas } from "./PageCanvas";
 import { GridNoteFull, NotePage } from "../notes/NotePage";
+import { SheetPage } from "../sheets/SheetPage";
 import { api } from "../lib/api";
 import { ingest } from "../lib/ingest";
 import { holdsKeys } from "../lib/keysHeld";
 import { getState, requestSnap } from "../state/store";
-import { closeSpaceTab, getUi, noteSpaceOpen, setUi, toast, toggleSearch, toggleSession, useUi } from "../state/ui";
+import { closeSpaceTab, getUi, noteSpaceOpen, setUi, toast, togglePane, toggleSearch, toggleSession, useUi } from "../state/ui";
 import { ToolPane } from "./Tools";
 import { TimelineLayer } from "../timeline/TimelineBar";
 import { toggleGridTimeline } from "../timeline/model";
@@ -167,6 +168,7 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
   const switchBoard = (id: string) => {
     // a grid note open full size belongs to its own grid
     if (getUi().noteOpen && getUi().noteOpen!.board !== id) setUi({ noteOpen: null });
+    if (getUi().tableOpen && getUi().tableOpen!.board !== id) setUi({ tableOpen: null });
     goGrid();
     localStorage.setItem("foundation-board", id);
     const url = new URL(window.location.href);
@@ -217,8 +219,8 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
       // the caret is in a machine's shell or desktop: every key is the machine's (lib/keysHeld.ts)
       if (holdsKeys(e.target)) return;
       const mod = e.metaKey || e.ctrlKey;
-      // in a text box, ⌘I and ⌘U are italic and underline, as in any word processor
-      const writing = !!(e.target as HTMLElement | null)?.closest?.(".rich-text, .chat-compose");
+      // in a text box, ⌘I and ⌘U are italic and underline, as in any word processor (a note's markdown too: ⌘I wraps *)
+      const writing = !!(e.target as HTMLElement | null)?.closest?.(".rich-text, .chat-compose, .cm-editor");
       // in ChatForm, ⌘K is its quick switcher (chat/ChatForm.tsx); ⌘K there again opens the commands
       const inChat = placeOf(window.location.hash).kind === "chat";
       if (mod && e.key.toLowerCase() === "k" && inChat && !getUi().command) return;
@@ -248,8 +250,7 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
         fileRef.current?.click();
       } else if (mod && e.key === "\\") {
         e.preventDefault();
-        const u = getUi();
-        setUi(u.pane && u.paneView === "spaces" ? { pane: false } : { pane: true, paneView: "spaces" });
+        setUi(togglePane());
       } else if (mod && e.key.toLowerCase() === "l") {
         e.preventDefault();
         setUi({ command: true });
@@ -289,6 +290,11 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
   // away from the grids (Today, a Settings page), no grid is "the open one": its tab isn't current and its tools rest
   const onGrid = place.kind === "grid";
   const away = !onGrid && !systemGrid;
+  // ChatForm keeps the side menu as a rail of icons (state/ui.ts isRail): the floor is told before it paints
+  const inChat = place.kind === "chat";
+  useLayoutEffect(() => {
+    if (getUi().inChat !== inChat) setUi({ inChat });
+  }, [inChat]);
 
   // the interface wears the theme of what is in focus (DESIGN.md §2.1): Today is the room; a grid may pin day or
   // night for itself; everything else (Settings, an app's tab, a page) is paper, which follows the orb
@@ -327,13 +333,15 @@ export function Shell({ user, route, titleActive = true }: { user: UserInfo; rou
         {onGrid && space?.kind === "page" && !ui.presenting && <PageCanvas space={space} />}
         {onGrid && space?.kind === "note" && !ui.presenting && <NotePage space={space} onRename={(name) => void updateSpace(space.id, { name })} />}
         {onGrid && space && !isPageKind(space.kind) && ui.noteOpen?.board === space.id && !ui.presenting && <GridNoteFull board={space.id} noteId={ui.noteOpen.note} gridName={space.name} />}
+        {/* a table of this grid, full size: the spreadsheet (2026-12-03) */}
+        {onGrid && space && !isPageKind(space.kind) && ui.tableOpen?.board === space.id && !ui.presenting && <SheetPage board={space.id} tableId={ui.tableOpen.table} gridName={space.name} />}
         {onGrid && space?.kind === "app" && !ui.presenting && <AppCanvas space={space} />}
         {place.kind === "today" && !ui.presenting && <Today user={user} />}
         {place.kind === "settings" && !ui.presenting && <SettingsSpace place={place} user={user} />}
         {place.kind === "chat" && !ui.presenting && <ChatForm place={place} user={user} />}
       </MainWrap>
       {!ui.presenting && <TopBar boards={boards} current={onGrid ? current : ""} place={place} onSwitch={switchBoard} onNew={newSpace} onClose={closeSpace} onRename={(id, name) => void updateSpace(id, { name })} />}
-      {!ui.presenting && (ui.paneView === "spaces" || !onGrid) && <SidePane user={user} boards={boards} current={current} place={place} onSwitch={switchBoard} onNew={newSpace} />}
+      {!ui.presenting && (ui.paneView === "spaces" || !onGrid) && <SidePane user={user} boards={boards} current={current} place={place} onSwitch={switchBoard} onNew={newSpace} onRename={(id, name) => void updateSpace(id, { name })} />}
       {!ui.presenting && ui.paneView === "info" && onGrid && <SpaceInfo user={user} space={space} boards={boards} onUpdate={updateSpace} />}
       <SessionView />
       <SearchPane />

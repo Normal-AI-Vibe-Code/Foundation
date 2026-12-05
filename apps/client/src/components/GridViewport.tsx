@@ -2,7 +2,7 @@ import { fullscreenCard, inUse, releaseCard } from "../lib/cardUse";
 import { cardWheel } from "../lib/cardScroll";
 import { installScrollHint, noteAltScroll } from "../lib/scrollHint";
 import { keys } from "../lib/keys";
-import { wheelAction, wheelMode } from "../lib/wheel";
+import { GESTURE_GAP_MS, gestureAction, newGesture, touchGesture, wheelMode } from "../lib/wheel";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef } from "react";
 import { motion } from "motion/react";
 import { ShaderBackground } from "../gl/background";
@@ -22,8 +22,6 @@ import {
   objectWorldRect,
   objectsInSection,
   requestSnap,
-  resizeCol,
-  resizeRow,
   sectionCardRect,
   setActiveObject,
   setActiveSection,
@@ -50,11 +48,15 @@ import { PeerCursors } from "../shell/Presence";
 import { CrewCursors, CrewFollow, CrewGuide } from "../shell/Crew";
 import { LevelBar } from "../shell/LevelBar";
 import { PortWires } from "../shell/AgentLayer";
-import { openContextMenu } from "./ContextMenu";
+import { onContextMenuOpen, openContextMenu } from "./ContextMenu";
+
+/** e.buttons' bit for each e.button: left 1, middle 4, right 2 */
+const BUTTON_BIT = [1, 4, 2, 8, 16];
 import { openSectionAgents } from "./SectionAgents";
 import { countRender } from "../state/renders";
 import { gridViewSlice, useStoreSlice } from "../state/slices";
-import { colName, gutterRuns, gutterSegments } from "../lib/gridLines";
+import { colName, gutterRuns } from "../lib/gridLines";
+import { GridGutters } from "./GridGutters";
 import { useRuneDrawing } from "../rune/engine";
 import { runeHost } from "../rune/host";
 import { hitWorld } from "../rune/scene";
@@ -186,7 +188,10 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
   const camera = useMemo(() => new Spring2D(0, 0, presets.camera), []);
   const zoom = useMemo(() => new Spring(0.5, presets.camera), []);
 
+  /** while a frame's worth of wheel events is applied at once, the springs' own echoes are held (one write, below) */
+  const holdCamera = useRef(false);
   const applyCamera = useCallback(() => {
+    if (holdCamera.current) return;
     const el = worldRef.current;
     if (el) {
       el.style.transform = `translate3d(${camera.x.value}px, ${camera.y.value}px, 0) scale(${zoom.value})`;
@@ -559,6 +564,22 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
     } catch { /* synthetic */ }
   }, [runeHit]);
 
+  /** a press that ended somewhere else (or became a menu): no pan, no throw */
+  const endPan = useCallback(() => {
+    const d = panDrag.current;
+    if (!d.active) return;
+    d.active = false;
+    if (!d.moved) return;
+    containerRef.current?.classList.remove("panning");
+    try {
+      containerRef.current?.releasePointerCapture(d.pointerId);
+    } catch { /* not held */ }
+  }, []);
+  // a menu opening ends a press that hadn't become a pan yet: what follows is the menu's
+  useEffect(() => onContextMenuOpen(() => {
+    if (!panDrag.current.moved) endPan();
+  }), [endPan]);
+
   const onPointerMove = useCallback(
     (e: React.PointerEvent) => {
       const bg = bgRef.current;
@@ -572,6 +593,13 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       }
       const d = panDrag.current;
       if (!d.active) return;
+      // the button that started it is up: its release went to something else (on the Mac a right press opens
+      // the menu at once, and the menu's backdrop takes the release), so the press is over, not a drag
+      // (2026-12-04, Josh: "after you cancel out of a context menu click it grabs the grid for panning")
+      if (!(e.buttons & BUTTON_BIT[d.button])) {
+        endPan();
+        return;
+      }
       if (!d.moved) {
         if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 4) return;
         d.moved = true;
@@ -595,7 +623,7 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       d.lastT = now;
       camera.set(camera.x.value + dx, camera.y.value + dy);
     },
-    [camera],
+    [camera, endPan],
   );
 
   const onPointerUp = useCallback(() => {
@@ -616,12 +644,43 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
     publishPointer(null, null);
   }, []);
 
+  // A trackpad sends two or more wheel events per frame: they gather here and move the camera once per frame
+  // (2026-12-04, Josh: "it should be a little smoother"). Each event still lands exactly: a pinch's anchor is
+  // folded in against where the camera will be, not where it was drawn last.
+  const wheelFrame = useRef<{ raf: number; x: number; y: number; s: number } | null>(null);
+  const flushWheel = useCallback(() => {
+    const p = wheelFrame.current;
+    if (!p) return;
+    if (p.raf) cancelAnimationFrame(p.raf);
+    wheelFrame.current = null;
+    holdCamera.current = true;
+    try {
+      if (p.s !== zoom.value) zoom.set(p.s);
+      camera.set(p.x, p.y);
+    } finally {
+      holdCamera.current = false;
+    }
+    applyCamera();
+  }, [camera, zoom, applyCamera]);
+  const pendingWheel = useCallback(() => {
+    let p = wheelFrame.current;
+    if (!p) {
+      p = { raf: 0, x: camera.x.value, y: camera.y.value, s: zoom.value };
+      wheelFrame.current = p;
+      p.raf = requestAnimationFrame(flushWheel);
+    }
+    return p;
+  }, [camera, zoom, flushWheel]);
+  useEffect(() => () => {
+    if (wheelFrame.current?.raf) cancelAnimationFrame(wheelFrame.current.raf);
+  }, []);
+
   const onWheel = useCallback(
-    (e: WheelEvent) => {
+    (e: WheelEvent, action: "zoom" | "pan") => {
       const container = containerRef.current;
       if (!container) return;
       // the wheel zooms (lib/wheel.ts): nothing guesses what kind of device it came from
-      const zooming = wheelAction(e, wheelMode()) === "zoom";
+      const zooming = action === "zoom";
       // panning the grid ends a card's use, so it can't catch the wheel as it slides under the pointer;
       // a zoom keeps the card under the pointer, so a terminal or a desktop in use keeps the keys
       if (!zooming) releaseCard();
@@ -634,14 +693,18 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
         const pinch = (e.ctrlKey || e.metaKey) && e.deltaMode === 0 && Math.abs(e.deltaY) < 40;
         // a wheel that counts in lines or pages: a notch is a notch
         const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? Math.sign(e.deltaY) * 100 : e.deltaY;
-        const oldS = pinch ? zoom.value : zoom.goal;
-        const factor = Math.exp(-dy * (pinch ? 0.011 : 0.0022));
-        const newS = Math.max(MIN_SCALE, Math.min(MAX_SCALE, oldS * factor));
-        const ratio = newS / oldS;
         if (pinch) {
-          zoom.set(newS);
-          camera.set(cx - (cx - camera.x.value) * ratio, cy - (cy - camera.y.value) * ratio);
+          const p = pendingWheel();
+          const newS = Math.max(MIN_SCALE, Math.min(MAX_SCALE, p.s * Math.exp(-dy * 0.011)));
+          const ratio = newS / p.s;
+          p.s = newS;
+          p.x = cx - (cx - p.x) * ratio;
+          p.y = cy - (cy - p.y) * ratio;
         } else {
+          flushWheel(); // a step on the spring starts from where the fingers left it
+          const oldS = zoom.goal;
+          const newS = Math.max(MIN_SCALE, Math.min(MAX_SCALE, oldS * Math.exp(-dy * 0.0022)));
+          const ratio = newS / oldS;
           zoom.to(newS);
           camera.to(cx - (cx - camera.x.goal) * ratio, cy - (cy - camera.y.goal) * ratio);
         }
@@ -649,10 +712,13 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
         // Shift+wheel, a sideways wheel, or a wheel set to pan (Settings → General): the paper moves.
         // Shift turns a plain wheel sideways where the system hasn't already
         const side = e.shiftKey && e.deltaX === 0;
-        camera.set(camera.x.value - (side ? e.deltaY : e.deltaX), camera.y.value - (side ? 0 : e.deltaY));
+        const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1;
+        const p = pendingWheel();
+        p.x -= (side ? e.deltaY : e.deltaX) * k;
+        p.y -= (side ? 0 : e.deltaY) * k;
       }
     },
-    [camera, zoom],
+    [camera, zoom, pendingWheel, flushWheel],
   );
 
   // a right-drag is a pan, not a menu; and the middle button never starts the browser's auto-scroll
@@ -687,18 +753,42 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
     // 2026-11-17, Josh ("the VM takes over Ctrl+scroll"): that holds over the card in use too, a terminal or a
     // desktop with the keys included (the desktop's frame hands its ⌘/Ctrl-wheel up: panels/desktopFrame.ts).
     // Only a card full screen keeps it, since the grid isn't there to zoom.
+    //
+    // 2026-12-04, Josh ("two finger pan gets caught by primitives"): a trackpad's stream of events is one gesture
+    // (lib/wheel.ts). The card in use has a stream only if it started over it; a pan that slides the card under
+    // the pointer keeps going. While the grid has a stream, the cards on it take no pointer (`.wheeling`), so
+    // nothing under the fingers lights, opens its bar, or catches the next event.
+    const gesture = newGesture();
+    let calm = 0;
+    const keyed = (e: WheelEvent) => e.ctrlKey || e.metaKey;
     const h = (e: WheelEvent) => {
-      if (inUse(e.target) && (!(e.ctrlKey || e.metaKey) || fullscreenCard())) return;
+      if (touchGesture(gesture, performance.now()) && inUse(e.target) && (!keyed(e) || fullscreenCard())) gesture.owner = "card";
+      if (gesture.owner === "card" && (!keyed(e) || fullscreenCard())) return;
       e.preventDefault();
-      if (e.altKey && !e.ctrlKey && !e.metaKey && cardWheel(e, noteAltScroll)) {
+      // Alt means the card: straight after a pan its cards are still inert, so ask what's under the pointer
+      let at: EventTarget | null = e.target;
+      if (e.altKey && el.classList.contains("wheeling")) {
+        el.classList.remove("wheeling");
+        at = document.elementFromPoint(e.clientX, e.clientY);
+      }
+      if (e.altKey && !keyed(e) && cardWheel(e, noteAltScroll, at)) {
         e.stopPropagation();
         return;
       }
       if ((e.target as Element | null)?.closest?.(".frame-body, .panel-body, .map-body-wrap, .hosted-app")) e.stopPropagation();
-      onWheel(e);
+      if (!e.altKey) {
+        el.classList.add("wheeling");
+        clearTimeout(calm);
+        calm = window.setTimeout(() => el.classList.remove("wheeling"), GESTURE_GAP_MS + 40);
+      }
+      onWheel(e, gestureAction(gesture, e, wheelMode()));
     };
     el.addEventListener("wheel", h, { passive: false, capture: true });
-    return () => el.removeEventListener("wheel", h, { capture: true });
+    return () => {
+      clearTimeout(calm);
+      el.classList.remove("wheeling");
+      el.removeEventListener("wheel", h, { capture: true });
+    };
   }, [onWheel]);
 
   // the mark on a card with more than fits: "Alt + scroll" (lib/scrollHint.ts)
@@ -752,6 +842,9 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       // a double-click in a gap can land on an add-section + (it's in the gap): that's the paper, not a press
       const onAdd = Boolean(t.closest(".add-btn"));
       if (!onAdd && t.closest("input, textarea, select, button, [contenteditable='true'], .gutter, .port, .side-pane, .hud")) return;
+      // a card's name on its bar: the double-click renames it (ObjectFrame onRename). The bar holds the pointer, so
+      // the event names the bar: what is under the point says whether it was the name
+      if (t.closest(".frame-header") && document.elementFromPoint(e.clientX, e.clientY)?.closest(".frame-title.is-renamable")) return;
       const st = getState();
       const objEl = onAdd ? null : t.closest<HTMLElement>("[data-obj-id]");
       const secEl = onAdd ? null : t.closest<HTMLElement>("[data-section-id]");
@@ -795,66 +888,6 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
     [frameOf, zoom, zoomAt, runeHit],
   );
 
-  // ----- track resize gutters -----
-  const gutterDrag = useRef({
-    active: false,
-    axis: "col" as "col" | "row",
-    index: 0,
-    start: 0,
-    orig: 0,
-  });
-
-  const onGutterDown = useCallback(
-    (e: React.PointerEvent, axis: "col" | "row", index: number) => {
-      e.stopPropagation();
-      const st = getState();
-      const d = gutterDrag.current;
-      d.active = true;
-      d.axis = axis;
-      d.index = index;
-      d.start = axis === "col" ? e.clientX : e.clientY;
-      d.orig = axis === "col" ? st.grid.cols[index] : st.grid.rows[index];
-      document.body.classList.add(axis === "col" ? "resizing-h" : "resizing-v");
-      try {
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      } catch { /* synthetic */ }
-    },
-    [],
-  );
-
-  const onGutterMove = useCallback(
-    (e: React.PointerEvent) => {
-      const d = gutterDrag.current;
-      if (!d.active) return;
-      const s = zoom.value;
-      const delta = ((d.axis === "col" ? e.clientX : e.clientY) - d.start) / s;
-      if (d.axis === "col") resizeCol(d.index, d.orig + delta);
-      else resizeRow(d.index, d.orig + delta);
-    },
-    [zoom],
-  );
-
-  const onGutterUp = useCallback(() => {
-    if (!gutterDrag.current.active) return;
-    gutterDrag.current.active = false;
-    document.body.classList.remove("resizing-h", "resizing-v");
-  }, []);
-
-  // the resize knob rides along the boundary, following the cursor on hover
-  const knobRefs = useRef(new Map<string, HTMLDivElement>());
-  const onGutterHover = useCallback(
-    (e: React.PointerEvent, key: string, axis: "col" | "row") => {
-      if (gutterDrag.current.active) return;
-      const knob = knobRefs.current.get(key);
-      if (!knob) return;
-      const gr = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      const s = zoom.value;
-      if (axis === "col") knob.style.top = `${(e.clientY - gr.top) / s - 22}px`;
-      else knob.style.left = `${(e.clientX - gr.left) / s - 22}px`;
-    },
-    [zoom],
-  );
-
   // ----- the floor pushes the view aside -----
   // when a pane opens (or a session or search does), what you were looking at
   // slides over to stay in the middle of the paper that's left
@@ -880,7 +913,9 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
       onPointerDown={onPointerDown}
       onPointerDownCapture={(e) => {
         // Space held, or the middle or right button: the grid takes the pointer before any card can
-        if (spaceHeld.current || e.button === 1 || e.button === 2) {
+        // except ⌃/⌘ on a section line (with Space or without): that picks lines (GridGutters)
+        const onLine = (e.ctrlKey || e.metaKey) && (e.target as HTMLElement).closest(".gutter-knob");
+        if (!onLine && (spaceHeld.current || e.button === 1 || e.button === 2)) {
           // (Rune hears a right press on its canvas all the same: its sections answer a right-click themselves)
           const runes = runeRef.current && e.button === 2 && (e.target as HTMLElement).tagName === "CANVAS";
           if (!runes) e.stopPropagation();
@@ -957,7 +992,7 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
                       if (id) openSectionAgents(id, true);
                     },
                   },
-                ]);
+                ], { kind: "Empty cell", name: `${colName(c)}${r + 1}`, el: e.currentTarget });
               }}
             >
               <span className="empty-cell-label">
@@ -1020,39 +1055,8 @@ export function GridViewport({ boardName }: { boardName?: string } = {}) {
           />
         ))}
 
-        {/* track resize gutters, one per stretch of boundary between two sections (or empty cells).
-            A boundary running inside a merged section has none: the grid is resized from the lines
-            between sections only (2026-11-24, Josh) */}
-        {gutterSegments(state.grid, sections).filter((g) => !g.interior).map((g) => {
-          const key = `${g.axis}${g.index}:${g.from}`;
-          const col = g.axis === "col";
-          return (
-            <div
-              key={key}
-              className={`gutter gutter-${g.axis}`}
-              style={
-                col
-                  ? { left: xo[g.index + 1] - 7, top: yo[g.from] + GUTTER_INSET, height: yo[g.to + 1] - yo[g.from] - GUTTER_INSET * 2 }
-                  : { top: yo[g.index + 1] - 7, left: xo[g.from] + GUTTER_INSET, width: xo[g.to + 1] - xo[g.from] - GUTTER_INSET * 2 }
-              }
-              onPointerMove={(e) => onGutterHover(e, key, g.axis)}
-            >
-              <div className="gutter-line" />
-              <div
-                className="gutter-knob"
-                ref={(el) => {
-                  if (el) knobRefs.current.set(key, el);
-                  else knobRefs.current.delete(key);
-                }}
-                title={col ? "Drag to resize column" : "Drag to resize row"}
-                onPointerDown={(e) => onGutterDown(e, g.axis, g.index)}
-                onPointerMove={onGutterMove}
-                onPointerUp={onGutterUp}
-                onPointerCancel={onGutterUp}
-              />
-            </div>
-          );
-        })}
+        {/* the section lines: grab areas, the whole line lit while it's used, lines picked to move together */}
+        <GridGutters grid={state.grid} sections={sections} xo={xo} yo={yo} inset={GUTTER_INSET} zoom={zoom} />
 
         </>)}
         {/* the cards that are web content (apps, pages, machines, maps, video, the table in hand) stay the web's, over Rune's canvas */}
