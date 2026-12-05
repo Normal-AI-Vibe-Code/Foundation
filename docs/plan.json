@@ -2852,35 +2852,6 @@
       "issue": 275
     },
     {
-      "id": "trackpad-pan-section-lines",
-      "title": "A trackpad pan the cards can't catch, smoother; section lines light whole and can be picked to resize together",
-      "kind": "plan",
-      "milestone": "polish",
-      "area": "grid",
-      "status": "review",
-      "body": "Josh, 2026-12-04: \"Panning on mac should be smoother with the touch pad, I see using two finger pan gets caught by primitives … the section size changer should be visualized better, highlighting the whole section line that gets affected … select all the vertical or horizontal section lines with ctrl + space + selecting a selection line to make it easier to resize everything.\" Built: lib/wheel.ts (a wheel stream is one gesture: its first event fixes pan or zoom and whose it is; cards inert while the grid has it; one camera write a frame); components/GridGutters.tsx (the whole boundary lights under the pointer and in a drag; click picks a line, Shift adds, ⌃/⌘(+Space)-click picks the axis, dragging moves the picked evenly with the line under the pointer, arrows resize 10/50 px, ⌃/⌘+arrow picks the next, Esc lets go); lib/gridLines.ts dragLines/clickPick/extendPick; store resizeTracks. Checked: test/grid-lines-pick.test.ts (8); in the browser on a data copy, synthetic trackpad stream, hover, picks, drag and keys measured (SPEC §0.40), evidence docs/evidence/2026-12-04_section-lines-trackpad/. A person checks: the feel on a real Mac trackpad and in the desktop app; ⌃+Space / ⌃+arrows may be macOS's (⌘ works the same).",
-      "issue": 283
-    },
-    {
-      "id": "note-mac-keys",
-      "title": "A note resized while it's written in; ⌘C, ⌘V and ⌘B for notes on a Mac",
-      "kind": "plan",
-      "milestone": "polish",
-      "area": "notes",
-      "status": "review",
-      "body": "Josh, 2026-12-04: \"It's hard to resize things on the mac while creating them, especially on notes … make sure we can copy paste things here on the mac using the standard mac shortcuts as well\", \"Copy paste these notes would be helpful\", \"command b to bold in text mode would be helpful\". Built (SPEC §0.41): while a note's toolbar hangs under it, its bottom edge and corners sit at the toolbar's foot (they were hidden) and pulling them keeps the caret; ⌘C copies a card picked by its bar (focus on the shell's <main> no longer blocks it) and the note you're writing in when no words are picked, from the key itself (a copy the page starts) with WebKit's before-events answered for the Edit menu; the clipboard's plain text is the card's words, the marker beside it; ⌘B/⌘I/⌘U taken by the note on the live selection (WebKit has no Format menu in the app), and ⌘B/⌘I wrap ** and * in the markdown; a paste WebKit aims at words nobody is writing in is the grid's. Checked: e2e/note-keys.spec.ts in Chromium and WebKit (6/6), test/note-wrap.test.ts, test/keys.test.ts, card-chrome/files/cad-feed specs. Review: try it in the installed Mac app (WKWebView), including Edit → Copy/Paste from the menu bar.",
-      "issue": 285
-    },
-    {
-      "id": "menu-scope",
-      "title": "A menu says what it's for; one closed with nothing chosen changes nothing; a note's menu in four lines",
-      "kind": "plan",
-      "milestone": "polish",
-      "area": "grid",
-      "status": "review",
-      "body": "Josh, 2026-12-04: \"after you cancel out of a context menu click it grabs the grid for panning\", \"The formatting right context menu for notes is too long … clean up what happens after you dismiss it without action\", \"another visual indicator below the cursor that you are opening another type of context menu … please do that in other places of the interface as well\". Built (SPEC §0.42): the grid ends a press whose button is up or that became a menu (the Mac opens the menu on the press and its backdrop took the release); every right-click menu has a tab under the pointer naming its kind and which one, rings what it's for while open and blooms a ring under the pointer; a note's menu is four lines of buttons named on roll-over (marks, blocks, clipboard and size, the card's own), walked by the arrows; closed with nothing chosen the note is as it was (written in with its selection, or not with nothing selected). Checked: e2e pointer.spec 3, 3b, 3c and day/night, timeline-live, note-pages; test/menu.test.ts; a pan A/B in the browser pane. Review: right-click around the grid in the Mac app, and dismiss."
-    },
-    {
       "id": "council-pill-vendors",
       "title": "The council's pill on the figure's top-left, roomier, opening into the line when pressed; ChatGPT, Gemini, Kimi and Amazon by API; T3 its own harness",
       "kind": "plan",
@@ -2918,6 +2889,35 @@
       "area": "grid",
       "status": "review",
       "body": "Josh, 2026-12-04: a general Text primitive, a single line sized like a PowerPoint text box, not listed in Notes; presentation-focused, with particle effects or animations that interact with other elements, emoji inside, transparent by default. A note card with line: true (components/TextView.tsx). Checked: apps/server/test/notepages.test.ts; e2e/text.spec.ts day and night; docs/evidence/2026-12-04_text/. #/design (Text) shows every state and effect, day and night (03-04 in the evidence). Agents make one with add_text and change its size and effect with update_card (apps/server/test/notepages.test.ts)."
+    },
+    {
+      "id": "trackpad-pan-section-lines",
+      "title": "A trackpad pan the cards can't catch, smoother; section lines light whole and can be picked to resize together",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-12-04: \"Panning on mac should be smoother with the touch pad, I see using two finger pan gets caught by primitives … the section size changer should be visualized better, highlighting the whole section line that gets affected … select all the vertical or horizontal section lines with ctrl + space + selecting a selection line to make it easier to resize everything.\" Built: lib/wheel.ts (a wheel stream is one gesture: its first event fixes pan or zoom and whose it is; cards inert while the grid has it; one camera write a frame); components/GridGutters.tsx (the whole boundary lights under the pointer and in a drag; click picks a line, Shift adds, ⌃/⌘(+Space)-click picks the axis, dragging moves the picked evenly with the line under the pointer, arrows resize 10/50 px, ⌃/⌘+arrow picks the next, Esc lets go); lib/gridLines.ts dragLines/clickPick/extendPick; store resizeTracks. Checked: test/grid-lines-pick.test.ts (8); in the browser on a data copy, synthetic trackpad stream, hover, picks, drag and keys measured (SPEC §0.40), evidence docs/evidence/2026-12-04_section-lines-trackpad/. A person checks: the feel on a real Mac trackpad and in the desktop app; ⌃+Space / ⌃+arrows may be macOS's (⌘ works the same).",
+      "issue": 283
+    },
+    {
+      "id": "note-mac-keys",
+      "title": "A note resized while it's written in; ⌘C, ⌘V and ⌘B for notes on a Mac",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "notes",
+      "status": "review",
+      "body": "Josh, 2026-12-04: \"It's hard to resize things on the mac while creating them, especially on notes … make sure we can copy paste things here on the mac using the standard mac shortcuts as well\", \"Copy paste these notes would be helpful\", \"command b to bold in text mode would be helpful\". Built (SPEC §0.41): while a note's toolbar hangs under it, its bottom edge and corners sit at the toolbar's foot (they were hidden) and pulling them keeps the caret; ⌘C copies a card picked by its bar (focus on the shell's <main> no longer blocks it) and the note you're writing in when no words are picked, from the key itself (a copy the page starts) with WebKit's before-events answered for the Edit menu; the clipboard's plain text is the card's words, the marker beside it; ⌘B/⌘I/⌘U taken by the note on the live selection (WebKit has no Format menu in the app), and ⌘B/⌘I wrap ** and * in the markdown; a paste WebKit aims at words nobody is writing in is the grid's. Checked: e2e/note-keys.spec.ts in Chromium and WebKit (6/6), test/note-wrap.test.ts, test/keys.test.ts, card-chrome/files/cad-feed specs. Review: try it in the installed Mac app (WKWebView), including Edit → Copy/Paste from the menu bar.",
+      "issue": 285
+    },
+    {
+      "id": "menu-scope",
+      "title": "A menu says what it's for; one closed with nothing chosen changes nothing; a note's menu in four lines",
+      "kind": "plan",
+      "milestone": "polish",
+      "area": "grid",
+      "status": "review",
+      "body": "Josh, 2026-12-04: \"after you cancel out of a context menu click it grabs the grid for panning\", \"The formatting right context menu for notes is too long … clean up what happens after you dismiss it without action\", \"another visual indicator below the cursor that you are opening another type of context menu … please do that in other places of the interface as well\". Built (SPEC §0.42): the grid ends a press whose button is up or that became a menu (the Mac opens the menu on the press and its backdrop took the release); every right-click menu has a tab under the pointer naming its kind and which one, rings what it's for while open and blooms a ring under the pointer; a note's menu is four lines of buttons named on roll-over (marks, blocks, clipboard and size, the card's own), walked by the arrows; closed with nothing chosen the note is as it was (written in with its selection, or not with nothing selected). Checked: e2e pointer.spec 3, 3b, 3c and day/night, timeline-live, note-pages; test/menu.test.ts; a pan A/B in the browser pane. Review: right-click around the grid in the Mac app, and dismiss."
     }
   ]
 }

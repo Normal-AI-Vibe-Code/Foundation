@@ -33,6 +33,7 @@ import { setNoteSize, takeFreshNote, updateNoteText, type NoteMeta } from "../st
 import { getUi, toast } from "../state/ui";
 import { focusBeforeMenu, openContextMenu, type MenuItem } from "./ContextMenu";
 import { cardMenuItems } from "./cardMenu";
+import { cardPastesInWords } from "../lib/cardClipboard";
 import { formatKey, IS_MAC, keys } from "../lib/keys";
 import { renderNote } from "../notes/blocks";
 import { NoteBlocks } from "../notes/BlockUi";
@@ -664,6 +665,8 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
   const wrote = useRef(false);
   /** the paste on its way is the words alone (Shift was down with the V) */
   const plainPaste = useRef(false);
+  /** pastes the words have taken: ⌘⇧V waits one turn for its paste event */
+  const pastes = useRef(0);
   const [focused, setFocused] = useState(false);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
   const [linkAsk, setLinkAsk] = useState(0);
@@ -853,7 +856,7 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
       { row: "clip", short: "Cut", label: `Cut${mod("X")}`, disabled: !picked, action: () => (restore(), document.execCommand("cut"), commit()) },
       { row: "clip", short: "Copy", label: `Copy${mod("C")}`, disabled: !picked, action: () => (restore(), document.execCommand("copy")) },
       { row: "clip", short: "Paste", label: `Paste${mod("V")}`, action: () => pasteFrom(false) },
-      { row: "clip", short: "Paste plain", label: `Paste without formatting  ${keys("mod+shift+V")}`, action: () => pasteFrom(true) },
+      { row: "clip", short: "Plain", label: `Paste without formatting  ${keys("mod+shift+V")}`, action: () => pasteFrom(true) },
       { row: "clip", gap: true, short: "A−", label: smaller ? `Smaller text: ${SIZE_NAMES[smaller].toLowerCase()}` : "Smaller text: this is the smallest", disabled: !smaller, action: () => smaller && setNoteSize(note.id, smaller) },
       { row: "clip", short: "A+", label: larger ? `Larger text: ${SIZE_NAMES[larger].toLowerCase()}` : "Larger text: this is the largest", disabled: !larger, action: () => larger && setNoteSize(note.id, larger) },
     ];
@@ -933,29 +936,33 @@ export function RichNote({ note, words, page }: { note: NoteMeta; /** a card sho
             command(fmtKey, undefined, true);
           }
           // ⌘⇧V / Ctrl+Shift+V: the paste that follows is the words alone
-          if (e.key.toLowerCase() === "v" && (e.metaKey || e.ctrlKey)) {
+          if (e.key.toLowerCase() === "v" && (e.metaKey || e.ctrlKey) && !e.altKey) {
             plainPaste.current = e.shiftKey;
-            // a Mac has no ⌘⇧V (its Paste and Match Style is ⌥⇧⌘V), so no paste comes of it: the words are read here
-            const box = e.currentTarget;
-            if (e.shiftKey)
+            if (e.shiftKey) {
+              // on a Mac ⌘⇧V is the Edit menu's Paste and Match Style: where there is no such menu (a browser
+              // without one, the app's WebKit) no paste follows the key, so the words are read from the clipboard
+              const box = e.currentTarget as HTMLElement;
+              const seen = pastes.current + cardPastesInWords();
               setTimeout(() => {
-                if (!plainPaste.current) return;
+                if (pastes.current + cardPastesInWords() !== seen || document.activeElement !== box) return;
                 plainPaste.current = false;
                 void navigator.clipboard?.readText?.().then(
                   (t) => {
-                    if (document.activeElement !== box) return;
+                    if (!t || document.activeElement !== box) return;
                     document.execCommand("insertText", false, t);
                     commit();
                   },
                   () => toastPaste(),
                 );
               }, 0);
+            }
           }
         }}
         onKeyUp={(e) => e.stopPropagation()}
         onPaste={(e) => {
           // only while it's written in (a paste WebKit aims at the words after they've lost focus is the grid's)
           if (document.activeElement !== e.currentTarget) return;
+          pastes.current++;
           // what was copied keeps its formatting, as far as a note can hold it (pastedHtml); with Shift, or when
           // there's none, the words alone, in the formatting of where they land
           e.preventDefault();
